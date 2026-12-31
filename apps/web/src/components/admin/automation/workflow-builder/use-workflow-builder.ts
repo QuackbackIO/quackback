@@ -460,6 +460,7 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     pause: () => changeStatus('paused'),
     stepIssues,
     recipients: recipients.data,
+    officeTimezone: workflow.officeTimezone,
     checkingRecipients,
     recipientError: needsMail && recipients.isError,
     issues,

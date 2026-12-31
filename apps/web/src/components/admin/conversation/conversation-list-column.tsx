@@ -34,6 +34,7 @@ import { SearchInput } from '@/components/shared/search-input'
 import {
   ConversationListToolbar,
   type CompanyFilter,
+  type DateFilter,
 } from '@/components/admin/conversation/conversation-list-toolbar'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -144,6 +145,7 @@ interface ConversationListColumnProps {
   channelFilter?: Channel
   onChannelFilter?: (value: Channel | undefined) => void
   /** The company refinement; offered only when the workspace has companies. */
+  dateFilter?: DateFilter
   companyFilter?: CompanyFilter
   sort: ConversationSort
   onSort: (value: ConversationSort) => void
@@ -179,6 +181,7 @@ export function ConversationListColumn({
   ticketTypeOptions,
   channelFilter,
   onChannelFilter,
+  dateFilter,
   companyFilter,
   sort,
   onSort,
@@ -244,6 +247,7 @@ export function ConversationListColumn({
         ticketTypeOptions={ticketTypeOptions}
         channelFilter={channelFilter}
         onChannelFilter={onChannelFilter}
+        dateFilter={dateFilter}
         companyFilter={companyFilter}
         sort={sort}
         onSort={onSort}
@@ -287,6 +291,7 @@ export function ConversationListColumn({
             scopeLabel={scopeLabel}
             searchInput={searchInput}
             priorityFilter={priorityFilter}
+            dateFilter={dateFilter}
             channelFilter={channelFilter}
           />
         ) : (
@@ -348,6 +353,7 @@ const ConversationListHeader = memo(function ConversationListHeader({
   ticketTypeOptions,
   channelFilter,
   onChannelFilter,
+  dateFilter,
   companyFilter,
   sort,
   onSort,
@@ -412,6 +418,7 @@ const ConversationListHeader = memo(function ConversationListHeader({
         ticketTypeOptions={ticketTypeOptions}
         channelFilter={channelFilter}
         onChannelFilter={onChannelFilter}
+        dateFilter={dateFilter}
         companyFilter={companyFilter}
         sort={sort}
         onSort={onSort}
@@ -434,9 +441,10 @@ function EmptyList({
   searchInput,
   priorityFilter,
   channelFilter,
+  dateFilter,
 }: Pick<
   ConversationListColumnProps,
-  'nav' | 'facet' | 'scopeLabel' | 'searchInput' | 'priorityFilter' | 'channelFilter'
+  'nav' | 'facet' | 'scopeLabel' | 'searchInput' | 'priorityFilter' | 'channelFilter' | 'dateFilter'
 >) {
   const intl = useOptionalIntl()
   const activationAction = useActivationAction('conversation_empty')
@@ -447,6 +455,7 @@ function EmptyList({
     searchInput.trim().length > 0 ||
     priorityFilter !== 'all' ||
     !!channelFilter ||
+    !!dateFilter?.rules.length ||
     (facet !== 'all' && facet !== 'open')
   // A workspace that has never had a conversation gets the first-run state in
   // every main queue, whatever its launch plan says.

@@ -883,7 +883,7 @@ describe('attribute condition fields', () => {
       ['checkbox', 'is_escalated', ['eq']],
       ['number', 'seats', ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is_set', 'is_empty']],
       ['text', 'summary', ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty']],
-      ['date', 'renewal', ['is_set', 'is_empty']],
+      ['date', 'renewal', ['is_set', 'is_empty', 'before', 'after', 'on', 'in_next_days']],
     ] as const)('%s attributes offer exactly %j', (_type, key, expected) => {
       const resolved = resolveConditionField(intl, attributeFieldForKey(key), attributeDefs)
       expect([...resolved.operators]).toEqual([...expected])
@@ -982,6 +982,17 @@ describe('attribute condition fields', () => {
         value: true,
       }
       expect(conditionSummary(intl, condition, attributeDefs)).toBe('Escalated is yes')
+    })
+
+    it.each([
+      ['before', 0, 'is before today'],
+      ['after', 7, 'is after 7 days from now'],
+      ['on', -2, 'is on 2 days ago'],
+      ['in_next_days', 1, 'is in the next 1 day'],
+    ] as const)('summarizes %s %s relative to today', (op, value, label) => {
+      expect(
+        conditionSummary(intl, { field: 'conversation.attr.renewal', op, value }, attributeDefs)
+      ).toBe('Renewal date ' + label)
     })
 
     it('falls back to the raw key when the definition is missing', () => {
@@ -2127,4 +2138,11 @@ describe('audienceUnreachableFieldWarning', () => {
     expect(audienceUnreachableFieldWarning(intl, 'conversation.created', undefined)).toBeNull()
     expect(audienceUnreachableFieldWarning(intl, 'conversation.created', {})).toBeNull()
   })
+})
+
+it.each([0, -7, 10, '2024-02-29'])('round trips a date condition targeting %s', (value) => {
+  const leaf = { field: 'conversation.attr.due', op: 'before', value } as const
+  const draft = conditionToDraft(leaf)
+  expect(draft.kind).toBe('simple')
+  if (draft.kind === 'simple') expect(draftToCondition(draft)).toEqual(leaf)
 })

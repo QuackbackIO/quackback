@@ -1,3 +1,4 @@
+import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import type { PrincipalId, WorkflowId, WorkflowVersionId, ConversationId } from '@quackback/ids'
 import type { Workflow, WorkflowClass, WorkflowStatus, WorkflowRunState } from '@/lib/server/db'
 import {
@@ -72,6 +73,7 @@ export interface WorkflowDTO {
   triggerSettings: JsonObject
   graph: JsonObject
   missingAssignmentIds?: string[]
+  officeTimezone?: string
   resumeWarning?: TemplateIssue
   createdBy: string | null
   createdAt: string
@@ -143,6 +145,7 @@ export async function getWorkflowAction(
   const wf = await getWorkflow(data.id as WorkflowId)
   if (!wf) return null
   const result = serializeWorkflow(wf)
+  if (permissions) result.officeTimezone = (await getOfficeHoursSchedule()).timezone
   const nodes = (wf.graph as Partial<WorkflowGraph> | null)?.nodes
   if (permissions?.includes(PERMISSIONS.MEMBER_VIEW) && Array.isArray(nodes))
     result.missingAssignmentIds = await missingAssignmentIds(nodes)

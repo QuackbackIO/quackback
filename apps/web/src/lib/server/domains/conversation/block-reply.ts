@@ -17,6 +17,7 @@ import type {
   ConversationMessageMetadata,
   WorkflowBlockPayload,
 } from '@/lib/server/db'
+import { writtenDay } from '@/lib/shared/conversation/date-rules'
 import { CSAT_FACES } from '@/lib/server/db'
 
 /** The client-supplied structured answer, validated by sendMessageSchema's
@@ -82,8 +83,9 @@ function collectAnswer(
     const value = Number(content)
     return Number.isFinite(value) ? { content, value } : null
   }
-  if (block.fieldType === 'date' && (typeof raw !== 'string' || Number.isNaN(Date.parse(raw)))) {
-    return null
+  if (block.fieldType === 'date') {
+    const day = writtenDay(content)
+    return day ? { content: day, value: day } : null
   }
   return { content, value: content }
 }

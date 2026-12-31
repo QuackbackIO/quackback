@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { isDateOperator } from '../date-rules'
 import {
   conversationViewFiltersSchema,
   conversationViewRuleSchema,
@@ -84,7 +85,9 @@ describe('conversationViewFiltersSchema', () => {
           ? ['opt_a', 'opt_b']
           : operator === 'is_set' || operator === 'is_empty'
             ? undefined
-            : 'opt_a'
+            : isDateOperator(operator)
+              ? 7
+              : 'opt_a'
       const r = conversationViewFiltersSchema.safeParse({
         rules: [{ field: 'attribute', key: 'issue_type', operator, value }],
       })

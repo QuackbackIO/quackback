@@ -16,9 +16,13 @@ import type {
   TicketId,
   TicketStatusId,
 } from '@quackback/ids'
+import { isDateOperator } from '@/lib/shared/conversation/date-rules'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { conversationIdOf, type ConversationPriority } from '@/lib/shared/conversation/types'
 import {
+  conversationViewFiltersSchema,
+  viewFiltersToListParams,
+  type ConversationViewAttributeRule,
   isConversationSort,
   defaultConversationSort,
   explicitConversationSort,
@@ -151,6 +155,7 @@ import { seedAdminAreas } from '@/lib/shared/i18n'
 // URL is the source of truth for open item + filters (refresh-safe, shareable).
 // `?c=` is the legacy alias for `?i=`, accepted forever.
 function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
+  const dates = conversationViewFiltersSchema.safeParse({ rules: search.dates }).data?.rules
   const rawI = typeof search.i === 'string' ? search.i : undefined
   const rawC = typeof search.c === 'string' ? search.c : undefined
   const i =
@@ -213,6 +218,17 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
           ? String(search.q)
           : undefined,
     channel: normalizeInboxChannel(search.channel),
+    dates:
+      dates?.length &&
+      dates.every(
+        (rule): rule is ConversationViewAttributeRule =>
+          rule.field === 'attribute' &&
+          (isDateOperator(rule.operator) ||
+            rule.operator === 'is_set' ||
+            rule.operator === 'is_empty')
+      )
+        ? dates
+        : undefined,
     // Carries the shared `?post=` modal target (the admin layout mounts the
     // modal) so clicking an embedded post in a conversation opens it without leaving the
     // inbox. Validated to a real post id; a junk value is dropped.
@@ -327,6 +343,8 @@ export const Route = createFileRoute('/admin/inbox')({
     const search = validateInboxSearch(location.search as Record<string, unknown>)
     const nav = navFromSearch(search, { conversations: !!flags?.supportInbox })
     const facet: InboxTriageFacet = search.status ?? 'open'
+    const dateRules =
+      search.dates && inboxScopeHasRefinements(nav) ? { rules: search.dates } : undefined
     const priority = search.priority ?? 'all'
     const searchTerm = (search.q ?? '').trim()
     const sort = search.sort ?? defaultConversationSort(!!searchTerm)
@@ -358,7 +376,7 @@ export const Route = createFileRoute('/admin/inbox')({
               searchTerm,
               company,
               sort,
-              undefined,
+              dateRules,
               search.ttype,
               search.channel
             )
@@ -375,7 +393,7 @@ export const Route = createFileRoute('/admin/inbox')({
             searchTerm,
             company,
             sort,
-            undefined,
+            dateRules ? viewFiltersToListParams(dateRules) : undefined,
             search.ai,
             search.channel
           )
@@ -524,6 +542,7 @@ function InboxPage() {
     ttype: urlTicketType,
     q: urlQ,
     channel: urlChannel,
+    dates: urlDates,
     company: urlCompany,
     ai: urlAi,
     post: urlPost,
@@ -586,7 +605,7 @@ function InboxPage() {
         viewId: item.kind === 'custom' ? item.viewId : undefined,
         // A scope without refinements has no company control, so the filter
         // does not follow the agent into it.
-        ...(!inboxScopeHasRefinements(item) && { company: undefined }),
+        ...(!inboxScopeHasRefinements(item) && { company: undefined, dates: undefined }),
         i: scopeMemory.current.get(inboxNavKey(item)),
         m: undefined,
       }),
@@ -683,6 +702,16 @@ function InboxPage() {
   const activeView: ConversationViewDTO | undefined =
     nav.kind === 'custom' ? navViews?.find((v) => v.id === nav.viewId) : undefined
   const showRefinements = inboxScopeHasRefinements(nav)
+  const { data: attributes } = useQuery(conversationAttributeQueries.live())
+  const dateFilter = useMemo(
+    () => ({
+      fields: attributes?.filter((def) => def.fieldType === 'date') ?? [],
+      rules: urlDates ?? [],
+      onChange: (rules: ConversationViewAttributeRule[]) =>
+        updateSearch({ dates: rules.length ? rules : undefined, i: undefined, m: undefined }),
+    }),
+    [attributes, urlDates, updateSearch]
+  )
   // Ordering: URL sort wins; else a custom view's saved sort; else the list's
   // implicit default (relevance while searching, most-recent otherwise).
   const sort: ConversationSort = urlSort ?? activeView?.sort ?? defaultConversationSort(!!search)
@@ -971,7 +1000,7 @@ function InboxPage() {
     companyId: urlCompany as CompanyId | undefined,
     sort,
     ticketTypeId: urlTicketType,
-    activeViewFilters: activeView?.filters,
+    activeViewFilters: showRefinements && urlDates ? { rules: urlDates } : activeView?.filters,
     aiBucket: nav.kind === 'view' && nav.view === 'quinn' ? urlAi : undefined,
     isSaved,
     streamConnected,
@@ -1142,7 +1171,7 @@ function InboxPage() {
   // Reset the selection when the visible list changes (scope / facet / priority
   // / company / search) — the checked ids belong to the previous list. The
   // first-mount clear is harmless (the selection starts empty).
-  const selectionScopeKey = `${inboxNavKey(nav)}|${facet}|${priorityFilter}|${urlCompany ?? ''}|${search}`
+  const selectionScopeKey = `${inboxNavKey(nav)}|${facet}|${priorityFilter}|${JSON.stringify(urlDates)}|${urlCompany ?? ''}|${search}`
   useEffect(() => {
     clearSelection()
   }, [selectionScopeKey, clearSelection])
@@ -1794,6 +1823,7 @@ function InboxPage() {
           showRefinements={showRefinements}
           headerSlot={listHeaderSlot}
           onMove={hasSelection ? undefined : moveSelection}
+          dateFilter={dateFilter}
           companyFilter={companyFilter}
           searchInput={searchInput}
           onSearchInput={setSearchInput}

@@ -15,6 +15,7 @@ import type { ConversationId, TicketId } from '@quackback/ids'
 import type { LinkedTicketSummary } from '@/lib/shared/inbox/items'
 
 const DEFINITIONS = [
+  { id: 'date', key: 'due', label: 'Due date', fieldType: 'date', archivedAt: null, options: null },
   {
     id: 'conversation_attribute_1',
     key: 'issue_type',
@@ -69,6 +70,7 @@ vi.mock('@/lib/client/queries/conversation-attributes', () => ({
 
 import { conversationKeys } from '@/lib/client/queries/conversation-keys'
 import { inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
+import { AttributeValueInput } from '../attribute-value-input'
 import { ConversationAttributesEditor } from '../conversation-attributes-editor'
 
 afterEach(cleanup)
@@ -168,4 +170,22 @@ describe('ConversationAttributesEditor', () => {
     expect(await screen.findByText('Issue type')).toBeInTheDocument()
     expect(screen.queryByText('AI')).not.toBeInTheDocument()
   })
+})
+
+it.each([
+  ['2024-02-29T23:45:00-08:00', '2024-02-29'],
+  ['2024-02-29T27:45:00Z', ''],
+])('shows the same day as the rules for %s', async (due, day) => {
+  renderWithClient(
+    <ConversationAttributesEditor target={TARGET} customAttributes={{ due }} onChanged={() => {}} />
+  )
+  expect.soft(await screen.findByLabelText('Due date')).toHaveValue(day)
+  const { container } = render(
+    <AttributeValueInput
+      definition={{ fieldType: 'date', options: null }}
+      value={due}
+      onChange={() => {}}
+    />
+  )
+  expect.soft(container.querySelector('input')).toHaveValue(day)
 })

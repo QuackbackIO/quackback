@@ -481,6 +481,7 @@ it('confirms only removed targets on a saved workflow for a roster viewer', asyn
     { type: 'assign_team', teamId: 'broken' as typeof retired }
   )
   const data = { id: rule.workflow.id }
+  expect((await getWorkflowAction(data, []))?.officeTimezone).toBe('UTC')
   expect((await getWorkflowAction(data, []))?.missingAssignmentIds).toBeUndefined()
   expect((await getWorkflowAction(data, [PERMISSIONS.MEMBER_VIEW]))?.missingAssignmentIds).toEqual([
     removed,

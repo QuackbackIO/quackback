@@ -10,6 +10,7 @@
  * @quackback/db). Zod caps a view at 15 rules per the spec.
  */
 import { z } from 'zod'
+import { DATE_OPERATORS, isDateOperator, validDateTarget } from './date-rules'
 import type { ConversationViewId } from '@quackback/ids'
 import type { ConversationStatus, ConversationPriority } from './types'
 import {
@@ -144,12 +145,13 @@ export const TICKET_VIEW_RULE_FIELDS = [
 //   text:         contains | not_contains | eq | neq | is_set | is_empty
 //   number:       eq | neq | gt | gte | lt | lte | is_set | is_empty
 //   checkbox:     eq                                (value = 'true' | 'false')
-//   date:         is_set | is_empty
+//   date:         before | after | on | in_next_days | is_set | is_empty
 // The schema below doesn't know field types (that lives in the live attribute
 // registry), so it accepts the full operator vocabulary for any key — the UI
 // constrains which operator is offered per type, and an operator/type mismatch
 // just never matches anything server-side rather than 500ing.
 export const CONVERSATION_ATTRIBUTE_OPERATORS = [
+  ...DATE_OPERATORS,
   'eq',
   'neq',
   'contains',
@@ -171,7 +173,7 @@ export const VALUELESS_ATTRIBUTE_OPERATORS: ReadonlySet<ConversationAttributeOpe
   'is_empty',
 ])
 
-export const conversationAttributeFilterSchema = z.object({
+const attributeFilter = z.object({
   key: z.string().trim().min(1).max(100),
   operator: z.enum(CONVERSATION_ATTRIBUTE_OPERATORS),
   // Absent for is_set/is_empty; a bare string for text/select/checkbox/date,
@@ -180,6 +182,12 @@ export const conversationAttributeFilterSchema = z.object({
     .union([z.string().max(500), z.number(), z.boolean(), z.array(z.string().max(200)).max(50)])
     .optional(),
 })
+
+function validAttributeFilter({ operator, value }: z.infer<typeof attributeFilter>) {
+  return !isDateOperator(operator) || validDateTarget(operator, value)
+}
+
+export const conversationAttributeFilterSchema = attributeFilter.refine(validAttributeFilter)
 
 // A discriminated union keeps each rule's value shape honest. `assignee` is
 // 'me' | 'unassigned' | a teammate principal id; `team`/`tag` carry an id;
@@ -206,10 +214,9 @@ export const conversationViewRuleSchema = z.discriminatedUnion('field', [
   z.object({ field: z.literal('ticket_type'), value: z.enum(TICKET_TYPES) }),
   z.object({ field: z.literal('ticket_status_category'), value: z.enum(TICKET_STATUS_CATEGORIES) }),
   z.object({ field: z.literal('ticket_stage'), value: z.enum(TICKET_STAGES) }),
-  z.object({
-    field: z.literal('attribute'),
-    ...conversationAttributeFilterSchema.shape,
-  }),
+  z
+    .object({ field: z.literal('attribute'), ...attributeFilter.shape })
+    .refine(validAttributeFilter),
 ])
 export type ConversationViewRule = z.infer<typeof conversationViewRuleSchema>
 export type ConversationViewAttributeRule = Extract<ConversationViewRule, { field: 'attribute' }>

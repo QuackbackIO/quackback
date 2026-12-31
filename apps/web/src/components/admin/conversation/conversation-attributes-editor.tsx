@@ -7,6 +7,7 @@
  * clean for workspaces that haven't adopted attributes.
  */
 import type { IntlShape } from 'react-intl'
+import { attributeDay } from '@/lib/shared/conversation/date-rules'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -155,7 +156,7 @@ function AttributeEditor({
         <InlineValueInput
           type="date"
           label={definition.label}
-          value={typeof value === 'string' ? value.slice(0, 10) : ''}
+          value={attributeDay(value) ?? ''}
           onCommit={(next) => onSet(next === '' ? null : next)}
         />
       )

@@ -1,3 +1,4 @@
+import { workspaceDay } from '@/lib/shared/conversation/date-rules'
 import { extractEmailAddress, splitRecipients } from '@/lib/shared/email-recipients'
 import { matchInboundAddress } from '@/lib/shared/workflows/inbound-address'
 import type { WorkflowRecipientDTO } from '@/lib/server/functions/channel-accounts'
@@ -56,7 +57,8 @@ export function initialSample(
   settings: TriggerSettingsDraft,
   target?: Target,
   triggerType = 'conversation.created',
-  recipients: WorkflowRecipientDTO[] = []
+  recipients: WorkflowRecipientDTO[] = [],
+  timezone = 'UTC'
 ): Example {
   const sample: Example = { 'conversation.channel': settings.channels[0] ?? 'email' }
   function include(c: GraphCondition) {
@@ -109,7 +111,7 @@ export function initialSample(
       // fallback is unreachable the receipt will show which rule won.
       const earlier = step.paths.slice(0, index)
       const reachesFallback = (example: Example) => {
-        const ctx = sampleContext(triggerType, example)
+        const ctx = sampleContext(triggerType, example, timezone)
         return (
           !failedFilter(settings, ctx) && earlier.every((p) => !evaluateCondition(p.condition, ctx))
         )
@@ -173,7 +175,12 @@ export function matchSampleRecipient(
   return { ...row, header: toNames.includes(row.address) ? 'to' : 'cc' }
 }
 
-export function sampleContext(triggerType: string, values: Example): ConditionContext {
+export function sampleContext(
+  triggerType: string,
+  values: Example,
+  timezone = 'UTC',
+  at = new Date()
+): ConditionContext {
   const attrs = (prefix: string) =>
     Object.fromEntries(
       Object.entries(values)
@@ -213,6 +220,7 @@ export function sampleContext(triggerType: string, values: Example): ConditionCo
       triggerType.startsWith('ticket.') || values['ticket.type']
         ? { typeId: values['ticket.type'] || null }
         : null,
+    today: workspaceDay(timezone, at),
     officeHours: values.office_hours !== 'false',
     csatRating: values['csat.rating'] ? Number(values['csat.rating']) : null,
     message: carriesMessage

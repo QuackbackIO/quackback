@@ -14639,7 +14639,7 @@
   },
   "POST /workflows": {
     "summary": "Create a draft workflow",
-    "description": "",
+    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -14795,6 +14795,10 @@
                     "op": {
                       "type": "string",
                       "enum": [
+                        "before",
+                        "after",
+                        "on",
+                        "in_next_days",
                         "eq",
                         "neq",
                         "contains",
@@ -15392,6 +15396,10 @@
                               "op": {
                                 "type": "string",
                                 "enum": [
+                                  "before",
+                                  "after",
+                                  "on",
+                                  "in_next_days",
                                   "eq",
                                   "neq",
                                   "contains",
@@ -15499,6 +15507,10 @@
                                     "op": {
                                       "type": "string",
                                       "enum": [
+                                        "before",
+                                        "after",
+                                        "on",
+                                        "in_next_days",
                                         "eq",
                                         "neq",
                                         "contains",
@@ -16293,6 +16305,10 @@
                 "op": {
                   "type": "string",
                   "enum": [
+                    "before",
+                    "after",
+                    "on",
+                    "in_next_days",
                     "eq",
                     "neq",
                     "contains",
@@ -16430,7 +16446,7 @@
   },
   "PATCH /workflows/{workflowId}": {
     "summary": "Edit a workflow and record a version",
-    "description": "",
+    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default.",
     "parameters": [
       {
         "name": "workflowId",
@@ -16621,6 +16637,10 @@
                     "op": {
                       "type": "string",
                       "enum": [
+                        "before",
+                        "after",
+                        "on",
+                        "in_next_days",
                         "eq",
                         "neq",
                         "contains",
@@ -17218,6 +17238,10 @@
                               "op": {
                                 "type": "string",
                                 "enum": [
+                                  "before",
+                                  "after",
+                                  "on",
+                                  "in_next_days",
                                   "eq",
                                   "neq",
                                   "contains",
@@ -17325,6 +17349,10 @@
                                     "op": {
                                       "type": "string",
                                       "enum": [
+                                        "before",
+                                        "after",
+                                        "on",
+                                        "in_next_days",
                                         "eq",
                                         "neq",
                                         "contains",
@@ -18114,6 +18142,10 @@
                 "op": {
                   "type": "string",
                   "enum": [
+                    "before",
+                    "after",
+                    "on",
+                    "in_next_days",
                     "eq",
                     "neq",
                     "contains",
@@ -23199,7 +23231,7 @@
   },
   "POST /inbox-views": {
     "summary": "Save an inbox filter and sort order",
-    "description": "Set isShared explicitly to false to keep the view private.",
+    "description": "Set isShared explicitly to false to keep the view private. For workspace date attributes, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -23449,6 +23481,10 @@
                       "operator": {
                         "type": "string",
                         "enum": [
+                          "before",
+                          "after",
+                          "on",
+                          "in_next_days",
                           "eq",
                           "neq",
                           "contains",
@@ -23537,7 +23573,7 @@
   },
   "PATCH /inbox-views/{inboxViewId}": {
     "summary": "Update a saved inbox view",
-    "description": "",
+    "description": "For workspace date attributes, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.",
     "parameters": [
       {
         "name": "inboxViewId",
@@ -23799,6 +23835,10 @@
                       "operator": {
                         "type": "string",
                         "enum": [
+                          "before",
+                          "after",
+                          "on",
+                          "in_next_days",
                           "eq",
                           "neq",
                           "contains",
@@ -24531,7 +24571,7 @@
   },
   "PATCH /conversations/{conversationId}/attributes": {
     "summary": "Set or clear a conversation attribute",
-    "description": "Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.",
+    "description": "Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list. Send dates as YYYY-MM-DD.",
     "parameters": [
       {
         "name": "conversationId",
@@ -24613,7 +24653,7 @@
   },
   "PATCH /tickets/{ticketId}/attributes": {
     "summary": "Set or clear a ticket attribute or field answer",
-    "description": "Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind \"field\" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues.",
+    "description": "Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind \"field\" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD.",
     "parameters": [
       {
         "name": "ticketId",

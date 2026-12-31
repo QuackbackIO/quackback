@@ -138,3 +138,16 @@ describe('ConversationListColumn toolbar', () => {
     expect(screen.getByRole('button', { name: /Filter/ }).textContent).toContain('1')
   })
 })
+
+it('offers workspace dates in Filter and shows a removable rule', async () => {
+  const dateFilter = {
+    fields: [{ key: 'due', label: 'Due date' }],
+    rules: [{ field: 'attribute', key: 'due', operator: 'before', value: 0 } as const],
+    onChange: () => {},
+  }
+  renderColumn({ dateFilter })
+  expect(screen.getByText('is before today')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Filter/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Due date' }))
+  expect(await screen.findByRole('button', { name: 'Apply' })).toBeEnabled()
+})

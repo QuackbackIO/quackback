@@ -19,6 +19,11 @@
  */
 import { z } from 'zod'
 import {
+  DATE_OPERATORS,
+  isDateOperator,
+  validDateTarget,
+} from '@/lib/shared/conversation/date-rules'
+import {
   ATTRIBUTE_FIELD_PREFIX,
   PERSON_ATTRIBUTE_FIELD_PREFIX,
   COMPANY_ATTRIBUTE_FIELD_PREFIX,
@@ -47,6 +52,7 @@ const DYNAMIC_ATTRIBUTE_FIELD_PREFIXES = [
 ] as const
 
 const conditionOperator = z.enum([
+  ...DATE_OPERATORS,
   'eq',
   'neq',
   'contains',
@@ -63,26 +69,32 @@ const conditionOperator = z.enum([
   'is_empty',
 ])
 
-const conditionLeaf = z.object({
-  // Validated against the evaluator's field catalogue so a typo is caught on
-  // save. Attribute predicates are dynamic (conversation.attr.<key>,
-  // person.attr.<key>, company.attr.<key>) so they pass by prefix instead of
-  // the static enum.
-  field: z.union([
-    z.enum(CONDITION_FIELDS),
-    z
-      .string()
-      .refine(
-        (f) =>
-          DYNAMIC_ATTRIBUTE_FIELD_PREFIXES.some(
-            (prefix) => f.startsWith(prefix) && f.length > prefix.length
-          ),
-        { message: 'Unknown condition field' }
-      ),
-  ]),
-  op: conditionOperator,
-  value: z.unknown().optional(),
-})
+const conditionLeaf = z
+  .object({
+    // Validated against the evaluator's field catalogue so a typo is caught on
+    // save. Attribute predicates are dynamic (conversation.attr.<key>,
+    // person.attr.<key>, company.attr.<key>) so they pass by prefix instead of
+    // the static enum.
+    field: z.union([
+      z.enum(CONDITION_FIELDS),
+      z
+        .string()
+        .refine(
+          (f) =>
+            DYNAMIC_ATTRIBUTE_FIELD_PREFIXES.some(
+              (prefix) => f.startsWith(prefix) && f.length > prefix.length
+            ),
+          { message: 'Unknown condition field' }
+        ),
+    ]),
+    op: conditionOperator,
+    value: z.unknown().optional(),
+  })
+  .refine(
+    ({ field, op, value }) =>
+      !isDateOperator(op) ||
+      (field.startsWith(ATTRIBUTE_FIELD_PREFIX) && validDateTarget(op, value))
+  )
 
 // Recursive: a group nests conditions under all / any. The group is strict so a
 // typo'd leaf (bad field) can't slip through as an empty group when its unknown

@@ -1,3 +1,9 @@
+import {
+  isDateOperator,
+  validDateTarget,
+  type DateOperator,
+} from '@/lib/shared/conversation/date-rules'
+import { DateRuleControls } from './date-rule-input'
 import { type MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useEffect, useState } from 'react'
@@ -96,7 +102,7 @@ const attrKeyFromFieldValue = (v: string) => v.slice(ATTR_FIELD_PREFIX.length)
  *  pulls in workflow-schema types this dialog has no business depending on). */
 const ATTRIBUTE_OPERATORS_BY_TYPE: Record<
   ConversationAttributeItem['fieldType'],
-  readonly ConversationAttributeOperator[]
+  readonly Exclude<ConversationAttributeOperator, DateOperator>[]
 > = {
   text: ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty'],
   number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is_set', 'is_empty'],
@@ -106,7 +112,10 @@ const ATTRIBUTE_OPERATORS_BY_TYPE: Record<
   date: ['is_set', 'is_empty'],
 }
 
-const ATTRIBUTE_OPERATOR_LABELS: Record<ConversationAttributeOperator, string> = {
+const ATTRIBUTE_OPERATOR_LABELS: Record<
+  Exclude<ConversationAttributeOperator, DateOperator>,
+  string
+> = {
   eq: 'is',
   neq: 'is not',
   contains: 'contains',
@@ -359,7 +368,15 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
     },
   })
 
-  const canSave = name.trim().length > 0 && !save.isPending
+  const canSave =
+    name.trim().length > 0 &&
+    !save.isPending &&
+    !rules.some(
+      (r) =>
+        r.field === 'attribute' &&
+        isDateOperator(r.operator) &&
+        !validDateTarget(r.operator, r.value)
+    )
 
   const setRuleField = (i: number, raw: string) =>
     setRules((rs) =>
@@ -388,7 +405,13 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent
+        className={
+          rules.some((r) => r.field === 'attribute' && isDateOperator(r.operator))
+            ? 'sm:max-w-xl'
+            : 'sm:max-w-lg'
+        }
+      >
         <DialogHeader>
           <DialogTitle>
             {intl.formatMessage(
@@ -436,7 +459,15 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
             </Label>
             <div className="space-y-2">
               {rules.map((rule, i) => (
-                <div key={i} className="flex items-center gap-2">
+                <div
+                  key={i}
+                  className={cn(
+                    'flex items-center gap-2',
+                    rule.field === 'attribute' &&
+                      isDateOperator(rule.operator) &&
+                      'flex-wrap [&>div]:basis-48'
+                  )}
+                >
                   <Select
                     value={rule.field === 'attribute' ? attrFieldValue(rule.key) : rule.field}
                     onValueChange={(v) => setRuleField(i, v)}
@@ -689,6 +720,15 @@ function AttributeRuleControls({
 }) {
   const intl = useOptionalIntl()
   const def = attributes.find((d) => d.key === rule.key)
+  if (def?.fieldType === 'date' || isDateOperator(rule.operator)) {
+    return (
+      <DateRuleControls
+        operator={rule.operator}
+        value={rule.value}
+        onChange={(operator, value) => onChange({ ...rule, operator, value: value ?? null })}
+      />
+    )
+  }
   const operators = def
     ? ATTRIBUTE_OPERATORS_BY_TYPE[def.fieldType]
     : (['is_set', 'is_empty'] as const)

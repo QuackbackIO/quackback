@@ -141,6 +141,16 @@ describe('resolveBlockReply — collect', () => {
     ).toMatchObject({ content: '42' })
   })
 
+  it('keeps only the calendar day in a collected date', () => {
+    expect(
+      resolveBlockReply(collectBlock('date'), false, {
+        kind: 'collect',
+        inReplyToMessageId: blockId,
+        value: '2024-02-29T00:15:00+14:00',
+      })
+    ).toMatchObject({ content: '2024-02-29', metadata: { blockReply: { value: '2024-02-29' } } })
+  })
+
   it('stores a typed number as a number, which is what the attribute accepts', () => {
     expect(
       resolveBlockReply(collectBlock('number'), false, {
@@ -159,6 +169,7 @@ describe('resolveBlockReply — collect', () => {
     ['number', '   '],
     ['number', 'Infinity'],
     ['number', true],
+    ['date', '2023-02-29'],
     ['date', 'soon'],
     ['date', 5],
     ['text', '   '],

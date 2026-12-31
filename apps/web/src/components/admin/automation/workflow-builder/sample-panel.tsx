@@ -278,7 +278,7 @@ export function SamplePanel({
   const t = intl.formatMessage
   const labels = useEntityLabels()
   const [sample, setSample] = useState(() =>
-    initialSample(tree, b.triggerSettings, target, b.triggerType, b.recipients)
+    initialSample(tree, b.triggerSettings, target, b.triggerType, b.recipients, b.officeTimezone)
   )
   const [cc, setCc] = useState('')
   const mail =
@@ -294,10 +294,14 @@ export function SamplePanel({
     const result = runSample(
       tree,
       b.triggerSettings,
-      sampleContext(b.triggerType, {
-        ...sample,
-        'conversation.inbound_address': address?.address ?? '',
-      }),
+      sampleContext(
+        b.triggerType,
+        {
+          ...sample,
+          'conversation.inbound_address': address?.address ?? '',
+        },
+        b.officeTimezone
+      ),
       b.stepIssues,
       target,
       labels

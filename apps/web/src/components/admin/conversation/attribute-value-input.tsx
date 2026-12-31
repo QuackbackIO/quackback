@@ -5,6 +5,7 @@
  * editor and the workflow canvas so both author the same JSON the domain
  * writer validates. Emits null for "no value" (the writer treats it as unset).
  */
+import { attributeDay } from '@/lib/shared/conversation/date-rules'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
@@ -75,7 +76,7 @@ export function AttributeValueInput({
       return (
         <Input
           type="date"
-          value={typeof value === 'string' ? value.slice(0, 10) : ''}
+          value={attributeDay(value) ?? ''}
           onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
           className={cn('h-8 text-sm', className)}
         />

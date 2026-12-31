@@ -15,6 +15,19 @@ describe('writable tickets/conversations/moderation OpenAPI contract', () => {
     }
   })
 
+  it('documents fixed and relative workspace date inputs', () => {
+    for (const path of ['/inbox-views', '/workflows']) {
+      expect(paths[path]?.post?.description).toContain('in_next_days')
+      expect(paths[path]?.post?.description).toContain('YYYY-MM-DD')
+    }
+    for (const path of [
+      '/tickets/{ticketId}/attributes',
+      '/conversations/{conversationId}/attributes',
+    ]) {
+      expect(paths[path]?.patch?.description).toContain('YYYY-MM-DD')
+    }
+  })
+
   it('documents separate field answers on the ticket attribute endpoint', () => {
     const path = paths['/tickets/{ticketId}/attributes']
     expect(path?.patch?.requestBody).toHaveProperty([

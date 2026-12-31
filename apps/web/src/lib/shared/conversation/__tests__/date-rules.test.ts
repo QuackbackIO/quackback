@@ -1,0 +1,17 @@
+import { expect, it } from 'vitest'
+import { writtenDay } from '../date-rules'
+
+it.each([
+  ['2026-01-02', '2026-01-02'],
+  [' 2026-01-02 ', '2026-01-02'],
+  ['2026-01-02T23:30:00-08:00', '2026-01-02'],
+  ['Jan 2, 2026', '2026-01-02'],
+  ['1/2/2026', '2026-01-02'],
+  ['2026-02-31', null],
+  ['2026-02-30T10:00:00Z', null],
+  ['next Friday', null],
+  ['', null],
+  [20260102, null],
+])('saves %j as %j', (value, day) => {
+  expect(writtenDay(value)).toBe(day)
+})

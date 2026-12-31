@@ -18,6 +18,7 @@ import {
 } from '@/lib/server/db'
 import type { ConversationAttributeOption, Transaction } from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
+import { writtenDay } from '@/lib/shared/conversation/date-rules'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { JsonValue } from '@/lib/shared/json'
 import {
@@ -71,10 +72,8 @@ export function validateAttributeValue(
       return typeof value === 'number' && Number.isFinite(value) ? value : fail('a number')
     case 'checkbox':
       return typeof value === 'boolean' ? value : fail('true or false')
-    case 'date': {
-      if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) fail('a date')
-      return (value as string).trim()
-    }
+    case 'date':
+      return writtenDay(value) ?? fail('a date')
     case 'select': {
       const ids = new Set((def.options ?? []).map((o) => o.id))
       if (typeof value !== 'string' || !ids.has(value)) fail('one of its option ids')

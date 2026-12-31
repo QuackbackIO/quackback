@@ -67,6 +67,12 @@ import {
   type StatusTriggerType,
 } from '@/lib/shared/workflow-trigger-types'
 
+import {
+  DATE_OPERATORS,
+  isDateOperator,
+  validDateTarget,
+} from '@/lib/shared/conversation/date-rules'
+import { DATE_OPERATOR_MESSAGES, dateRuleSummary } from '../conversation/date-rule-words'
 export type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import { CSAT_FACES, TICKET_STATUS_CATEGORIES } from '@/lib/shared/db-types'
@@ -638,6 +644,7 @@ export const STATIC_CONDITION_FIELD_GROUPS: readonly {
 }))
 
 export const OPERATOR_MESSAGES: Record<ConditionOperator, MessageDescriptor> = {
+  ...DATE_OPERATOR_MESSAGES,
   eq: { id: 'admin.automation.graph.operator.eq', defaultMessage: 'is' },
   neq: { id: 'admin.automation.graph.operator.neq', defaultMessage: 'is not' },
   contains: { id: 'admin.automation.graph.operator.contains', defaultMessage: 'contains' },
@@ -727,7 +734,7 @@ export interface AttributeFieldDef {
   conditionOnly?: true
 }
 
-/** The operators offered per attribute field type (v1: date stays valueless-only). */
+/** The operators offered per attribute field type. */
 export const ATTRIBUTE_OPERATORS_BY_TYPE: Record<AttributeFieldType, readonly ConditionOperator[]> =
   {
     text: ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty'],
@@ -735,7 +742,7 @@ export const ATTRIBUTE_OPERATORS_BY_TYPE: Record<AttributeFieldType, readonly Co
     select: ['eq', 'neq', 'is_set', 'is_empty'],
     multi_select: ['includes_any', 'excludes_all', 'is_set', 'is_empty'],
     checkbox: ['eq'],
-    date: ['is_set', 'is_empty'],
+    date: ['is_set', 'is_empty', ...DATE_OPERATORS],
   }
 
 const ATTRIBUTE_VALUE_KIND: Record<AttributeFieldType, ConditionValueKind> = {
@@ -744,7 +751,6 @@ const ATTRIBUTE_VALUE_KIND: Record<AttributeFieldType, ConditionValueKind> = {
   select: 'choice',
   multi_select: 'list',
   checkbox: 'boolean',
-  // Never actually rendered: date only ever offers valueless operators.
   date: 'text',
 }
 
@@ -913,7 +919,7 @@ export function resolveConditionField(
       return {
         label: intl.formatMessage(UNKNOWN_ATTRIBUTE_MESSAGE, { key }),
         kind: 'text',
-        operators: ALL_OPERATORS,
+        operators: ALL_OPERATORS.filter((op) => !isDateOperator(op)),
         unresolved: true,
       }
     }
@@ -933,7 +939,7 @@ export function resolveConditionField(
       return {
         label: intl.formatMessage(UNKNOWN_ATTRIBUTE_MESSAGE, { key }),
         kind: 'text',
-        operators: ALL_OPERATORS,
+        operators: ALL_OPERATORS.filter((op) => !isDateOperator(op)),
         unresolved: true,
       }
     }
@@ -2576,6 +2582,10 @@ export interface ConditionRuleDraft {
   value: string
 }
 
+export function dateDraftValue(value: string) {
+  return value !== '' && Number.isFinite(Number(value)) ? Number(value) : value
+}
+
 export interface SimpleConditionDraft {
   kind: 'simple'
   mode: 'all' | 'any'
@@ -2659,6 +2669,7 @@ function encodeDynamicAttributeConditionValue(
   isBooleanValue: boolean,
   isNumberValue: boolean
 ): unknown {
+  if (isDateOperator(rule.op)) return dateDraftValue(rule.value)
   if (rule.op === 'includes_any' || rule.op === 'excludes_all') {
     return rule.value
       .split(',')
@@ -3169,6 +3180,8 @@ function ruleSummary(
     companyAttributes,
     ticketTypes
   )
+  if (isDateOperator(rule.op))
+    return `${meta.label} ${dateRuleSummary(intl, rule.op, dateDraftValue(rule.value))}`
   const op = intl.formatMessage(OPERATOR_MESSAGES[rule.op])
   if (VALUELESS_OPERATORS.has(rule.op)) return `${meta.label} ${op}`
   let value = rule.value
@@ -3780,6 +3793,7 @@ export function conditionNeedsSetup(condition: GraphCondition | undefined): bool
   if (!condition) return true
   if ('field' in condition) {
     if (!condition.field) return true
+    if (isDateOperator(condition.op)) return !validDateTarget(condition.op, condition.value)
     if (VALUELESS_OPERATORS.has(condition.op)) return false
     const value = condition.value
     if (value === undefined || value === null || value === '') return true
