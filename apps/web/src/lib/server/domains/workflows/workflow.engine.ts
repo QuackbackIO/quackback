@@ -981,7 +981,7 @@ async function runPlanAndSettle(
           : null
       // A crash during a target lookup or a skip has no unknown write to recover.
       const checkTarget = field !== null || needsTicket(action)
-      // On a ticket every step but a request saves its receipt with its write.
+      // On a ticket every step but a request saves its progress with its write.
       const savesReceipt = !conversationId && action.type !== 'send_webhook'
       if (
         !(await (deferAssistant || sla || checkTarget || savesReceipt

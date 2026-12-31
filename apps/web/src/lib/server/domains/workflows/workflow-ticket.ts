@@ -4,7 +4,7 @@
  * and how each remaining step reaches the ticket through the ticket services.
  *
  * Removing a person locks the person, then runs, then tickets. A step here keeps
- * that order, and saves its receipt in the transaction that changes the ticket.
+ * that order, and saves its receipt, or that it began, with the ticket's change.
  */
 import { isTypeId, type PrincipalId, type TicketId } from '@quackback/ids'
 import {
@@ -31,7 +31,7 @@ import { assignTicket, setTicketPriority, setTicketStatus } from '../tickets/tic
 import { deliverWorkflowWebhook, type WorkflowAction } from './action.executor'
 import { TICKET_RUN_PERMISSIONS } from './workflow-actor-permissions'
 import type { AssignmentOrder, Owners } from './workflow-assignment'
-import { finishAction, runningClaim } from './workflow-checkpoint'
+import { beginAction, finishAction, runningClaim } from './workflow-checkpoint'
 import { publishTicket, setWorkflowField } from './workflow-field'
 import { notifyTeammates } from './workflow-notification'
 import { readCursor } from './workflow-wait-queue'
@@ -156,6 +156,12 @@ export async function applyTicketAction(action: WorkflowAction, step: TicketStep
     await claim(tx)
     await finish(tx)
   }
+  // A status or an owner is followed by events, notices and linked tickets after
+  // its commit. Finish only once those are done, so a crash is not hidden.
+  const begin = async (tx: Transaction) => {
+    if (!(await beginAction(run, action, tx)))
+      throw new Error('Workflow lost its claim before a ticket step')
+  }
   const unlessNewer = async (tx: Transaction, side: keyof Owners) => {
     if (!step.owners) return
     const [current] = await tx
@@ -171,7 +177,13 @@ export async function applyTicketAction(action: WorkflowAction, step: TicketStep
       await setTicketPriority(ticketId, action.priority, actor(), beforeWrite)
       return
     case 'set_ticket_status':
-      await setTicketStatus(ticketId, action.statusId, actor(), { beforeWrite })
+      await setTicketStatus(ticketId, action.statusId, actor(), {
+        beforeWrite: async (tx) => {
+          await claim(tx)
+          await begin(tx)
+        },
+      })
+      await db.transaction((tx) => finish(tx))
       return
     case 'assign_agent': {
       const agent = action.principalId
@@ -187,8 +199,9 @@ export async function applyTicketAction(action: WorkflowAction, step: TicketStep
         await present(tx, tx)
         await claim(tx)
         await unlessNewer(tx, 'agent')
-        await finish(tx, { agent })
+        await begin(tx)
       })
+      await db.transaction((tx) => finish(tx, { agent }))
       return
     }
     case 'assign_team': {
@@ -205,8 +218,9 @@ export async function applyTicketAction(action: WorkflowAction, step: TicketStep
         await claim(tx)
         await present(tx)
         await unlessNewer(tx, 'team')
-        await finish(tx, { team })
+        await begin(tx)
       })
+      await db.transaction((tx) => finish(tx, { team }))
       return
     }
     case 'set_attribute': {
