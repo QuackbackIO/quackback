@@ -61,7 +61,7 @@ import {
 import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import type { KbArticleId } from '@quackback/ids'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const log = logger.child({ component: 'help-center-auto-translate' })
 
@@ -288,7 +288,7 @@ export async function runArticleTranslation(
   let parsed: z.infer<typeof TranslationResultSchema>
   try {
     parsed = await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       adapter: openaiCompatibleText(model, {
         baseURL: config.openaiBaseUrl!,
         apiKey: config.openaiApiKey!,

@@ -93,6 +93,15 @@ describe('previewAttributeDetection: gating', () => {
     ).rejects.toBeInstanceOf(TierLimitError)
   })
 
+  it('sanitizes provider errors before server function logging', async () => {
+    mockChat.mockRejectedValueOnce(
+      Object.assign(new Error('private sample'), { code: 'ETIMEDOUT' })
+    )
+    await expect(
+      previewAttributeDetection({ definition, sampleMessage: 'Hello' })
+    ).rejects.toMatchObject({ message: 'AI request failed', code: 'ETIMEDOUT' })
+  })
+
   it('rejects an empty sample message', async () => {
     await expect(
       previewAttributeDetection({ definition, sampleMessage: '   ' })

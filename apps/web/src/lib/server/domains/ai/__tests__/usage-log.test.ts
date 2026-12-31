@@ -61,7 +61,7 @@ describe('usage-log', () => {
     it('only stores the four usage fields even for a full log diagnostic', async () => {
       const { logAiUsage } = await import('../usage-log')
       const error = Object.assign(new TypeError('private-body'), {
-        code: 'vendor.error',
+        code: 'vendor_error',
         status: 502,
         requestID: 'req_0123456789abcdef0123456789abcdef',
       })
@@ -78,7 +78,7 @@ describe('usage-log', () => {
       expect(JSON.parse(mockValues.mock.calls[0][0].error)).toEqual({
         class: 'upstream_5xx',
         name: 'TypeError',
-        code: 'vendor.error',
+        code: 'vendor_error',
         status: 502,
       })
     })

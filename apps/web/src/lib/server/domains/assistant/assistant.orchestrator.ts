@@ -48,7 +48,7 @@ import {
 } from '.'
 import { proposalHandoffNote, stageHandoff } from './assistant.turn-handoff'
 import { acceptTurn, mayPreview, readTurnState } from './assistant.turn-state'
-import { safeAiError } from '@/lib/server/domains/ai/safe-error'
+import { rethrowSafeAiError, safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 
@@ -354,7 +354,7 @@ export async function runAssistantTurnForConversation(
           at: new Date(now).toISOString(),
         })
       },
-    })
+    }).catch(rethrowSafeAiError)
     // Every streamed signal is out, and the trace is cleared, before the
     // reply that replaces them.
     await endActivityTrace()

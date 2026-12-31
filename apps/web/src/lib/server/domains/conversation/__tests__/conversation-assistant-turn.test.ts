@@ -1158,6 +1158,28 @@ describe('runAssistantTurnForConversation activity snapshot', () => {
     expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
   })
 
+  it('propagates cancellation without provider details or a handoff', async () => {
+    assistantMock.runAssistantTurn.mockRejectedValue(
+      Object.assign(new Error('private prompt'), { name: 'AbortError' })
+    )
+    await expect(runAssistantTurnForConversation(CONV)).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'AI request failed',
+    })
+    expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
+  })
+
+  it('sanitizes the original provider failure if handoff also fails', async () => {
+    assistantMock.runAssistantTurn.mockRejectedValue(
+      Object.assign(new Error('private prompt'), { status: 503 })
+    )
+    assistantMock.recordHandoff.mockRejectedValueOnce(new Error('handoff failed'))
+    await expect(runAssistantTurnForConversation(CONV)).rejects.toMatchObject({
+      status: 503,
+      message: 'AI request failed',
+    })
+  })
+
   it('fails over to a human handoff on a model failure: no Quinn reply, system message only', async () => {
     assistantMock.runAssistantTurn.mockRejectedValue(new Error('provider exhausted'))
 

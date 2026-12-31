@@ -23,7 +23,7 @@ import { logger } from '@/lib/server/logger'
 import { safeAiError } from './safe-error'
 import { stripCodeFences, structuredOutputProviderOptions } from './config'
 import { outputBudgetOptions } from './output-budget'
-import { oneShotThreadId } from './thread-id'
+import { oneShotChatOptions } from './chat-options'
 
 const log = logger.child({ component: 'ai-structured-chat' })
 
@@ -114,7 +114,7 @@ export async function structuredChat<S extends z.ZodType>(
   if (!level) {
     try {
       return (await chat({
-        threadId: oneShotThreadId(),
+        ...oneShotChatOptions(),
         ...common,
         systemPrompts: input.systemPrompts,
         outputSchema: input.schema,
@@ -142,7 +142,7 @@ export async function structuredChat<S extends z.ZodType>(
   // A plain `stream: false` chat() resolves to `{ text, chunks }` since 1.0.
   const promptOnly = async (lvl: FallbackLevel): Promise<string> => {
     const { text } = await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       ...common,
       systemPrompts: [...input.systemPrompts, describeSchema(input.schema)],
       modelOptions: {

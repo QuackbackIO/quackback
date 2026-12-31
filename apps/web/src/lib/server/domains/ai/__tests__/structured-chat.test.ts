@@ -78,6 +78,7 @@ describe('structuredChat', () => {
     const out = await structuredChat(base)
     expect(out).toEqual({ sentiment: 'positive', confidence: 0.9 })
     expect(hoisted.chat).toHaveBeenCalledTimes(1)
+    expect(hoisted.chat.mock.calls[0][0].debug).toBe(false)
     expect(hoisted.chat.mock.calls[0][0].outputSchema).toBe(Schema)
   })
 

@@ -72,7 +72,7 @@ import { listConversationMessagesForGrounding } from '@/lib/server/domains/conve
 import { buildConversationTranscript, budgetTranscript } from './transcript'
 import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const log = logger.child({ component: 'ticket-field-suggestion' })
 
@@ -242,7 +242,7 @@ export async function suggestTicketFieldValues(
   let output: Record<string, unknown>
   try {
     output = (await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       adapter: openaiCompatibleText(model, {
         baseURL: config.openaiBaseUrl!,
         apiKey: config.openaiApiKey!,

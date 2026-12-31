@@ -42,7 +42,7 @@ import { logger } from '@/lib/server/logger'
 import { safeEmail } from '@/lib/shared/utils/string'
 import type { SpamFilterConfig } from '@/lib/server/domains/settings/settings.spam'
 import type { SpamSignal, SpamSignalHints } from './conversation.spam-signals'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const log = logger.child({ component: 'spam-filter' })
 
@@ -147,7 +147,7 @@ export async function classifyInboundAsSpam(input: ClassifyInboundSpamInput): Pr
   let verdict: { spam: boolean }
   try {
     verdict = await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       adapter: openaiCompatibleText(model, {
         baseURL: config.openaiBaseUrl!,
         apiKey: config.openaiApiKey!,

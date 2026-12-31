@@ -1,3 +1,5 @@
+import { DomainException } from '@/lib/shared/errors'
+
 // Provider errors can contain the full prompt, output, credentials and request
 // headers. Copy only bounded diagnostics, never the error itself.
 const CODE_CLASSES = new Map([
@@ -60,7 +62,12 @@ export function safeAiErrorSummary(error: unknown) {
         : undefined
     const rawCode = e?.code ?? e?.error?.code
     const code =
-      typeof rawCode === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) ? rawCode : undefined
+      typeof rawCode === 'string' &&
+      (CODE_CLASSES.has(rawCode) ||
+        /^[a-z][a-z_]{2,40}$/.test(rawCode) ||
+        /^E[A-Z]{3,20}$/.test(rawCode))
+        ? rawCode
+        : undefined
     const name = e?.name
     const id = e?.requestID
     return {
@@ -109,4 +116,14 @@ export function safeAiError(error: unknown, provider?: string) {
   } catch {
     return summary
   }
+}
+
+// Jobs and server functions log the thrown error, including its cause.
+export function rethrowSafeAiError(error: unknown): never {
+  // Our own errors have texts we wrote, and callers check for them.
+  if (error instanceof DomainException) throw error
+  const { name = 'Error', status, code, stack } = safeAiError(error)
+  const safe = Object.assign(new Error('AI request failed'), { name, status, code })
+  if (stack) safe.stack = [`${name}: ${safe.message}`, ...stack.map((f) => `    ${f}`)].join('\n')
+  throw safe
 }
