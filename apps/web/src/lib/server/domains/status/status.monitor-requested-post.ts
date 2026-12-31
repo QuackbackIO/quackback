@@ -131,8 +131,6 @@ export async function postDowntimeUnattended(
   id: StatusMonitorDowntimeId,
   deps: EscalationDeps = {}
 ): Promise<AutoPostOutcome> {
-  // A retry leaves the deadline alone, including one set by the first attempt.
-  if (deps.workflowPost?.retry) return autoPostDowntime(id, new Date(), deps)
   const target = deps.workflowPost
     ? sameOpenDown(deps.workflowPost)
     : eq(statusMonitorDowntimes.id, id)
@@ -147,6 +145,8 @@ export async function postDowntimeUnattended(
     .where(and(target, componentReadFilter('team')))
   if (!monitor || monitor.visibility === 'hidden') return 'skipped'
   const now = new Date()
+  // A retry leaves the deadline alone, including one set by the first attempt.
+  if (deps.workflowPost?.retry) return autoPostDowntime(id, now, deps)
   if (monitor.groupDraftId) return postGroupDraftUnattended(monitor.groupDraftId, now, deps)
   const earliest = sql`greatest(${now.toISOString()}::timestamptz, coalesce(${statusMonitorDowntimes.holdUntil}, ${now.toISOString()}::timestamptz))`
   await db

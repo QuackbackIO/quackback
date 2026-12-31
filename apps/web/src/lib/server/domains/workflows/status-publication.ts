@@ -1,6 +1,7 @@
 /** The timeline, public state, subscriber event and run checkpoint commit
  * together. A retry can see either all of them or none of them. */
 import type { StatusIncidentId } from '@quackback/ids'
+import type { SQL } from 'drizzle-orm'
 import {
   db,
   eq,
@@ -67,24 +68,16 @@ export async function publishCurrentUpdate(
     await import('@/lib/server/domains/status/status.service')
   return commitStatusEffect(run, index, async (tx) => {
     let id: StatusIncidentId
+    let outage: SQL | undefined
     if (typeof target === 'string') id = target
     else {
       // An Up event can arrive before the recovered incident is posted.
       if (!trigger.downtimeId) throw new Error('The incident is not posted')
+      outage = target ? sameDown(target) : eq(statusMonitorDowntimes.id, trigger.downtimeId)
       const [row] = await tx
-        .select({
-          incidentId: statusMonitorDowntimes.incidentId,
-          endedAt: statusMonitorDowntimes.endedAt,
-        })
+        .select({ incidentId: statusMonitorDowntimes.incidentId })
         .from(statusMonitorDowntimes)
-        .where(target ? sameDown(target) : eq(statusMonitorDowntimes.id, trigger.downtimeId))
-        .for('share')
-      if (!target) {
-        // A resumed downtime can rejoin the same incident without a timeline update.
-        const { endedAt } = trigger.event.data as { endedAt?: string }
-        if (!endedAt || row?.endedAt?.getTime() !== Date.parse(endedAt))
-          return { skipped: 'incident_changed' }
-      }
+        .where(outage)
       if (!row?.incidentId) throw new Error('The incident is not posted')
       id = row.incidentId
     }
@@ -94,6 +87,23 @@ export async function publishCurrentUpdate(
       input,
       { type: 'service', displayName: WORKFLOW_EVENT_SOURCE, service: WORKFLOW_EVENT_SOURCE },
       async (incident) => {
+        // Like Send again, lock the incident before its downtime.
+        if (outage) {
+          const [row] = await tx
+            .select({
+              incidentId: statusMonitorDowntimes.incidentId,
+              endedAt: statusMonitorDowntimes.endedAt,
+            })
+            .from(statusMonitorDowntimes)
+            .where(outage)
+            .for('share')
+          if (row?.incidentId !== id) throw new Error('The incident is not posted')
+          if (!target) {
+            // A resumed downtime can rejoin the same incident without a timeline update.
+            const { endedAt } = trigger.event.data as { endedAt?: string }
+            if (!endedAt || row.endedAt?.getTime() !== Date.parse(endedAt)) return false
+          }
+        }
         if (
           incident.detailsEditedAt &&
           incident.detailsEditedAt.getTime() > Date.parse(trigger.event.timestamp)

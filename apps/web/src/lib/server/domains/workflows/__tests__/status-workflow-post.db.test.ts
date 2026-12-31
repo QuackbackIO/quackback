@@ -16,7 +16,14 @@ import {
 } from './status-workflow-harness'
 import { toUuid } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { eq, inArray, sql, statusComponents, workflows } from '@/lib/server/db'
+import {
+  eq,
+  inArray,
+  sql,
+  statusComponents,
+  statusMonitorDowntimes,
+  workflows,
+} from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import {
   deps,
@@ -82,6 +89,29 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
         'completed',
       ])
       expect(await updatesOf(incidentId)).toEqual(before)
+    }
+  )
+
+  it.each(['stop', 'continue'])(
+    'an old Up with no posted incident follows If an action fails (%s)',
+    async (onActionFailure) => {
+      const wf = await addStatusWorkflow('status.monitor_up', [
+        { ...diagnosis, status: 'resolved', body: 'Back up.' },
+        { type: 'notify_team', principalIds: [teammate] },
+      ])
+      await testDb
+        .update(workflows)
+        .set({ triggerSettings: { onActionFailure } })
+        .where(eq(workflows.id, wf))
+      const dt = await goDown(monitor)
+      await goUp(monitor)
+      const up = await lastEvent('status.monitor_up')
+      expect((await goDown(monitor)).id).toBe(dt.id)
+      await dispatchWorkflowsForEvent(up)
+      const [run] = await runsOf(wf)
+      expect(await runEventKinds(run.id)).toContain('action_failed:add_status_incident_update')
+      expect(run.state).toBe(onActionFailure === 'stop' ? 'interrupted' : 'done')
+      expect(await bellsFor(teammate)).toHaveLength(onActionFailure === 'stop' ? 0 : 1)
     }
   )
 
@@ -398,6 +428,28 @@ describe.skipIf(!fixture.available)('monitor Down workflows (real Postgres)', ()
       expect(await bellsFor(teammate)).toHaveLength(0)
     }
   )
+
+  it('leaves no hold when an overdue Post retries on a hidden monitor', async () => {
+    const { dt, run, recover } = await interruptedPost()
+    await testDb
+      .update(statusMonitorDowntimes)
+      .set({ postAt: new Date(Date.now() - 60_000) })
+      .where(eq(statusMonitorDowntimes.id, dt.id))
+    await testDb
+      .update(statusComponents)
+      .set({ visibility: 'hidden' })
+      .where(eq(statusComponents.id, monitor))
+    await recover()
+    expect(await runEventKinds(run.id)).toEqual(['action_failed:post_status_incident'])
+    expect((await downtime(dt.id)).postBlockedReason).toBeNull()
+    await testDb
+      .update(statusComponents)
+      .set({ visibility: 'everyone' })
+      .where(eq(statusComponents.id, monitor))
+    expect(await snoozeDowntime(dt.id, teammate, new Date(Date.now() + 600_000))).toEqual({
+      ok: true,
+    })
+  })
 
   it('joins the current group incident when the pending monitor is due', async () => {
     const { dt, run, recover } = await interruptedPost(true)
