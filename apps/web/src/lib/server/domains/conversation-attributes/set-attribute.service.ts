@@ -13,6 +13,7 @@ import {
   sql,
   conversations,
   tickets,
+  ticketTypes,
   conversationAttributeDefinitions,
 } from '@/lib/server/db'
 import type { ConversationAttributeOption, Transaction } from '@/lib/server/db'
@@ -32,6 +33,9 @@ import { ticketFilter } from '@/lib/server/policy/tickets'
 import {
   attributePairs,
   attributeKeys,
+  pairAttributesPending,
+  copyPendingAttributes,
+  rememberPairClear,
   sharedValues,
   ticketAttributeValues,
 } from '../tickets/pair-attributes'
@@ -203,7 +207,8 @@ async function writeConversationAttribute(
       .select({ customAttributes: table.customAttributes })
       .from(table)
       .where(targetRow)
-    const [row] = await (protectChoice ? selection.for('no key update') : selection)
+    const pending = conversationId && (await pairAttributesPending(connection))
+    const [row] = await (protectChoice || pending ? selection.for('no key update') : selection)
     const missingTarget = () =>
       'conversationId' in target
         ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
@@ -211,7 +216,16 @@ async function writeConversationAttribute(
     if (!row) throw missingTarget()
 
     // jsonb is JSON-safe by construction, hence the serializable value type.
-    const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    let current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    let rememberClear = false
+    if (conversationId && pending) {
+      const pairs = await attributePairs(connection, eq(conversations.id, conversationId))
+      if (pairs.length) {
+        const changes = await copyPendingAttributes(connection, pairs)
+        current = { ...current, ...changes.get(conversationId) }
+        rememberClear = normalized === null && Object.hasOwn(pairs[0].ticketValues ?? {}, key)
+      }
+    }
     // Live and handoff classifications can agree after reading the same
     // snapshot. Only the first writer should get an event and a note.
     if (
@@ -259,10 +273,7 @@ async function writeConversationAttribute(
       .returning({ customAttributes: table.customAttributes })
 
     if (!updated) throw missingTarget()
-    if (conversationId && normalized === null) {
-      const { rememberPairClear } = await import('../tickets/pair-attributes.backfill')
-      await rememberPairClear(connection, conversationId, key)
-    }
+    if (conversationId && rememberClear) await rememberPairClear(connection, conversationId, key)
 
     return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
   }
@@ -296,13 +307,25 @@ async function writeConversationAttribute(
       const result = await db.transaction(async (tx) => {
         const [pair] = await attributePairs(tx, match).for('no key update', { of: conversations })
         const [ticket] = await tx
-          .select({ attributes: tickets.customAttributes })
+          .select({ attributes: tickets.customAttributes, typeId: tickets.ticketTypeId })
           .from(tickets)
           .where(and(match, scope))
           .for('no key update')
         if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
         if (!pair) {
           if ((await attributePairs(tx, match)).length) return null
+          if (ticket.typeId) {
+            const type = await tx.query.ticketTypes.findFirst({
+              columns: { fields: true },
+              where: eq(ticketTypes.id, ticket.typeId),
+            })
+            if (type?.fields.some((field) => field.key === key)) {
+              throw new ValidationError(
+                'VALIDATION_ERROR',
+                `A ticket field already uses the key '${key}'.`
+              )
+            }
+          }
           return save(tx)
         }
         const saved = await save(tx, pair.conversationId)

@@ -18,7 +18,8 @@ import {
   type ConversationAttributeItem,
 } from '@/lib/client/queries/conversation-attributes'
 import { conversationKeys } from '@/lib/client/queries/conversation-keys'
-import { ticketKeys } from '@/lib/client/queries/inbox'
+import { inboxKeys, inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
+import { isHiddenTicketLink, type ConversationTicketLink } from '@/lib/shared/inbox/items'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 
 /** The dual target this editor writes to — mirrors SetAttributeTarget. */
@@ -226,12 +227,30 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
     mutationFn: (input: { key: string; value: unknown }) =>
       setConversationAttributeValueFn({ data: { ...target, ...input } }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey:
-          'conversationId' in target
-            ? conversationKeys.agentThread(target.conversationId)
-            : ticketKeys.detail(target.ticketId),
-      })
+      if ('conversationId' in target) {
+        const link = queryClient.getQueryData(
+          inboxQueries.conversationTicketLink(target.conversationId).queryKey
+        )
+        if (link && !isHiddenTicketLink(link)) {
+          void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(link.id) })
+        }
+        void queryClient.invalidateQueries({
+          queryKey: conversationKeys.agentThread(target.conversationId),
+        })
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(target.ticketId) })
+        // Only a conversation the viewer has opened can have a cached link.
+        const links = queryClient.getQueriesData<ConversationTicketLink | null>({
+          queryKey: inboxKeys.conversationTicketLinks(),
+        })
+        for (const [key, link] of links) {
+          if (link && !isHiddenTicketLink(link) && link.id === target.ticketId) {
+            void queryClient.invalidateQueries({
+              queryKey: conversationKeys.agentThread(key.at(-1) as ConversationId),
+            })
+          }
+        }
+      }
       onChanged()
     },
     onError: (e) =>

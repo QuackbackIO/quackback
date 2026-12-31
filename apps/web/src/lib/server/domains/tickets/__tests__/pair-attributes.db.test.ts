@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createId, toUuid, type ConversationId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -21,14 +19,18 @@ import {
 } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { resolveActorPermissions } from '@/lib/server/policy/permissions'
-import { findBackfill } from '@/lib/server/backfills/batched'
+import { kvDel, kvSet } from '@/lib/server/kv/pg-kv'
+import { findBackfill, walkKeys } from '@/lib/server/backfills/batched'
 import { personalContext } from '../../api/__tests__/personal-context'
 import { requestAs } from '../../api/__tests__/route-fixture'
 import { Route as ticketAttributes } from '@/routes/api/v1/tickets/$ticketId.attributes'
 import { Route as conversationAttributes } from '@/routes/api/v1/conversations/$conversationId.attributes'
-import { setConversationAttribute } from '../../conversation-attributes/set-attribute.service'
+import {
+  applyAiClassification,
+  setConversationAttribute,
+} from '../../conversation-attributes/set-attribute.service'
 import { getTicketForActor } from '../ticket.service'
-import { attributePatch } from '../pair-attributes'
+import { attributePatch, loadPairAttributes } from '../pair-attributes'
 import { buildTicketContext, ticketToDTO } from '../ticket.dto'
 import { linkTicketToConversation } from '../ticket-conversation-link.service'
 import { buildRequesterTicketContext, toRequesterTicketDTO } from '../requester-ticket.dto'
@@ -58,6 +60,7 @@ let typeId: Ticket['ticketTypeId']
 
 beforeEach(async () => {
   await fixture.begin()
+  await kvDel(walkKeys('pair-attributes').done)
   const [owner, assignee] = await testDb
     .insert(principal)
     .values([
@@ -177,17 +180,113 @@ it('keeps form answers separate and loads only defined workspace values for a pa
   const b = await seed(stored, {})
   await a.link()
   await b.link()
-  queries.length = 0
   const context = await buildTicketContext([a.ticket, b.ticket])
   const first = ticketToDTO(a.ticket, context)
   expect(first.customAttributes).toEqual({ tier: recent, form: recent, extra: true })
   expect(first.fieldValues).toEqual({ form: 'answer', extra: true })
-  expect(ticketToDTO(b.ticket, context).customAttributes).toEqual({ form: 'answer', extra: true })
+  expect(ticketToDTO(b.ticket, context).customAttributes).toEqual(stored)
+  queries.length = 0
+  await loadPairAttributes([a.ticket, b.ticket])
+  expect(queries.filter((q) => q.includes('kv_store'))).toHaveLength(2)
   expect(
     queries.filter((q) => q.includes('"conversations"') && q.includes('custom_attributes'))
   ).toHaveLength(1)
   const requester = toRequesterTicketDTO(a.ticket, await buildRequesterTicketContext([a.ticket]))
   expect(requester.customAttributes).toEqual({ form: 'answer' })
+})
+
+it('protects a pending teammate value from classification before the walk', async () => {
+  const { conversationId, link, chat } = await seed(stored, {})
+  await link()
+  const written = await testDb.transaction((tx) =>
+    applyAiClassification(conversationId, 'tier', 'guess', { tx, actor: { type: 'service' } })
+  )
+  expect(written).toBe(false)
+  expect(await chatRow(conversationId)).toMatchObject({
+    customAttributes: { tier: old },
+    updatedAt: chat.updatedAt,
+  })
+  expect(await changes(conversationId)).toHaveLength(0)
+})
+
+it('checks customer precedence against the newer ticket value before the walk', async () => {
+  const { ticketId, conversationId, link } = await seed(
+    { tier: recent },
+    { tier: { ...old, src: 'ai' } }
+  )
+  await link()
+  await expect(
+    setConversationAttribute({ conversationId }, 'tier', 'replacement', 'customer')
+  ).rejects.toMatchObject({ code: 'ATTRIBUTE_LOCKED' })
+  expect((await getTicketForActor(ticketId, member)).customAttributes).toEqual({ tier: recent })
+  expect(await changes(conversationId)).toHaveLength(0)
+})
+
+it('merges siblings before a ticket clear and respects it on reads, writes and replay', async () => {
+  const { ticketId, conversationId, link } = await seed({ tier: old, absent: recent }, {})
+  await link()
+  const saved = await setConversationAttribute({ ticketId }, 'tier', null, 'teammate', member)
+  expect(saved).toEqual({ absent: recent })
+  expect((await getTicketForActor(ticketId, member)).customAttributes).toEqual(saved)
+  await setConversationAttribute({ conversationId }, 'equal', 'other', 'workflow')
+  await testDb.transaction((tx) =>
+    findBackfill('pair-attributes')!.step(tx, { fromId: null, toId: toUuid(ticketId) })
+  )
+  expect((await chatRow(conversationId))?.customAttributes).toEqual({
+    absent: recent,
+    equal: expect.objectContaining({ v: 'other' }),
+  })
+  expect(await changes(conversationId)).toHaveLength(1)
+})
+
+it('merges pending values on a workflow edit without emitting changes', async () => {
+  const { conversationId, link } = await seed(stored, {})
+  await link()
+  await setConversationAttribute({ conversationId }, 'equal', 'other', 'workflow')
+  expect((await chatRow(conversationId))?.customAttributes.tier).toEqual(old)
+  expect(await changes(conversationId)).toHaveLength(0)
+})
+
+it('stops consulting ticket values once the walk finishes', async () => {
+  const { ticketId, conversationId, link } = await seed(stored, {})
+  await link()
+  await kvSet(walkKeys('pair-attributes').done, { at: new Date().toISOString() }, 60)
+  queries.length = 0
+  await setConversationAttribute({ conversationId }, 'equal', 'other', 'workflow')
+  expect(queries.filter((q) => q.includes('kv_store'))).toHaveLength(1)
+  expect(queries.some((q) => q.includes('ticket_conversations'))).toBe(false)
+  expect((await getTicketForActor(ticketId, member)).customAttributes).not.toHaveProperty('tier')
+})
+
+it.each(['edit', null])(
+  'refuses a local workspace write of %s over a ticket field after deletion',
+  async (value) => {
+    const { ticketId, conversationId, link } = await seed()
+    await link()
+    await testDb.delete(conversations).where(eq(conversations.id, conversationId))
+    await expect(
+      setConversationAttribute({ ticketId }, 'form', value, 'teammate', member)
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: expect.stringMatching(/ticket field/i),
+    })
+    expect((await getTicketForActor(ticketId, member)).customAttributes).toEqual(stored)
+  }
+)
+
+it('reserves an unanswered ticket field but still permits edits to other bare keys', async () => {
+  const { ticketId } = await seed({ bare: 'legacy' })
+  const saved = await setConversationAttribute(
+    { ticketId },
+    'bare',
+    'replacement',
+    'teammate',
+    member
+  )
+  expect(saved.bare).toMatchObject({ v: 'replacement' })
+  await expect(
+    setConversationAttribute({ ticketId }, 'form', 'edit', 'teammate', member)
+  ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
 })
 
 it('lets a ticket-only teammate edit one shared value, clear it and fall back on permanent deletion', async () => {
@@ -320,6 +419,17 @@ it.each([
   expect(await changes(conversationId)).toHaveLength(0)
 })
 
+it('includes a link made by an old server during the upgrade', async () => {
+  const { ticketId, conversationId } = await seed(stored, {})
+  await testDb
+    .insert(ticketConversations)
+    .values({ ticketId, conversationId, ticketType: 'customer' })
+  await testDb.transaction((tx) =>
+    findBackfill('pair-attributes')!.step(tx, { fromId: null, toId: toUuid(ticketId) })
+  )
+  expect((await chatRow(conversationId))?.customAttributes).toEqual({ tier: old })
+})
+
 it('copies live pairs in batches twice without touching timestamps, tickets or events', async () => {
   const pair = await seed(source, destination)
   const deleted = await seed(source, {})
@@ -328,15 +438,8 @@ it('copies live pairs in batches twice without touching timestamps, tickets or e
   const tracker = await seed(source, {}, 'tracker')
   const cleared = await seed({ tier: old }, { tier: recent })
   const malformed = await seed(source, {})
-  const newLink = await seed(source, {})
   const linked = [pair, deleted, internal, tracker, cleared, malformed]
   for (const item of linked) await item.link()
-  await testDb.insert(ticketConversations).values({
-    ticketId: newLink.ticketId,
-    conversationId: newLink.conversationId,
-    ticketType: 'customer',
-    createdAt: new Date('2099-01-01'),
-  })
   await testDb
     .update(conversations)
     .set({ customAttributes: sql`'null'::jsonb` })
@@ -346,12 +449,6 @@ it('copies live pairs in batches twice without touching timestamps, tickets or e
     .set({ deletedAt: new Date() })
     .where(eq(tickets.id, deleted.ticketId))
   const migration = findBackfill('pair-attributes')
-  expect(migration?.requiresMigration).toBe('0378_pair_attributes')
-  const statement = readFileSync(
-    join(__dirname, '../../../../../../../../packages/db/drizzle/0378_pair_attributes.sql'),
-    'utf8'
-  )
-  await testDb.execute(sql.raw(statement))
   await setConversationAttribute(
     { conversationId: cleared.conversationId },
     'tier',
@@ -359,8 +456,7 @@ it('copies live pairs in batches twice without touching timestamps, tickets or e
     'teammate'
   )
   for (let run = 0; run < 2; run++) {
-    await testDb.execute(sql.raw(statement))
-    const ids = [...linked, standalone, newLink].map((item) => toUuid(item.ticketId)).sort()
+    const ids = [...linked, standalone].map((item) => toUuid(item.ticketId)).sort()
     await testDb.transaction((tx) =>
       migration!.step(tx, { fromId: null, toId: ids[ids.length - 1] })
     )
@@ -373,7 +469,7 @@ it('copies live pairs in batches twice without touching timestamps, tickets or e
       pair.ticket
     )
     expect(await changes(pair.conversationId)).toHaveLength(0)
-    for (const item of [deleted, standalone, internal, tracker, cleared, newLink]) {
+    for (const item of [deleted, standalone, internal, tracker, cleared]) {
       expect((await chatRow(item.conversationId))?.customAttributes).toEqual({})
     }
   }

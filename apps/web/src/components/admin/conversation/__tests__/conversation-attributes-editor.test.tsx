@@ -9,9 +9,10 @@
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ConversationId, TicketId } from '@quackback/ids'
+import type { LinkedTicketSummary } from '@/lib/shared/inbox/items'
 
 const DEFINITIONS = [
   {
@@ -66,18 +67,56 @@ vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   },
 }))
 
+import { conversationKeys } from '@/lib/client/queries/conversation-keys'
+import { inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
 import { ConversationAttributesEditor } from '../conversation-attributes-editor'
 
 afterEach(cleanup)
 
 function renderWithClient(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+  render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+  return queryClient
 }
 
 const TARGET = { conversationId: 'conversation_1' as ConversationId }
 
 describe('ConversationAttributesEditor', () => {
+  it.each(['ticket', 'conversation'])(
+    'refreshes both cached views after a %s edit',
+    async (side) => {
+      const { conversationId } = TARGET
+      const ticketId = 'ticket_1' as TicketId
+      const client = renderWithClient(
+        <ConversationAttributesEditor
+          target={side === 'ticket' ? { ticketId } : TARGET}
+          customAttributes={{}}
+          onChanged={() => {}}
+        />
+      )
+      const thread = conversationKeys.agentThread(conversationId)
+      const other = conversationKeys.agentThread('conversation_2' as ConversationId)
+      const detail = ticketKeys.detail(ticketId)
+      const link: LinkedTicketSummary = {
+        id: ticketId,
+        number: 1,
+        title: 'Request',
+        statusName: 'Open',
+        statusCategory: 'open',
+      }
+      client.setQueryData(inboxQueries.conversationTicketLink(conversationId).queryKey, link)
+      for (const key of [thread, other, detail]) client.setQueryData(key, {})
+      const input = await screen.findByRole('textbox')
+      fireEvent.change(input, { target: { value: 'high' } })
+      fireEvent.blur(input)
+      await waitFor(() => {
+        expect(client.getQueryState(thread)?.isInvalidated).toBe(true)
+        expect(client.getQueryState(detail)?.isInvalidated).toBe(true)
+      })
+      expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+    }
+  )
+
   it('shows a visible AI badge next to a value written by the AI classifier', async () => {
     renderWithClient(
       <ConversationAttributesEditor
