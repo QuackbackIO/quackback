@@ -28,11 +28,13 @@ vi.mock('@/lib/server/cache', async (importOriginal) => ({
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   eq,
+  events,
   inAppNotifications,
   integrationEventMappings,
   integrations,
   integrationSyncOperations,
   principal,
+  sql,
   statusComponents,
   statusIncidents,
   statusMonitorDowntimes,
@@ -41,6 +43,7 @@ import {
 } from '@/lib/server/db'
 import { notificationResolver } from '@/lib/server/events/resolvers/notification.resolver'
 import { integrationResolver } from '@/lib/server/events/resolvers/integration.resolver'
+import { hydrateEvent } from '@/lib/server/events/outbox'
 import { webhookResolver } from '@/lib/server/events/resolvers/webhook.resolver'
 import { appWebhookResolver } from '@/lib/server/events/resolvers/app-webhook.resolver'
 import type { DomainEvent } from '@/lib/server/events/envelope'
@@ -378,7 +381,31 @@ describe('chat channels', () => {
     })
     const { monitor: m, downtime } = await monitor()
     const reached = async (type: string) => {
-      const event = domainEvent(type, { componentId: m.id, downtimeId: downtime.id })
+      // The dispatcher loads the event that was saved before delivery stopped.
+      // Its sequence must refer to that row to test the subscription cutoff.
+      const [row] = await testDb
+        .insert(events)
+        .values({
+          eventId: createId('event'),
+          type,
+          entityType: 'status_component',
+          entityId: m.id,
+          actorType: 'system',
+          context: { source: 'monitor' },
+          payload: { componentId: m.id, downtimeId: downtime.id },
+          occurredAt: sql`clock_timestamp()`,
+        })
+        .returning()
+      if (type === 'status.monitor_down') {
+        await testDb.insert(webhooks).values({
+          createdById: admin,
+          url: 'https://hooks.example.com/late',
+          secret: 'sealed',
+          events: [type],
+          createdAt: sql`(select occurred_at + interval '1 microsecond' from events where id = ${row.id})`,
+        })
+      }
+      const event = hydrateEvent(row)
       const targets = webhookResolver.interestedIn(type) ? await webhookResolver.resolve(event) : []
       return targets.map((t) => (t.config as { webhookId: string }).webhookId)
     }

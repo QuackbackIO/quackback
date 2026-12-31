@@ -14,7 +14,7 @@
 import type { DomainEvent } from './envelope'
 import type { EventData, EventActor } from './types'
 
-export function toLegacyEvent(event: DomainEvent): EventData {
+export function toLegacyEvent(event: DomainEvent, target?: 'workflow'): EventData {
   const actor: EventActor =
     event.actorType === 'user'
       ? { type: 'user', principalId: event.actorId, userId: undefined }
@@ -24,6 +24,32 @@ export function toLegacyEvent(event: DomainEvent): EventData {
     type: event.type,
     timestamp: event.occurredAt.toISOString(),
     actor,
+    ...(target === 'workflow' &&
+    event.type === 'assistant.handed_off' &&
+    event.context.handoffRunId !== undefined
+      ? {
+          handoffRunId: event.context.handoffRunId,
+          ...(event.context.handoffWaitSeq !== undefined
+            ? { handoffWaitSeq: event.context.handoffWaitSeq }
+            : {}),
+        }
+      : {}),
+    ...(target === 'workflow' && event.type === 'message.created' && event.context.teammateOpening
+      ? { teammateOpening: true }
+      : {}),
+    ...(target === 'workflow' &&
+    event.type === 'sla.approaching_breach' &&
+    event.context.slaPolicyId
+      ? { slaPolicyId: event.context.slaPolicyId }
+      : {}),
     data: event.payload,
+    ...(event.type === 'conversation.status_changed' && event.context.closeReplies !== undefined
+      ? { closeReplies: event.context.closeReplies }
+      : {}),
+    ...(target === 'workflow' &&
+    event.type === 'conversation.status_changed' &&
+    event.context.assistantConfirmationMessageId
+      ? { assistantConfirmationMessageId: event.context.assistantConfirmationMessageId }
+      : {}),
   } as unknown as EventData
 }

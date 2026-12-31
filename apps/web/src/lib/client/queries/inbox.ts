@@ -215,7 +215,6 @@ function inboxListParamsKey(params: InboxListParams): string {
     params.linkedPairsOnly ? 'pairs' : '',
     params.watching ? 'watching' : '',
     params.channel ?? '',
-    params.due ?? '',
     params.mentions ? 'mentions' : '',
   ].join('|')
 }
