@@ -10,9 +10,12 @@ import type { PrincipalId, UserId } from '@quackback/ids'
 import { generateId } from '@quackback/ids'
 import {
   createPrincipal,
-  syncPrincipalProfile,
   updatePrincipalFields,
 } from '@/lib/server/domains/principals/principal.factory'
+import {
+  lockPrincipalForProfile,
+  syncPrincipalFromAccount,
+} from '@/lib/server/domains/principals/profile-write-lock'
 import { NotFoundError } from '@/lib/shared/errors'
 import { isTeamMember } from '@/lib/shared/roles'
 import { clearUnprovenAccess } from '@/lib/server/auth/clear-unproven-access'
@@ -111,6 +114,35 @@ export async function writeUserUpdates(
   return transaction ? verify(transaction) : db.transaction(verify)
 }
 
+/**
+ * Serialize profile changes with other identifies and promotions. A widget
+ * may only edit a portal user. A promotion that won the lock takes precedence.
+ */
+export async function writeIdentifyUpdates(
+  userId: UserId,
+  updates: Record<string, unknown>,
+  wasVerified: boolean,
+  profile: { name?: string; image?: string },
+  source: 'widget' | 'api'
+): Promise<PersonField[] | null> {
+  const changed = Object.keys(updates).length > 0
+  if (profile.name === undefined && profile.image === undefined) {
+    return changed ? writeUserUpdates(userId, updates, wasVerified) : []
+  }
+
+  return db.transaction(async (tx) => {
+    const person = await lockPrincipalForProfile(tx, userId)
+    if (source === 'widget' && person && (person.type !== 'user' || person.role !== 'user')) {
+      return null
+    }
+
+    const fields = changed ? await writeUserUpdates(userId, updates, wasVerified, tx) : []
+
+    if (person) await syncPrincipalFromAccount(tx, userId, profile)
+    return fields
+  })
+}
+
 /** A teammate's language is theirs: no host app sets it. */
 async function isTeammate(userId: UserId): Promise<boolean> {
   const holder = await db.query.principal.findFirst({
@@ -184,9 +216,16 @@ export async function identifyPortalUser(
       userUpdates.metadata = metadataMergeSql(metadataUpdates, metadataRemovals)
     }
 
-    if (Object.keys(userUpdates).length > 0) {
-      userUpdates.updatedAt = new Date()
-      const alsoChanged = await writeUserUpdates(record.id, userUpdates, record.emailVerified)
+    const changed = Object.keys(userUpdates).length > 0
+    if (changed) userUpdates.updatedAt = new Date()
+    const alsoChanged = await writeIdentifyUpdates(
+      record.id,
+      userUpdates,
+      record.emailVerified,
+      input,
+      'api'
+    )
+    if (changed && alsoChanged) {
       await reevaluateSegmentsForPerson(
         { userId: record.id },
         [
@@ -195,14 +234,6 @@ export async function identifyPortalUser(
         ],
         'identify'
       )
-    }
-
-    // Sync principal displayName and avatarUrl if changed (portal-user only)
-    const principalUpdates: { displayName?: string; avatarUrl?: string | null } = {}
-    if (input.name !== undefined) principalUpdates.displayName = input.name
-    if (input.image !== undefined) principalUpdates.avatarUrl = input.image
-    if (Object.keys(principalUpdates).length > 0) {
-      await syncPrincipalProfile(record.id, principalUpdates)
     }
 
     // Re-read to get updated values — record must exist since we just updated it

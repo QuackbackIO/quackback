@@ -56,6 +56,8 @@ import { deleteAnonymousIdentity, setPrincipalRole } from '../principal.factory'
 import { updateMemberRole, removeTeamMember } from '../principal.service'
 import { deleteRole } from '../../roles/role.service'
 import { createApiKey, setWorkspaceKeyRole } from '../../api-keys/api-key.service'
+import { createWidgetIdentityToken } from '@/lib/server/widget/identity-token'
+import { Route as widgetIdentify } from '@/routes/api/widget/identify'
 import { lockTeamRoles } from '../../roles/role-write-lock'
 
 const state = vi.hoisted(() => ({ db: null as unknown, session: vi.fn() }))
@@ -71,6 +73,25 @@ vi.mock('@/lib/server/db', async (original) => ({
       },
     }
   ),
+}))
+vi.mock('@tanstack/react-router', () => ({
+  createFileRoute: () => (options: unknown) => ({ options }),
+}))
+vi.mock('@/lib/server/domains/settings/settings.widget', () => ({
+  getWidgetConfig: async () => ({ enabled: true }),
+  getWidgetSecret: async () => 'widget-test',
+}))
+vi.mock('@/lib/server/auth/widget-rate-limit', () => ({
+  checkWidgetIdentifyRateLimit: async () => ({ allowed: true }),
+}))
+vi.mock('@/lib/server/domains/segments/segment-membership.service', () => ({
+  reconcileWidgetMemberships: vi.fn(),
+}))
+vi.mock('@/lib/server/domains/changelog/changelog-subscription.service', () => ({
+  ensureAutoSubscribed: async () => {},
+}))
+vi.mock('@/lib/server/domains/posts/post.public', () => ({
+  getAllUserVotedPostIds: async () => new Set(),
 }))
 vi.mock('@tanstack/react-start', () => ({
   createServerFn: () => {
@@ -162,6 +183,7 @@ beforeAll(async () => {
     'invitation',
     'settings',
     'session',
+    'widget_identified_session',
     'account',
     'audit_log',
     'boards',
@@ -726,6 +748,86 @@ it.each(['remove', 'promote'])(
   },
   45_000
 )
+
+function identifyWidget(email: string, sub: string, name: string, avatarURL: string) {
+  const ssoToken = createWidgetIdentityToken({ sub, email, name, avatarURL }, 'widget-test')
+  const request = new Request('http://test/api/widget/identify', {
+    method: 'POST',
+    body: JSON.stringify({ ssoToken }),
+  })
+  type Handlers = { POST: (args: { request: Request }) => Promise<Response> }
+  const { POST } = widgetIdentify.options.server!.handlers as unknown as Handlers
+  return POST({ request })
+}
+
+it('keeps the account and principal together across overlapping widget identifies', async () => {
+  const { target, userId, email, remove } = await seedMember()
+  await remove()
+  const sub = randomUUID()
+  await db.update(user).set({ externalId: sub }).where(eq(user.id, userId))
+  const results = await queued(
+    () => identifyWidget(email, sub, 'First', 'https://example.org/first.png'),
+    () => identifyWidget(email, sub, 'Pat', 'https://example.org/second.png'),
+    async (tx) => {
+      await tx
+        .select({ id: principal.id })
+        .from(principal)
+        .where(eq(principal.id, target))
+        .for('update')
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    }
+  )
+  expect(results).toMatchObject([ok, ok])
+  const owner = await db.query.user.findFirst({ where: eq(user.id, userId) })
+  const person = await db.query.principal.findFirst({ where: eq(principal.id, target) })
+  expect(owner?.image).toBe('https://example.org/second.png')
+  expect(person).toMatchObject({ displayName: owner?.name, avatarUrl: owner?.image })
+}, 30_000)
+
+it('a widget identify waiting behind a promotion cannot rename the new teammate', async () => {
+  const { target, userId, email, remove } = await seedMember()
+  await remove()
+  const sub = randomUUID()
+  await db.update(user).set({ externalId: sub }).where(eq(user.id, userId))
+  let result: Promise<Response> | undefined
+  await db.transaction(async (tx) => {
+    await tx.update(principal).set({ role: 'member' }).where(eq(principal.id, target))
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update')
+    result = identifyWidget(email, sub, 'Widget', 'https://example.org/widget.png')
+    await waitForWriters(1, false)
+  })
+  expect((await result)?.status).toBe(200)
+  expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+    name: 'Pat',
+    image: null,
+  })
+  expect(await db.query.principal.findFirst({ where: eq(principal.id, target) })).toMatchObject({
+    role: 'member',
+    displayName: null,
+    avatarUrl: null,
+  })
+}, 30_000)
+
+it('keeps both profile rows together when a second identify lands during segment evaluation', async () => {
+  const { target, userId, email, remove } = await seedMember()
+  await remove()
+  const name = 'Second'
+  const image = 'https://example.org/second.png'
+  vi.mocked(reevaluateSegmentsForPerson).mockImplementationOnce(async () => {
+    await identifyPortalUser({ email, name, image })
+  })
+
+  await identifyPortalUser({ email, name: 'First', image: 'https://example.org/first.png' })
+
+  expect(await db.query.user.findFirst({ where: eq(user.id, userId) })).toMatchObject({
+    name,
+    image,
+  })
+  expect(await db.query.principal.findFirst({ where: eq(principal.id, target) })).toMatchObject({
+    displayName: name,
+    avatarUrl: image,
+  })
+})
 
 it('allows a fresh identify by email after removal but refuses an edit by the old ID', async () => {
   const { target, userId, email, remove } = await seedMember()

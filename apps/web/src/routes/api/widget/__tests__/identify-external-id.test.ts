@@ -58,7 +58,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 // the real-DB suite identify-unproven-access.db.test.ts covers that. Here it
 // forwards the plain update so the written fields stay observable.
 vi.mock('@/lib/server/domains/users/user.identify', () => ({
-  writeUserUpdates: async (userId: string, updates: Record<string, unknown>) => {
+  writeIdentifyUpdates: async (userId: string, updates: Record<string, unknown>) => {
     const { db, user, eq } = await import('@/lib/server/db')
     await db
       .update(user)

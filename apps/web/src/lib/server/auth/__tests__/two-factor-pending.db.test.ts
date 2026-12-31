@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { account, eq, oauthResource, principal, session, settings, user } from '@/lib/server/db'
+import { invalidateSettingsCache } from '@/lib/server/domains/settings/settings.helpers'
 import { ensureMcpOauthResource } from '@/lib/server/auth/ensure-mcp-oauth-resource'
 import { API_KEY_SCOPES } from '@/lib/server/domains/api-keys/api-key-scopes'
 
@@ -139,6 +140,7 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
         authConfig,
       })
     }
+    await invalidateSettingsCache()
   }
 
   async function signIn(): Promise<string> {
@@ -186,6 +188,21 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
     const token = await signIn()
 
     expect((await sessionOf(token))?.user.email).toBe(email)
+  })
+
+  it('an ordinary session can update the account and public profile together', async () => {
+    await setRequired(false)
+    const token = await signIn()
+    const name = 'Renamed'
+    const image = 'https://example.org/profile.png'
+    const res = await call('POST', '/update-user', { token, body: { name, image } })
+    expect(res.status).toBe(200)
+    const owner = await testDb.query.user.findFirst({ where: eq(user.email, email) })
+    expect(owner).toMatchObject({ name, image })
+    const person = await testDb.query.principal.findFirst({
+      where: eq(principal.userId, owner!.id),
+    })
+    expect(person).toMatchObject({ displayName: name, avatarUrl: image })
   })
 
   it('gives an un-enrolled password sign-in no usable session', async () => {

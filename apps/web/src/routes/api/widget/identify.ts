@@ -38,7 +38,7 @@ import {
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
 import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
-import { writeUserUpdates } from '@/lib/server/domains/users/user.identify'
+import { writeIdentifyUpdates } from '@/lib/server/domains/users/user.identify'
 import {
   EVERY_PERSON_FIELD,
   changedMetadataFields,
@@ -374,17 +374,31 @@ export const Route = createFileRoute('/api/widget/identify')({
           // Do not write host-app profile fields onto a teammate row.
           const existingPrincipal = await db.query.principal.findFirst({
             where: eq(principal.userId, userRecord.id),
-            columns: { role: true },
+            columns: { role: true, displayName: true, avatarUrl: true },
           })
           const isTeammate = isTeamMember(existingPrincipal?.role)
 
           const updates: Record<string, unknown> = {}
+          const profile: { name?: string; image?: string } = {}
           if (!isTeammate) {
             if (identified.name && identified.name !== userRecord.name) {
               updates.name = identified.name
             }
             if (identified.avatarURL && identified.avatarURL !== userRecord.image) {
               updates.image = identified.avatarURL
+            }
+            // An earlier identify may have updated only the account.
+            if (
+              identified.name &&
+              ('name' in updates || identified.name !== existingPrincipal?.displayName)
+            ) {
+              profile.name = identified.name
+            }
+            if (
+              identified.avatarURL &&
+              ('image' in updates || identified.avatarURL !== existingPrincipal?.avatarUrl)
+            ) {
+              profile.image = identified.avatarURL
             }
             if (hasAttrs) {
               // Atomic JSONB merge in SQL (not a JS read/merge/write) so a
@@ -438,13 +452,18 @@ export const Route = createFileRoute('/api/widget/identify')({
             }
           }
 
-          if (Object.keys(updates).length > 0) {
-            // A token that first verifies the address also clears the sign-in
-            // links and sessions that predate it, in the same transaction.
-            // Clearing them changes the sign-up source, which it reports.
-            segmentFields.push(
-              ...(await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified))
-            )
+          const alsoChanged =
+            Object.keys(updates).length || profile.name || profile.image
+              ? await writeIdentifyUpdates(
+                  userRecord.id,
+                  updates,
+                  userRecord.emailVerified,
+                  profile,
+                  'widget'
+                )
+              : null
+          if (alsoChanged) {
+            segmentFields.push(...alsoChanged)
             if ('name' in updates) segmentFields.push('name')
             if ('email' in updates) segmentFields.push('email')
             if ('emailVerified' in updates) segmentFields.push('email_verified')

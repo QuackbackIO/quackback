@@ -703,11 +703,23 @@ async function createAuth() {
            * read any field Better Auth can change. It runs after the commit,
            * and none of these writes happen on an ordinary sign-in.
            */
-          after: async (updated) => {
+          after: async (updated, context) => {
+            const userId = updated.id as UserId
+            if (
+              context?.path === '/update-user' &&
+              (context.body?.name !== undefined || context.body?.image !== undefined)
+            ) {
+              const { lockPrincipalForProfile, syncPrincipalFromAccount } =
+                await import('@/lib/server/domains/principals/profile-write-lock')
+              await db.transaction(async (tx) => {
+                await lockPrincipalForProfile(tx, userId)
+                await syncPrincipalFromAccount(tx, userId, context.body)
+              })
+            }
             const { reevaluateSegmentsForPerson } =
               await import('@/lib/server/domains/segments/segment-person-change')
             await reevaluateSegmentsForPerson(
-              { userId: updated.id as UserId },
+              { userId },
               ['email', 'email_verified', 'name'],
               'auth_update'
             )
