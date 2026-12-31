@@ -11,7 +11,7 @@ import {
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
 import { TicketStatusSchema } from './tickets'
-import { ticketFormFieldSchema } from '@/lib/shared/tickets'
+import { ticketFormFieldSchema } from '@/lib/shared/ticket-form'
 const notFound = {
   description: 'Ticket type not found',
   schema: NotFoundErrorSchema.extend({

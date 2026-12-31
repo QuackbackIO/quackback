@@ -17,8 +17,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { cn } from '@/lib/shared/utils'
-import { DateRuleControls } from './date-rule-input'
-import { DATE_RULE_MESSAGES } from './date-rule-words'
+import { DateRuleControls, DATE_RULE_MESSAGES } from './date-rule-input'
 import {
   AttributeValueInput,
   type AttributeInputValue,

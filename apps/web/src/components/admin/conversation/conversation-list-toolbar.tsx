@@ -49,7 +49,7 @@ import {
   type AttributeDraftRule,
   type TicketRuleType,
 } from './field-rule-controls'
-import { dateRuleSummary } from './date-rule-words'
+import { dateRuleSummary } from './date-rule-input'
 import { isDateOperator, validDateTarget } from '@/lib/shared/conversation/date-rules'
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 

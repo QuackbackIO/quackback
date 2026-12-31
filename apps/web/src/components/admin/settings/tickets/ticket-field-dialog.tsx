@@ -20,12 +20,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { applyTicketOptionRenames, TICKET_FORM_FIELD_TYPES } from '@/lib/shared/tickets'
-import type {
-  TicketFormField,
-  TicketFormFieldPatch,
-  TicketFormFieldType,
-} from '@/lib/shared/tickets'
+import { TICKET_FORM_FIELD_TYPES } from '@/lib/shared/tickets'
+import { applyTicketOptionRenames } from '@/lib/shared/ticket-form'
+import type { TicketFormField, TicketFormFieldType } from '@/lib/shared/tickets'
+import type { TicketFormFieldPatch } from '@/lib/shared/ticket-form'
 import { ticketFormFieldSchema, deriveFieldKey, uniqueFieldKey } from './form-field-schema'
 import { FIELD_TYPE_LABELS } from './ticket-words'
 

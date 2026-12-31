@@ -72,7 +72,7 @@ import {
   isDateOperator,
   validDateTarget,
 } from '@/lib/shared/conversation/date-rules'
-import { DATE_OPERATOR_MESSAGES, dateRuleSummary } from '../conversation/date-rule-words'
+import { DATE_OPERATOR_MESSAGES, dateRuleSummary } from '../conversation/date-rule-input'
 export type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import { CSAT_FACES, TICKET_STATUS_CATEGORIES } from '@/lib/shared/db-types'
