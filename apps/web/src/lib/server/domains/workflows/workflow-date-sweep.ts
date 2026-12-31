@@ -48,7 +48,8 @@ async function scan(
 ) {
   const rule = dateRule(workflow.triggerSettings)
   const revision = workflow.updatedAt.getTime()
-  if (!rule || (await kvGet<number>(approvalKey(workflow.id))) !== revision) return
+  if (!rule || (await kvGet(approvalKey(workflow.id))) !== workflow.triggerSettings.dateField)
+    return
   const { key, typeId, offset } = rule
   const today = workspaceDay(zone, now)
   const at = nine(today, zone)
@@ -109,8 +110,9 @@ async function scan(
         {
           targetWorkflowId: workflow.id,
           claimDate: async (tx, wf) => {
-            valid = await claimDate(tx, wf, reminder)
-            return valid
+            const claimed = await claimDate(tx, wf, reminder)
+            valid = claimed !== false
+            return claimed === true
           },
         }
       )

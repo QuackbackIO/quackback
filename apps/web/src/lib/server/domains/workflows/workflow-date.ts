@@ -68,13 +68,13 @@ async function activeDate(tx: Transaction, { typeId, key }: Rule) {
 
 export const approvalKey = (id: Workflow['id']) => 'workflow:date:approved:' + id
 
-// An older server can still PATCH settings or change status without sending a
-// trigger type. Only the revision published with the new read check may start.
+// An older server can still PATCH settings without the new read check. Only the
+// field that passed it may start. A rename there must not stop the workflow.
 export async function approveDateTrigger(tx: Transaction, workflow: Workflow) {
   const rule = dateRule(workflow.triggerSettings)
   if (!rule || !(await activeDate(tx, rule)))
     throw new ValidationError('VALIDATION_ERROR', 'Choose a date field.')
-  await kvSet(approvalKey(workflow.id), workflow.updatedAt.getTime(), RECEIPT_SECONDS, {
+  await kvSet(approvalKey(workflow.id), workflow.triggerSettings.dateField, RECEIPT_SECONDS, {
     executor: tx,
   })
 }
@@ -100,8 +100,8 @@ async function currentDate(tx: Transaction, reminder: Reminder, rule: Rule) {
     .where(
       and(eq(conversations.id, conversationId), notTestPrincipal(conversations.visitorPrincipalId))
     )
-  if (!chat || chat.status === 'closed' || chat.endReason === 'spam' || chat.endReason === 'merged')
-    return
+  if (!chat || chat.endReason === 'spam' || chat.endReason === 'merged') return
+  if (chat.status === 'closed') return 'closed'
   const [pair] = await tx
     .select({
       ticket: tickets,
@@ -119,15 +119,8 @@ async function currentDate(tx: Transaction, reminder: Reminder, rule: Rule) {
     )
     .for('share')
   const ticket = pair?.ticket
-  if (
-    ticket &&
-    (!pair.real ||
-      ticket.deletedAt ||
-      ticket.resolvedAt ||
-      ticket.type !== 'customer' ||
-      pair.category === 'closed')
-  )
-    return
+  if (ticket && (!pair.real || ticket.deletedAt || ticket.type !== 'customer')) return
+  if (ticket?.resolvedAt || pair?.category === 'closed') return 'closed'
   if (!(await activeDate(tx, rule))) return
   const { key, typeId } = rule
   if (typeId) {
@@ -169,6 +162,9 @@ export async function claimDate(tx: Transaction, workflow: Workflow, reminder: R
   const rule = dateRule(workflow.triggerSettings)
   if (!rule || workflow.updatedAt.getTime() !== revision) return false
   const current = await currentDate(tx, reminder, rule)
+  // The moment passed while this was closed. Reopening it later is too late, and
+  // a reply reopens without an event.
+  if (current === 'closed') return 'closed'
   if (
     !current ||
     !Number.isFinite(current.at) ||

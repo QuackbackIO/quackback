@@ -468,9 +468,9 @@ export async function runWorkflow(
     {
       started: false,
       firstPass: true,
-      // Page visits dispatch directly from the analytics beacon, just as
-      // inbox starts dispatch from the request. Neither has a retry job.
-      directStart: opts.manual || workflow.triggerType === 'page.visited',
+      // Page visits dispatch directly from the analytics beacon, inbox starts
+      // from the request and dates from their sweep. None has a retry job.
+      directStart: opts.manual || !!opts.claimDate || workflow.triggerType === 'page.visited',
       assignment: opts.assignment,
       order: opts.assignment?.order,
     },

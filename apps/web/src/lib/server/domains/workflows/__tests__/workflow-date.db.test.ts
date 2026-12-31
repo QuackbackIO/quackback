@@ -16,6 +16,7 @@ import {
   workflowRunEvents,
   workflowRuns,
   workflows,
+  settings,
 } from '@/lib/server/db'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { setWorkflowStatusAction } from '../workflow-management'
@@ -56,7 +57,15 @@ const fixture = await createDbTestFixture({
     },
   },
 })
-beforeEach(fixture.begin)
+beforeEach(async () => {
+  await fixture.begin()
+  await testDb.insert(settings).values({
+    id: createId('workspace'),
+    name: 'Acme',
+    slug: 'acme',
+    createdAt: new Date(),
+  })
+})
 afterEach(async () => {
   zone = 'UTC'
   vi.useRealTimers()
@@ -329,7 +338,6 @@ it('uses the actual ticket edit time for a service write inside the window', asy
 it.each([
   'paused',
   'deleted',
-  'old server edit',
   'closed ticket',
   'deleted ticket',
   'archived',
@@ -359,12 +367,6 @@ it.each([
       break
     case 'deleted':
       await testDb.update(workflows).set({ deletedAt: new Date() }).where(id)
-      break
-    case 'old server edit':
-      await testDb
-        .update(workflows)
-        .set({ updatedAt: new Date('2030-02-01') })
-        .where(id)
       break
     case 'closed ticket':
       await testDb.update(tickets).set({ resolvedAt: new Date() }).where(eq(tickets.id, r.ticketId))
@@ -604,4 +606,53 @@ it.each([
     .from(conversations)
     .where(eq(conversations.id, rule.conversationId))
   expect(row.priority).toBe(offset === 1 ? 'high' : rule.conversation.priority)
+})
+
+it('tries again after a failed start instead of losing the reminder', async () => {
+  const r = await reminder()
+  await r.change('2030-03-05')
+  await r.publish()
+  const engine = await import('../workflow.engine')
+  const start = vi.spyOn(engine, 'planWorkflow').mockImplementationOnce(() => {
+    throw new Error('connection lost')
+  })
+  await tick('2030-03-05T09:00Z')
+  expect(start).toHaveBeenCalled()
+  expect(await r.runs()).toHaveLength(0)
+  await tick('2030-03-05T09:01Z')
+  expect(await r.runs()).toHaveLength(1)
+})
+
+it('stays quiet when a reply reopens a conversation after the moment', async () => {
+  const r = await reminder()
+  await r.change('2030-03-05')
+  await r.publish()
+  const status = (status: 'open' | 'closed') =>
+    testDb.update(conversations).set({ status }).where(eq(conversations.id, r.conversationId))
+  await status('closed')
+  await tick('2030-03-05T09:00Z')
+  await status('open')
+  await tick('2030-03-05T09:02Z')
+  expect(await r.runs()).toHaveLength(0)
+})
+
+it('keeps running after an older server renames it, but not on a field it swapped in', async () => {
+  const r = await reminder()
+  await r.publish()
+  const edit = (patch: Partial<typeof workflows.$inferInsert>) =>
+    testDb
+      .update(workflows)
+      .set({ ...patch, updatedAt: new Date('2030-03-01') })
+      .where(eq(workflows.id, r.id))
+  await edit({ name: 'Renamed' })
+  await r.change('2030-03-05')
+  await tick('2030-03-05T09:00Z')
+  expect(await r.runs()).toHaveLength(1)
+  await edit({ triggerSettings: { dateField: form, dateDays: 0 } })
+  await testDb
+    .update(tickets)
+    .set({ customAttributes: { day: '2030-03-06' } })
+    .where(eq(tickets.id, r.ticketId))
+  await tick('2030-03-06T09:00Z')
+  expect(await r.runs()).toHaveLength(1)
 })
