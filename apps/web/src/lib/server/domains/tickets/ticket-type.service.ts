@@ -43,14 +43,13 @@ import {
 } from '@/lib/server/db'
 import type { TicketTypeId } from '@quackback/ids'
 import { TICKET_TYPES, type TicketType } from '@/lib/shared/db-types'
+import { type TicketFormField, type TicketTypeDTO } from '@/lib/shared/tickets'
 import {
   ticketFormSchema,
   ticketFormPatchSchema,
   applyTicketOptionRenames,
   type TicketFormFieldPatch,
-  type TicketFormField,
-  type TicketTypeDTO,
-} from '@/lib/shared/tickets'
+} from '@/lib/shared/ticket-form'
 import { TAXONOMY_DEFAULT_COLOR } from '@/lib/shared/schemas/taxonomy'
 import {
   assertHexColor,
