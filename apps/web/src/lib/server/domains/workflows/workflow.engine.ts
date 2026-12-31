@@ -965,6 +965,7 @@ async function runPlanAndSettle(
       // Keep provisional progress off the live cursor until the write commits.
       const staged =
         checkTarget ||
+        action.type === 'set_field' ||
         ((action.type === 'add_note' || action.type === 'convert_to_ticket') && saved)
           ? { ...run }
           : null
@@ -1072,6 +1073,29 @@ async function runPlanAndSettle(
           subjectPrincipalId,
           resolvedBlockDeps,
           beforeWrite,
+          onFieldDecision:
+            action.type === 'set_field' && staged
+              ? async (tx, skip) => {
+                  const claimed = skip
+                    ? await recordSkip(
+                        tx,
+                        staged,
+                        index,
+                        skip === 'empty'
+                          ? 'field_skipped:empty'
+                          : skip === 'no_ticket'
+                            ? 'ticket_skipped:no_ticket'
+                            : 'ticket_skipped:wrong_type'
+                      )
+                    : await finishAction(
+                        staged,
+                        index,
+                        { assistantDeclined, parkedBlockSkipped, effectsStarted: true },
+                        tx
+                      )
+                  if (!claimed) throw new Error('Workflow lost its claim before setting a field')
+                }
+              : undefined,
           onSlaDecision: sla
             ? async (tx, skipped) => {
                 const claimed = skipped
@@ -1119,6 +1143,11 @@ async function runPlanAndSettle(
         })
         if (prepareAssistant && !result.assistantDeclined) {
           return parkRun(run, prepareAssistant(null), true, repliesBeforePreview)
+        }
+        if (action.type === 'set_field' && staged) {
+          run.cursor = staged.cursor
+          if (result.label) effects.started = true
+          continue
         }
         if (checkTarget && staged) {
           run.cursor = staged.cursor
@@ -1186,7 +1215,14 @@ async function runPlanAndSettle(
             }
           }
         }
-        log.error({ err, action: action.type, workflowId: workflow.id }, 'workflow action failed')
+        log.error(
+          {
+            err: action.type === 'set_field' ? undefined : err,
+            action: action.type,
+            workflowId: workflow.id,
+          },
+          'workflow action failed'
+        )
         const failure = await handleActionFailure(run, action.type, index, err, {
           requiresAnswer: interactive,
           effectsStarted: effects.started,

@@ -160,6 +160,10 @@ export const BRANCH_EDITOR_MESSAGES = {
 } satisfies Record<string, MessageDescriptor>
 
 export const ACTION_EDITOR_MESSAGES = {
+  field: { id: 'admin.automation.builder.action.field', defaultMessage: 'Field' },
+  fixed: { id: 'admin.automation.builder.action.fixed', defaultMessage: 'Fixed value' },
+  copy: { id: 'admin.automation.builder.action.copy', defaultMessage: 'Copy from field' },
+  clear: { id: 'admin.automation.builder.action.clear', defaultMessage: 'Clear' },
   action: { id: 'admin.automation.builder.action.action', defaultMessage: 'Action' },
   teammate: { id: 'admin.automation.builder.action.teammate', defaultMessage: 'Teammate' },
   chooseTeammate: {

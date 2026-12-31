@@ -103,6 +103,7 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
+import type { SetFieldAction } from './workflow.schemas'
 import type { Owners } from './workflow-assignment'
 import type { TeamSkip, TeamWatch } from '../conversation/routing/team-watch'
 import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
@@ -270,6 +271,7 @@ export interface WorkflowContext {
   beforeClose?: (tx: Transaction) => Promise<void>
   beforeWrite?: (current: Conversation) => void
   onSlaDecision?: (tx: Transaction, skipped: boolean) => Promise<void>
+  onFieldDecision?: (tx: Transaction, skip?: 'no_ticket' | 'wrong_type' | 'empty') => Promise<void>
   onActionInserted?: (tx: Transaction, current: Conversation) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
@@ -336,6 +338,7 @@ export type WorkflowAction =
   | { type: 'apply_sla'; policyId: SlaPolicyId; target?: 'conversation' | 'ticket' }
   // `src` overrides the actor-derived default provenance (see the module doc);
   // omitted for every pre-existing caller (macros, plain workflow actions).
+  | (SetFieldAction & { today?: string })
   | { type: 'set_attribute'; key: string; value: unknown; src?: ConversationAttributeSource }
   | { type: 'send_webhook'; url: string; nodeId?: string }
   // Phase C conversational block layer — engine-only (the graph walker is the
@@ -822,6 +825,10 @@ export async function applyAction(
         await applySlaToConversation(conversationId, action.policyId)
       }
       return label('SLA applied')
+    }
+    case 'set_field': {
+      const { setWorkflowField } = await import('./workflow-field')
+      return setWorkflowField(action, ctx)
     }
     case 'set_attribute':
       // Provenance: an explicit src (the graph walker's collect resume) wins;

@@ -160,6 +160,14 @@ export const workflowMessages = {
 } satisfies Record<string, MessageDescriptor>
 
 export const WORKFLOW_SKIPS = {
+  'ticket_skipped:wrong_type': {
+    id: 'admin.automation.runs.event.wrongTicketType',
+    defaultMessage: 'Different ticket type',
+  },
+  'field_skipped:empty': {
+    id: 'admin.automation.runs.event.emptyField',
+    defaultMessage: 'Source field is empty',
+  },
   'ticket_skipped:no_ticket': {
     id: 'admin.automation.runs.event.noTicket',
     defaultMessage: 'Skipped: this conversation has no ticket',

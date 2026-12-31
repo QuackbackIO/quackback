@@ -1,7 +1,19 @@
 import type { TicketId } from '@quackback/ids'
-import { and, db, eq, sql, ticketActivity, tickets, ticketTypes } from '@/lib/server/db'
+import {
+  and,
+  db,
+  eq,
+  sql,
+  ticketActivity,
+  tickets,
+  ticketTypes,
+  type Transaction,
+  type Ticket,
+} from '@/lib/server/db'
 import { can } from '@/lib/server/policy/authorize'
 import { ticketFilter } from '@/lib/server/policy/tickets'
+import type { EventContext } from '@/lib/server/events/envelope'
+import type { TicketDTO } from './ticket.types'
 import type { Actor } from '@/lib/server/policy/types'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isPlainRecord } from '@/lib/shared/record'
@@ -10,12 +22,38 @@ import { ticketOptionName, validateTicketIntakeValues } from '@/lib/shared/ticke
 import { ticketRowToDTO } from './ticket.dto'
 import { publishTicketUpdated } from './ticket-intake.service'
 
-export async function setTicketFieldValue(id: TicketId, key: string, value: unknown, actor: Actor) {
+interface WorkflowWrite {
+  tx: Transaction
+  workflowId: string
+  cause?: Partial<EventContext>
+}
+
+export function setTicketFieldValue(
+  id: TicketId,
+  key: string,
+  value: unknown,
+  actor: Actor
+): Promise<TicketDTO>
+// A workflow owns the transaction and publishes to inboxes after its checkpoint commits.
+export function setTicketFieldValue(
+  id: TicketId,
+  key: string,
+  value: unknown,
+  actor: Actor,
+  workflow: WorkflowWrite
+): Promise<Ticket | null>
+export async function setTicketFieldValue(
+  id: TicketId,
+  key: string,
+  value: unknown,
+  actor: Actor,
+  workflow?: WorkflowWrite
+) {
   if (!can(actor, PERMISSIONS.TICKET_SET_STATUS)) {
     throw new ForbiddenError('FORBIDDEN', 'You cannot edit ticket fields')
   }
 
-  const result = await db.transaction(async (tx) => {
+  const save = async (tx: Transaction) => {
     const visible = and(eq(tickets.id, id), ticketFilter(actor))
     const [ticket] = await tx.select().from(tickets).where(visible).for('no key update')
     if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
@@ -75,7 +113,13 @@ export async function setTicketFieldValue(id: TicketId, key: string, value: unkn
       ticketId: id,
       principalId: actor.principalId,
       type: 'field.changed',
-      metadata: { key, label: field.label, from, to },
+      metadata: {
+        key,
+        label: field.label,
+        from,
+        to,
+        ...(workflow ? { workflowId: workflow.workflowId } : {}),
+      },
     })
     const { emitTicketFieldChange } = await import('./ticket-field-event')
     await emitTicketFieldChange(
@@ -85,13 +129,20 @@ export async function setTicketFieldValue(id: TicketId, key: string, value: unkn
       from,
       to,
       {
-        source: actor.principalType === 'service' ? 'api' : 'teammate',
+        source: workflow ? 'workflow' : actor.principalType === 'service' ? 'api' : 'teammate',
+        ...(workflow ? { workflowId: workflow.workflowId } : {}),
         principalId: actor.principalId,
       },
-      row.updatedAt
+      row.updatedAt,
+      workflow?.cause
     )
     return { row, changed: true }
-  })
+  }
 
+  if (workflow) {
+    const result = await save(workflow.tx)
+    return result.changed ? result.row : null
+  }
+  const result = await db.transaction(save)
   return result.changed ? publishTicketUpdated(result.row) : ticketRowToDTO(result.row)
 }

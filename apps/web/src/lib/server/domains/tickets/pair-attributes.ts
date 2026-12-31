@@ -173,6 +173,15 @@ async function pairAttributePatches(
   return patches
 }
 
+// A copy needs the winning answer before the writer has merged the pair.
+export async function pendingPairValue(tx: Transaction, id: ConversationId, key: string) {
+  if (!(await pairAttributesPending(tx))) return
+  const pairs = await attributePairs(tx, eq(conversations.id, id))
+  if (!pairs.length) return
+  const patch = (await pairAttributePatches(tx, pairs, new Set([key]))).get(id)
+  return patch && Object.hasOwn(patch, key) ? patch[key] : undefined
+}
+
 // The walk and writes both hold the conversation locks. Copy silently without
 // changing the inbox order, even if the following edit is a no-op.
 export async function copyPendingAttributes(tx: Transaction, pairs: AttributePairs) {

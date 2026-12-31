@@ -32,7 +32,7 @@ import { NotFoundError } from '@/lib/shared/errors'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { missingAssignmentIds } from './workflow-assignment'
-import { needsTicket, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
+import { ticketSkip, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
 import { audienceAllows } from './dispatcher.guards'
 import {
   evaluateCondition,
@@ -86,6 +86,8 @@ export interface WorkflowPreviewTraceEntry {
 }
 
 const skipSummaries: Record<WorkflowSkipReason, string> = {
+  'ticket_skipped:wrong_type': 'Different ticket type',
+  'field_skipped:empty': 'Source field is empty',
   'ticket_skipped:no_ticket': 'Skipped: this conversation has no ticket',
   'assignment_skipped:missing_agent': 'Skipped: this teammate is no longer here',
   'assignment_skipped:missing_team': 'Skipped: this team no longer exists',
@@ -137,7 +139,7 @@ function traceWalk(
   graph: WorkflowGraph,
   ctx: ConditionContext
 ): Pick<WorkflowPreviewResult, 'trace' | 'finalStatus'> {
-  let hasTicket = !!ctx.ticket
+  let ticket = ctx.ticket
   const trace: WorkflowPreviewTraceEntry[] = []
   const visited = new Set<string>()
   let node: WorkflowNode | undefined = graph.nodes.find((n) => n.type === 'trigger')
@@ -191,9 +193,8 @@ function traceWalk(
 
     const next = successorId(graph, node.id)
     const action = node.type === 'action' ? node.action : null
-    const skip =
-      action && !hasTicket && needsTicket(action) ? 'ticket_skipped:no_ticket' : undefined
-    if (action?.type === 'convert_to_ticket') hasTicket = true
+    const skip = action ? ticketSkip(action, ticket) : undefined
+    if (action?.type === 'convert_to_ticket') ticket ??= { typeId: action.ticketTypeId ?? null }
     trace.push({
       nodeId: node.id,
       kind: node.type,

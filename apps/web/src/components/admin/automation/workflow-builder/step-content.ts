@@ -41,6 +41,8 @@ import {
   pathLabel,
   type TreeStep,
 } from '../workflow-graph'
+import { relativeDayLabel } from '../../conversation/date-rule-input'
+import { ACTION_EDITOR_MESSAGES } from './inspector/messages'
 import { WORKFLOW_SKIPS } from '../workflow-messages'
 import { truncate } from '@/lib/shared/utils/string'
 import { ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF } from '@/lib/shared/workflows/abandoned-auto-close'
@@ -103,6 +105,7 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   remove_tag: 'green',
   set_priority: 'green',
   apply_sla: 'green',
+  set_field: 'green',
   set_attribute: 'green',
   snooze: 'amber',
   close: 'blue',
@@ -277,6 +280,16 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       ]
     case 'apply_sla':
       return [{ label: named(action.policyId, labels.slaPolicies, t(CARD_MESSAGES.chooseSla)) }]
+    case 'set_field': {
+      const name = (field: string) => labels.ticketFields?.get(field) ?? (field || '…')
+      const chips = [{ label: name(action.field) }]
+      const { value } = action
+      if (value.kind === 'days' && Number.isFinite(value.days))
+        chips.push({ label: relativeDayLabel(intl, value.days) })
+      if (value.kind === 'copy') chips.push({ label: `← ${name(value.field)}` })
+      if (value.kind === 'clear') chips.push({ label: t(ACTION_EDITOR_MESSAGES.clear) })
+      return chips
+    }
     case 'set_attribute':
       return [{ label: action.key || t(CARD_MESSAGES.chooseAttribute) }]
     case 'snooze':

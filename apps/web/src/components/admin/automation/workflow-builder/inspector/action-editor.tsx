@@ -1,10 +1,4 @@
-/**
- * The action step editor, ported from the old popover version: each action
- * type's config UI (team/agent selects, tag picker, priority, snooze, SLA
- * policy, set attribute). Logic and config shapes are unchanged — only the
- * home (inspector panel instead of a popover) and the entity source (the
- * shared WorkflowEntitiesProvider instead of a canvas-local context) differ.
- */
+/** Action settings for the step inspector. Entity pickers share the builder's registry. */
 import { useState } from 'react'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { ACTION_EDITOR_MESSAGES as A } from './messages'
@@ -21,6 +15,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { DateTimePicker } from '@/components/ui/datetime-picker'
+import { ticketOptionName } from '@/lib/shared/tickets'
+import { canCopyField } from '@/lib/shared/workflows/fields'
+import { DATE_MODES, DayCountInput } from '@/components/admin/conversation/date-rule-input'
+import { editorMessages } from '../editor-messages'
 import { AttributeValueInput } from '@/components/admin/conversation/attribute-value-input'
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { useWorkflowEntities } from '../entities'
@@ -260,6 +258,8 @@ export function ActionEditor({
         </>
       )}
 
+      {action.type === 'set_field' && <SetFieldEditor action={action} onChange={onChange} />}
+
       {action.type === 'set_attribute' && (
         <>
           <Field label={t(A.attribute)}>
@@ -425,5 +425,102 @@ export function WebhookSigningSecret({ url }: { url: string }) {
         {intl.formatMessage(failed ? A.secretFailed : A.secretHint)}
       </p>
     </Field>
+  )
+}
+
+type SetField = Extract<GraphAction, { type: 'set_field' }>
+
+function SetFieldEditor({
+  action,
+  onChange,
+}: {
+  action: SetField
+  onChange: (action: SetField) => void
+}) {
+  const intl = useIntl()
+  const t = (message: MessageDescriptor) => intl.formatMessage(message)
+  const { ticketFields } = useWorkflowEntities()
+  const target = ticketFields.find((f) => f.id === action.field)
+  const sources = target ? ticketFields.filter((f) => canCopyField(f, target)) : []
+  const { value } = action
+  const change = (value: SetField['value']) => onChange({ ...action, value })
+  const fixed = (id: string) => ({
+    kind: 'fixed' as const,
+    value: ticketFields.find((f) => f.id === id)?.fieldType === 'checkbox' ? false : '',
+  })
+  const choose = t(editorMessages.chooseField)
+  return (
+    <>
+      <Field label={t(A.field)}>
+        <EntitySelect
+          items={ticketFields}
+          value={action.field}
+          placeholder={choose}
+          onChange={(field) => onChange({ ...action, field, value: fixed(field) })}
+        />
+      </Field>
+      {target && (
+        <Field label={t(A.value)}>
+          <div className="flex items-center gap-1.5">
+            {value.kind === 'days' && (
+              <DayCountInput
+                min={0}
+                value={Number.isFinite(value.days) ? value.days : ''}
+                onChange={(days) => change({ kind: 'days', days: days === '' ? NaN : days })}
+              />
+            )}
+            <Select
+              value={value.kind}
+              onValueChange={(kind) => {
+                switch (kind) {
+                  case 'fixed':
+                    return change(fixed(action.field))
+                  case 'days':
+                    return change({ kind, days: 1 })
+                  case 'copy':
+                    return change({ kind, field: '' })
+                  case 'clear':
+                    return change({ kind })
+                }
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={t(A.value)} className="min-w-0 flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fixed">{t(A.fixed)}</SelectItem>
+                {target.fieldType === 'date' && (
+                  <SelectItem value="days">{t(DATE_MODES.future)}</SelectItem>
+                )}
+                {(sources.length > 0 || value.kind === 'copy') && (
+                  <SelectItem value="copy">{t(A.copy)}</SelectItem>
+                )}
+                {!target.form?.required && <SelectItem value="clear">{t(A.clear)}</SelectItem>}
+              </SelectContent>
+            </Select>
+          </div>
+          {value.kind === 'fixed' && (
+            <AttributeValueInput
+              definition={target}
+              value={
+                target.form && typeof value.value === 'string'
+                  ? ticketOptionName(target.form, value.value)
+                  : value.value
+              }
+              onChange={(next) => change({ kind: 'fixed', value: next ?? '' })}
+              className="w-full"
+            />
+          )}
+          {value.kind === 'copy' && (
+            <EntitySelect
+              items={sources}
+              value={value.field}
+              placeholder={choose}
+              onChange={(field) => change({ kind: 'copy', field })}
+            />
+          )}
+        </Field>
+      )}
+    </>
   )
 }

@@ -24,7 +24,7 @@ export const DATE_OPERATOR_MESSAGES = {
   in_next_days: { id: 'admin.shell.dateRule.next', defaultMessage: 'is in the next' },
 }
 
-const DATE_MODES = {
+export const DATE_MODES = {
   today: { id: 'admin.shell.dateRule.today', defaultMessage: 'today' },
   future: { id: 'admin.shell.dateRule.future', defaultMessage: 'days from now' },
   past: { id: 'admin.shell.dateRule.past', defaultMessage: 'days ago' },
@@ -40,9 +40,12 @@ export function dateRuleSummary(intl: IntlShape, op: DateOperator, value: unknow
     const days = intl.formatNumber(value, { style: 'unit', unit: 'day', unitDisplay: 'long' })
     return `${label} ${days}`
   }
-  if (value > 1)
-    return `${label} ${intl.formatNumber(value)} ${intl.formatMessage(DATE_MODES.future)}`
-  return `${label} ${intl.formatRelativeTime(value, 'day', { numeric: 'auto' })}`
+  return `${label} ${relativeDayLabel(intl, value)}`
+}
+
+export function relativeDayLabel(intl: IntlShape, value: number) {
+  if (value > 1) return `${intl.formatNumber(value)} ${intl.formatMessage(DATE_MODES.future)}`
+  return intl.formatRelativeTime(value, 'day', { numeric: 'auto' })
 }
 
 export const DATE_RULE_MESSAGES = {
@@ -54,6 +57,32 @@ export const DATE_RULE_MESSAGES = {
 export function dateRuleDefault(op: DateOperator, value: unknown) {
   if (op === 'in_next_days') return typeof value === 'number' && value > 0 ? value : 7
   return typeof value === 'number' || typeof value === 'string' ? value : 0
+}
+
+export function DayCountInput({
+  value,
+  onChange,
+  min = 1,
+}: {
+  value: number | ''
+  onChange: (days: number | '') => void
+  min?: number
+}) {
+  const intl = useOptionalIntl()
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={MAX_DATE_OFFSET}
+      step={1}
+      aria-label={intl.formatMessage(DAYS)}
+      className="h-8 w-16 px-1 text-sm"
+      value={value}
+      onChange={(e) =>
+        onChange(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : '')
+      }
+    />
+  )
 }
 
 export function DateRuleInput({
@@ -91,22 +120,11 @@ export function DateRuleInput({
         />
       )}
       {(mode === 'past' || mode === 'future') && (
-        <Input
-          type="number"
-          min={1}
-          max={MAX_DATE_OFFSET}
-          step={1}
-          aria-label={intl.formatMessage(DAYS)}
-          className="h-8 w-16 px-1 text-sm"
+        <DayCountInput
           value={Math.abs(Number(value)) || ''}
-          onChange={(e) => {
-            const count = e.target.valueAsNumber
+          onChange={(count) => {
             setCleared(mode)
-            onChange(
-              Number.isFinite(count) && count !== 0
-                ? (mode === 'past' ? -1 : 1) * Math.abs(count)
-                : ''
-            )
+            onChange(count ? (mode === 'past' ? -1 : 1) * Math.abs(count) : '')
           }}
         />
       )}
