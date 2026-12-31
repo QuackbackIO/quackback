@@ -33,8 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { PRIORITY_LABELS, SORT_LABELS, STATUS_LABELS, STATUS_WORDS } from './inbox-labels'
 
-import { DateRuleControls } from './date-rule-input'
-import { DATE_RULE_MESSAGES, dateRuleSummary } from './date-rule-words'
+import { DateRuleControls, DATE_RULE_MESSAGES, dateRuleSummary } from './date-rule-input'
 import { isDateOperator, validDateTarget } from '@/lib/shared/conversation/date-rules'
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 
