@@ -6,9 +6,10 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
-import type { ConversationTagId, TeamId } from '@quackback/ids'
+import { createId, type ConversationTagId, type TeamId } from '@quackback/ids'
 import { createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
 import { conversationAttributeDefinitions, db, eq, workflows } from '@/lib/server/db'
+import * as workflowGraph from '@/lib/shared/workflows/graph'
 import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -75,6 +76,11 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
       code: 'WORKFLOW_SETUP_REQUIRED',
     })
     expect((await getWorkflow(id))?.status).toBe('draft')
+    await setWorkflowStatus(id, 'paused')
+    expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+      status: 'live',
+      resumeWarning: { choice: action.type },
+    })
   })
 
   it('requires a team only when the assignment is reachable from the trigger', async () => {
@@ -99,8 +105,13 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     await expect(setWorkflowStatus(draft.id, 'live')).rejects.toMatchObject({
       code: 'WORKFLOW_SETUP_REQUIRED',
     })
+    await setWorkflowStatus(draft.id, 'paused')
+    expect(await setWorkflowStatus(draft.id, 'live')).toHaveProperty('resumeWarning')
+    await setWorkflowStatus(draft.id, 'draft')
     await updateWorkflow(draft.id, { graph })
     await expect(setWorkflowStatus(draft.id, 'live')).resolves.toMatchObject({ status: 'live' })
+    await setWorkflowStatus(draft.id, 'paused')
+    expect(await setWorkflowStatus(draft.id, 'live')).not.toHaveProperty('resumeWarning')
   })
 
   it('ignores a connection that the workflow never follows', async () => {
@@ -202,6 +213,11 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
       await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
         code: 'WORKFLOW_SETUP_REQUIRED',
       })
+      await setWorkflowStatus(id, 'paused')
+      expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+        resumeWarning: { choice: 'attribute', message: 'Choose where to save each answer.' },
+      })
+      await setWorkflowStatus(id, 'draft')
       await db
         .insert(conversationAttributeDefinitions)
         .values({ key, label: 'Address', fieldType: 'text' })
@@ -336,6 +352,69 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     await setWorkflowStatus(id, 'paused')
     await updateWorkflow(id, { graph })
     await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live', graph })
+  })
+
+  it('returns the missing choice only on the transition from paused to live', async () => {
+    const { setWorkflowStatusAction } = await import('../workflow-management')
+    const editor = { principal: { id: createId('principal') }, permissions: [] }
+    const id = await savedStep({
+      type: 'action',
+      action: { type: 'assign_team', teamId: 'needs-setup-team' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    const resume = () => setWorkflowStatusAction(editor, { id, status: 'live' })
+    expect(await resume()).toMatchObject({
+      status: 'live',
+      resumeWarning: {
+        code: 'WORKFLOW_SETUP_REQUIRED',
+        choice: 'assign_team',
+        message: 'Choose a team for each assignment.',
+      },
+    })
+    expect((await getWorkflow(id))?.status).toBe('live')
+    expect(await resume()).not.toHaveProperty('resumeWarning')
+  })
+
+  it('warns for an unfinished dropdown until the matching field is no longer a select', async () => {
+    const attrs = conversationAttributeDefinitions
+    await db.delete(attrs).where(eq(attrs.key, 'urgency'))
+    const id = await savedStep({
+      type: 'condition',
+      condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+      status: 'live',
+      resumeWarning: {
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        message: 'Choose an option for Urgency or use “is empty”.',
+        values: { field: 'Urgency' },
+      },
+    })
+    await setWorkflowStatus(id, 'paused')
+    await db.insert(attrs).values({ key: 'urgency', label: 'Urgency', fieldType: 'text' })
+    expect(await setWorkflowStatus(id, 'live')).not.toHaveProperty('resumeWarning')
+  })
+
+  it('keeps the workflow live if checking for a warning fails', async () => {
+    const id = await savedStep({
+      type: 'action',
+      action: { type: 'add_tag', tagId: 'needs-setup-tag' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    const walk = vi.spyOn(workflowGraph, 'possibleSuccessorIds').mockImplementationOnce(() => {
+      throw new Error('Could not read the graph')
+    })
+    try {
+      expect(await setWorkflowStatus(id, 'live')).not.toHaveProperty('resumeWarning')
+      expect((await getWorkflow(id))?.status).toBe('live')
+      await setWorkflowStatus(id, 'paused')
+      expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+        resumeWarning: { choice: 'add_tag' },
+      })
+    } finally {
+      walk.mockRestore()
+    }
   })
 
   it('allows a paused workflow to resume even if it was paused as a draft', async () => {
