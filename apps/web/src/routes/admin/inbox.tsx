@@ -878,8 +878,8 @@ function InboxPage() {
   useEffect(() => () => scopeRefetch.cancel(), [scopeRefetch])
 
   const removals = useMemo(
-    () => createInboxRemovalHandler(queryClient, refreshInboxCounts),
-    [queryClient, refreshInboxCounts]
+    () => createInboxRemovalHandler(queryClient, refreshInboxCounts, refreshInboxList),
+    [queryClient, refreshInboxCounts, refreshInboxList]
   )
   useEffect(() => () => removals.cancel(), [removals])
 
@@ -932,10 +932,6 @@ function InboxPage() {
         // The lists are patched here; only the counts need the server, once
         // per burst (a sweep sends one removal per row).
         removals.onRemoved(evt)
-        // A conversation row can show the removed ticket's answer.
-        if (evt.itemKind === 'ticket' && refreshAfterTicketUpdate(nav, sort, urlDates)) {
-          refreshInboxList()
-        }
         return
       }
       if (evt.kind === 'inbox_scope_changed') {

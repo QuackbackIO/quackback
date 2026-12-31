@@ -102,12 +102,37 @@ describe('removeInboxItemFromCaches', () => {
 })
 
 describe('createInboxRemovalHandler', () => {
+  it('clears shown ticket answers at once and refetches the lists once per burst of tickets', () => {
+    vi.useFakeTimers()
+    try {
+      const qc = seeded()
+      const sortField = { label: 'Needed by', type: 'date', value: '2026-01-02' }
+      const items = [...inboxKeys.items(), 'sorted']
+      const chats = [...conversationKeys.agentConversations(), 'sorted']
+      qc.setQueryData(items, { items: [{ ...conv('conversation_1'), sortField }] })
+      qc.setQueryData(chats, { conversations: [], sortFields: { conversation_1: sortField } })
+      const refreshLists = vi.fn()
+      const handler = createInboxRemovalHandler(qc, vi.fn(), refreshLists)
+      handler.onRemoved({ itemKind: 'conversation', id: 'conversation_2' })
+      vi.advanceTimersByTime(REMOVAL_COUNTS_DELAY_MS)
+      expect(refreshLists).not.toHaveBeenCalled()
+      for (let i = 0; i < 3; i++) handler.onRemoved({ itemKind: 'ticket', id: 'ticket_' + i })
+      expect(JSON.stringify([qc.getQueryData(items), qc.getQueryData(chats)])).not.toContain(
+        'Needed by'
+      )
+      vi.advanceTimersByTime(REMOVAL_COUNTS_DELAY_MS)
+      expect(refreshLists).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('takes each removed item out at once, and refetches the counts once for a burst', () => {
     vi.useFakeTimers()
     try {
       const qc = seeded()
       const refreshCounts = vi.fn()
-      const handler = createInboxRemovalHandler(qc, refreshCounts)
+      const handler = createInboxRemovalHandler(qc, refreshCounts, vi.fn())
       // A sweep's removals arrive one after another, a few milliseconds apart.
       for (const [itemKind, id] of [
         ['conversation', 'conversation_1'],
