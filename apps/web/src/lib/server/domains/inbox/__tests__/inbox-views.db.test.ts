@@ -3,6 +3,7 @@ import { createId, type PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import type {
   ConversationAttributeFilterParam,
+  TicketFieldFilter,
   ConversationViewRule,
 } from '@/lib/shared/conversation/views'
 import { buildInboxListParams, type InboxListParams } from '@/lib/client/conversation/inbox-scope'
@@ -638,5 +639,180 @@ describe('workspace date rules', () => {
         ])
       ).ids
     ).toEqual([])
+  })
+})
+
+describe('ticket field rules', () => {
+  const fields = (['text', 'long_text', 'number', 'select', 'checkbox', 'date'] as const).map(
+    (type, order) => ({
+      key: type,
+      type,
+      order,
+      label: type,
+      visibleToCustomer: false,
+      required: false,
+      ...(type === 'select' ? { options: ['Birch', 'Oak'] } : {}),
+    })
+  )
+  const answers = {
+    text: 'Green',
+    long_text: 'A green tree',
+    number: 3,
+    select: 'Birch',
+    checkbox: false,
+    date: '2024-03-01T01:00:00Z',
+  }
+  async function registry() {
+    const [type] = await testDb
+      .insert(ticketTypes)
+      .values({
+        name: 'Request',
+        slug: createId('ticket_type'),
+        category: 'customer',
+        fields,
+      })
+      .returning()
+    async function add(customAttributes: Record<string, unknown>, assignee?: PrincipalId) {
+      const ticket = await seedTicket({ requester, assignee })
+      await testDb
+        .update(tickets)
+        .set({ ticketTypeId: type.id, customAttributes })
+        .where(eq(tickets.id, ticket.id))
+      return ticket
+    }
+    const rule = (
+      key: string,
+      operator: TicketFieldFilter['operator'],
+      value?: string | number | boolean
+    ) => ({ field: 'ticket_field', ticketTypeId: type.id, key, operator, value }) as const
+    return { type, add, rule }
+  }
+
+  it.each([
+    ['text', 'eq', 'Green'],
+    ['long_text', 'contains', 'GREEN'],
+    ['number', 'gt', 2],
+    ['select', 'eq', 'Birch'],
+    ['checkbox', 'eq', false],
+    ['date', 'on', '2024-03-01'],
+    ['date', 'in_next_days', 2],
+  ] as const)('filters pairs and standalone tickets by %s %s', async (key, operator, value) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2024-02-29T15:00:00Z'))
+    try {
+      const { add, rule } = await registry()
+      const { conversation } = await seedConversation({})
+      await link(await add(answers), conversation)
+      await seedConversation({})
+      const single = await add(answers)
+      await (await registry()).add(answers)
+      await add({ [key]: { v: answers[key], src: 'teammate' } })
+      await add({ number: 'bad', date: '2024-02-31' })
+      const filter = rule(key, operator, value)
+      const legacy = await listConversationsForAgent({ ticketFieldFilters: [filter] }, actor)
+      expect.soft(legacy.conversations.map((c) => c.id)).toEqual([conversation.id])
+      expect((await view([filter])).ids.sort()).toEqual([single.id, conversation.id].sort())
+      expect((await view([conversationKind, filter])).ids).toEqual([conversation.id])
+      const params = buildInboxListParams(
+        { kind: 'view', view: 'tickets_all' },
+        'all',
+        'all',
+        '',
+        undefined,
+        undefined,
+        { rules: [filter] }
+      )
+      expect((await list(params)).ids.sort()).toEqual([single.id, conversation.id].sort())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('requires the ticket type dropdown and the field rule to agree on a pair', async () => {
+    const { add, rule } = await registry()
+    const { conversation } = await seedConversation({})
+    await link(await add(answers), conversation)
+    const params = buildInboxListParams(
+      { kind: 'view', view: 'tickets_all' },
+      'all',
+      'all',
+      '',
+      undefined,
+      undefined,
+      { rules: [rule('text', 'eq', 'Green')] },
+      (await registry()).type.id
+    )
+    expect((await list(params)).ids).toEqual([])
+  })
+
+  it('keeps bare answers out of workspace rules and envelopes out of ticket rules', async () => {
+    const { add, rule } = await registry()
+    await add(answers)
+    const workspace = await add({ text: { v: 'Green', src: 'workflow' } })
+    const attribute = { field: 'attribute', key: 'text', operator: 'eq', value: 'Green' } as const
+    expect((await view([ticketKind, attribute])).ids).toEqual([workspace.id])
+    expect((await view([attribute, rule('text', 'is_empty')])).ids).toEqual([workspace.id])
+    expect((await view([attribute, rule('text', 'is_set')])).ids).toEqual([])
+  })
+
+  it('round trips a rule and matches both names after a rename and removal', async () => {
+    const { updateTicketType } = await import('../../tickets/ticket-type.service')
+    const { type, add, rule } = await registry()
+    const before = await add(answers)
+    const old = rule('select', 'eq', 'Birch')
+    const id = await createView(
+      createInboxView.parse({ name: 'Trees', filters: { rules: [old] } }),
+      requester
+    )
+    const saved = (await listViewsForPrincipal(requester)).find((v) => v.id === id)!
+    expect(saved.filters.rules).toEqual([old])
+    const select = fields[3]!
+    await updateTicketType(type.id, {
+      fields: [
+        { ...select, options: ['Cedar', 'Oak'], optionRenames: [{ from: 'Birch', to: 'Cedar' }] },
+      ],
+    })
+    const after = await add({ select: 'Cedar' })
+    await add({ select: 'Oak' })
+    for (const option of ['Cedar', 'Birch']) {
+      expect((await view([rule('select', 'eq', option)])).ids.sort()).toEqual(
+        [before.id, after.id].sort()
+      )
+    }
+    await updateTicketType(type.id, { fields: [{ ...select, options: ['Oak'] }] })
+    expect((await view(saved.filters.rules)).ids.sort()).toEqual([before.id, after.id].sort())
+  })
+
+  it('matches nothing for a missing field or archived type even for is_empty', async () => {
+    const { type, add, rule } = await registry()
+    await add({})
+    expect((await view([ticketKind, rule('missing', 'is_empty')])).ids).toEqual([])
+    await testDb
+      .update(ticketTypes)
+      .set({ deletedAt: new Date() })
+      .where(eq(ticketTypes.id, type.id))
+    expect((await view([ticketKind, rule('text', 'is_empty')])).ids).toEqual([])
+  })
+
+  it('checks ticket access on both branches', async () => {
+    const { add, rule } = await registry()
+    const viewer = await seedPerson('viewer', 'member', { keys: SCOPED_KEYS })
+    const other = await seedPerson('other', 'member')
+    actor = {
+      principalId: viewer.id,
+      role: 'member',
+      principalType: 'user',
+      permissions: new Set(SCOPED_KEYS),
+      segmentIds: new Set(),
+    }
+    const mine = await add(answers, viewer.id)
+    await add(answers, other.id)
+    await link(
+      await add(answers, other.id),
+      (await seedConversation({ assignee: viewer.id })).conversation
+    )
+    expect((await view([ticketKind, rule('text', 'is_set')])).ids).toEqual([mine.id])
+    actor.permissions = new Set(['ticket.view'])
+    expect((await view([rule('text', 'is_set')])).ids).toEqual([mine.id])
   })
 })

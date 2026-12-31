@@ -222,10 +222,11 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
       dates?.length &&
       dates.every(
         (rule): rule is ConversationViewAttributeRule =>
-          rule.field === 'attribute' &&
-          (isDateOperator(rule.operator) ||
-            rule.operator === 'is_set' ||
-            rule.operator === 'is_empty')
+          rule.field === 'ticket_field' ||
+          (rule.field === 'attribute' &&
+            (isDateOperator(rule.operator) ||
+              rule.operator === 'is_set' ||
+              rule.operator === 'is_empty'))
       )
         ? dates
         : undefined,
@@ -702,15 +703,39 @@ function InboxPage() {
   const activeView: ConversationViewDTO | undefined =
     nav.kind === 'custom' ? navViews?.find((v) => v.id === nav.viewId) : undefined
   const showRefinements = inboxScopeHasRefinements(nav)
-  const { data: attributes } = useQuery(conversationAttributeQueries.live())
+  const showTickets = useFeatureFlag('supportTickets')
+  const permissions = usePermissions()
+  const canListTypes = showTickets && permissions.has(PERMISSIONS.TICKET_VIEW)
+  const isTicketScope = nav.kind === 'view' && isTicketNavView(nav.view)
+  const { data: liveTypes } = useQuery({
+    ...ticketQueries.types(),
+    enabled: canListTypes,
+  })
+  const registryTypes = canListTypes ? liveTypes : undefined
+  const ticketTypeOptions = useMemo(() => {
+    if (!isTicketScope) return undefined
+    const scopeCategory =
+      nav.kind === 'view' && nav.view !== 'tickets_all' && isTicketNavView(nav.view)
+        ? ticketTypeForView(nav.view)
+        : undefined
+    return (registryTypes ?? []).filter((t) => !scopeCategory || t.category === scopeCategory)
+  }, [isTicketScope, nav, registryTypes])
+
+  const canListAttributes = permissions.has(PERMISSIONS.CONVERSATION_VIEW)
+  const { data: liveAttributes } = useQuery({
+    ...conversationAttributeQueries.live(),
+    enabled: canListAttributes,
+  })
+  const attributes = canListAttributes ? liveAttributes : undefined
   const dateFilter = useMemo(
     () => ({
+      ticketTypes: ticketTypeOptions ?? registryTypes,
       fields: attributes?.filter((def) => def.fieldType === 'date') ?? [],
       rules: urlDates ?? [],
       onChange: (rules: ConversationViewAttributeRule[]) =>
         updateSearch({ dates: rules.length ? rules : undefined, i: undefined, m: undefined }),
     }),
-    [attributes, urlDates, updateSearch]
+    [attributes, urlDates, updateSearch, ticketTypeOptions, registryTypes]
   )
   // Ordering: URL sort wins; else a custom view's saved sort; else the list's
   // implicit default (relevance while searching, most-recent otherwise).
@@ -1017,29 +1042,10 @@ function InboxPage() {
   // closed-category status for a ticket target (§3.4). Gated on the same flag
   // as the Tickets nav section — mirrors TicketDetail's existing assumption
   // that any agent who can reach a ticket item holds ticket.view.
-  const showTickets = useFeatureFlag('supportTickets')
   const { data: ticketStatusList } = useQuery({
     ...ticketQueries.statuses(),
     enabled: showTickets,
   })
-
-  // The tickets-branch registry-type dropdown (convergence Phase 4): options
-  // come from the live registry, scoped to the active tickets view's category
-  // (the "All tickets" scope offers every type). Only fetched on a tickets
-  // scope — the dropdown renders nowhere else.
-  const isTicketScope = nav.kind === 'view' && isTicketNavView(nav.view)
-  const { data: registryTypes } = useQuery({
-    ...ticketQueries.types(),
-    enabled: showTickets && isTicketScope,
-  })
-  const ticketTypeOptions = useMemo(() => {
-    if (!isTicketScope) return undefined
-    const scopeCategory =
-      nav.kind === 'view' && nav.view !== 'tickets_all' && isTicketNavView(nav.view)
-        ? ticketTypeForView(nav.view)
-        : undefined
-    return (registryTypes ?? []).filter((t) => !scopeCategory || t.category === scopeCategory)
-  }, [isTicketScope, nav, registryTypes])
 
   // Whether the detail panel's Copilot tab exists for this viewer right now —
   // the SAME gate InboxDetailPanel renders the tab from (useCopilotTabGate:
@@ -1796,6 +1802,8 @@ function InboxPage() {
         onEditView={openEditView}
       />
       <ConversationViewDialog
+        attributes={attributes}
+        ticketTypes={registryTypes}
         open={viewDialogOpen}
         onOpenChange={setViewDialogOpen}
         editing={editingView}

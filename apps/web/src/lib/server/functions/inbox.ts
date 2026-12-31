@@ -23,7 +23,11 @@ import {
   TICKET_STATUS_CATEGORIES,
   CONVERSATION_PRIORITIES,
 } from '@/lib/shared/db-types'
-import { conversationAttributeFilterSchema, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
+import {
+  conversationAttributeFilterSchema,
+  ticketFieldFilterSchema,
+  MAX_VIEW_RULES,
+} from '@/lib/shared/conversation/views'
 import { INBOX_TRIAGE_FACETS } from '@/lib/shared/inbox/items'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
@@ -73,6 +77,7 @@ const inboxListInput = z.object({
     .optional(),
   source: z.string().min(1).max(32).optional(),
   waitingOnly: z.boolean().optional(),
+  ticketFieldFilters: z.array(ticketFieldFilterSchema).min(1).max(MAX_VIEW_RULES).optional(),
   attributeFilters: z
     .array(conversationAttributeFilterSchema)
     .min(1)
@@ -100,9 +105,10 @@ const inboxListInput = z.object({
 
 // Tags and attributes share the same rule budget in the saved view.
 export const listInboxItemsSchema = inboxListInput.refine(
-  ({ tagIds, attributeFilters, source, waitingOnly, ticketStatusCategory }) =>
+  ({ tagIds, attributeFilters, ticketFieldFilters, source, waitingOnly, ticketStatusCategory }) =>
     (tagIds?.length ?? 0) +
       (attributeFilters?.length ?? 0) +
+      (ticketFieldFilters?.length ?? 0) +
       [source, waitingOnly, ticketStatusCategory].filter(Boolean).length <=
     MAX_VIEW_RULES
 )
@@ -140,6 +146,7 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
       source: data.source,
       waitingOnly: data.waitingOnly,
       attributeFilters: data.attributeFilters,
+      ticketFieldFilters: data.ticketFieldFilters,
       linkedPairsOnly: data.linkedPairsOnly,
       priority: data.priority,
       search: data.search,

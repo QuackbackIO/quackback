@@ -385,7 +385,11 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
   const assignee = principalFor(assigneeId)
   const type = row.ticketTypeId ? ctx.ticketTypes.get(row.ticketTypeId) : undefined
   const shared = ctx.pairAttributes.get(row.id)
-  const { customAttributes, fieldValues } = ticketAttributeValues(row.customAttributes, shared)
+  const { customAttributes, fieldValues } = ticketAttributeValues(
+    row.customAttributes,
+    shared,
+    type?.fields
+  )
   const legacyAttributeKeys = shared
     ? []
     : Object.keys(fieldValues).filter((key) => !type?.fields.some((field) => field.key === key))

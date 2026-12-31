@@ -89,3 +89,16 @@ describe('TicketFormFields', () => {
     )
   })
 })
+
+it('shows the current option when a draft contains its earlier name', () => {
+  render(
+    <IntlProvider locale="en">
+      <TicketFormFields
+        fields={[{ ...field('tree', 'Tree', 'select'), optionAliases: { Old: 'B' } }]}
+        values={{ tree: 'Old' }}
+        onChange={() => {}}
+      />
+    </IntlProvider>
+  )
+  expect(screen.getByLabelText('Tree')).toHaveTextContent('B')
+})

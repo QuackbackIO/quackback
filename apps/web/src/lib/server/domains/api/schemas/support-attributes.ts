@@ -102,7 +102,8 @@ resource('/conversations/{conversationId}/attributes', 'Conversation attributes'
   },
 })
 const fieldValues = z.record(z.string(), z.unknown()).meta({
-  description: 'Bare ticket answers, including keys also used by workspace attributes.',
+  description:
+    'Bare ticket answers, including keys also used by workspace attributes. Select answers use current option names.',
 })
 
 resource('/tickets/{ticketId}/attributes', 'Conversation attributes', {
@@ -113,7 +114,7 @@ resource('/tickets/{ticketId}/attributes', 'Conversation attributes', {
   patch: {
     summary: 'Set or clear a ticket attribute or field answer',
     description:
-      'Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind "field" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD.',
+      'Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind "field" for ticket type answers and use the current or an earlier option name. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD.',
     body: setTicketValueSchema,
     data: values.extend({ fieldValues: fieldValues.optional() }),
   },

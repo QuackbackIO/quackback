@@ -266,9 +266,12 @@ export function buildListParams(
   // Which sort IS implicit depends on whether a term is active (relevance ranks
   // a searched list), so a pinned 'recent' is an explicit choice there.
   const sortParam = explicitConversationSort(sort, !!q)
-  const attributes = customParams?.attributeFilters
-    ? { attributeFilters: customParams.attributeFilters }
-    : {}
+  const attributes = {
+    ...(customParams?.attributeFilters && { attributeFilters: customParams.attributeFilters }),
+    ...(customParams?.ticketFieldFilters && {
+      ticketFieldFilters: customParams.ticketFieldFilters,
+    }),
+  }
   if (nav.kind === 'custom')
     return { ...(customParams ?? {}), search: q, companyId: company, sort: sortParam }
   if (nav.kind === 'team')

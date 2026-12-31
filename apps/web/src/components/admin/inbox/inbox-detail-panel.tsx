@@ -78,6 +78,7 @@ import { MENU_LABEL } from '@/components/ui/menu'
 import { DETAIL_DATE, DetailDate, DetailRow as Row } from '@/components/shared/detail-row'
 import { CalendarDate, useLocalDateFormatter } from '@/components/ui/local-date'
 import { TimeAgo } from '@/components/ui/time-ago'
+import { ticketOptionName } from '@/lib/shared/tickets'
 import { cn } from '@/lib/shared/utils'
 import { useFeatureFlags } from '@/lib/client/hooks/use-root-context'
 import { usePermission } from '@/lib/client/hooks/use-permission'
@@ -871,7 +872,10 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                       {field.type === 'date' && typeof raw === 'string' && raw ? (
                         <CalendarDate value={raw} options={DETAIL_DATE} />
                       ) : (
-                        ticketAnswerLabel(intl, raw)
+                        ticketAnswerLabel(
+                          intl,
+                          typeof raw === 'string' ? ticketOptionName(field, raw) : raw
+                        )
                       )}
                     </span>
                   )}

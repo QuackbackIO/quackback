@@ -10,6 +10,7 @@
  * @quackback/db). Zod caps a view at 15 rules per the spec.
  */
 import { z } from 'zod'
+import { ticketTypeIdSchema } from '@/lib/shared/schemas/ticket-settings'
 import { DATE_OPERATORS, isDateOperator, validDateTarget } from './date-rules'
 import type { ConversationViewId } from '@quackback/ids'
 import type { ConversationStatus, ConversationPriority } from './types'
@@ -189,6 +190,23 @@ function validAttributeFilter({ operator, value }: z.infer<typeof attributeFilte
 
 export const conversationAttributeFilterSchema = attributeFilter.refine(validAttributeFilter)
 
+const ticketFieldFilter = z.object({
+  operator: attributeFilter.shape.operator.exclude(['includes_any', 'excludes_all']),
+  value: z.union([z.string().min(1).max(500), z.number(), z.boolean()]).optional(),
+  ticketTypeId: ticketTypeIdSchema,
+  key: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9_]+$/),
+})
+export const ticketFieldFilterSchema = ticketFieldFilter.refine(
+  (filter) =>
+    VALUELESS_ATTRIBUTE_OPERATORS.has(filter.operator) ||
+    (filter.value !== undefined && validAttributeFilter(filter))
+)
+export type TicketFieldFilter = z.infer<typeof ticketFieldFilterSchema>
+
 // A discriminated union keeps each rule's value shape honest. `assignee` is
 // 'me' | 'unassigned' | a teammate principal id; `team`/`tag` carry an id;
 // `waiting` is a presence flag (only "waiting" makes sense as a saved rule).
@@ -200,6 +218,7 @@ export const conversationAttributeFilterSchema = attributeFilter.refine(validAtt
 // `key`/`operator` alongside `value` instead of living in
 // CONVERSATION_VIEW_RULE_FIELDS.
 export const conversationViewRuleSchema = z.discriminatedUnion('field', [
+  ticketFieldFilterSchema.safeExtend({ field: z.literal('ticket_field') }),
   z.object({ field: z.literal('status'), value: z.enum(['open', 'snoozed', 'closed']) }),
   z.object({
     field: z.literal('priority'),
@@ -219,7 +238,10 @@ export const conversationViewRuleSchema = z.discriminatedUnion('field', [
     .refine(validAttributeFilter),
 ])
 export type ConversationViewRule = z.infer<typeof conversationViewRuleSchema>
-export type ConversationViewAttributeRule = Extract<ConversationViewRule, { field: 'attribute' }>
+export type ConversationViewAttributeRule = Extract<
+  ConversationViewRule,
+  { field: 'attribute' | 'ticket_field' }
+>
 
 export const conversationViewFiltersSchema = z.object({
   rules: z.array(conversationViewRuleSchema).max(MAX_VIEW_RULES),
@@ -261,6 +283,7 @@ export interface ConversationViewListParams {
    *  the same key AND together — two constraints on one attribute (e.g. "is
    *  set" and "contains") is a deliberate narrowing, not a repeated choice. */
   attributeFilters?: ConversationAttributeFilterParam[]
+  ticketFieldFilters?: TicketFieldFilter[]
 }
 
 /**
@@ -283,6 +306,7 @@ function sharedViewParams(
   const params: ConversationViewListParams = {}
   const tagIds: string[] = []
   const attributeFilters: ConversationAttributeFilterParam[] = []
+  const ticketFieldFilters: TicketFieldFilter[] = []
   for (const rule of filters.rules) {
     switch (rule.field) {
       case 'status':
@@ -307,6 +331,14 @@ function sharedViewParams(
       case 'waiting':
         params.waitingOnly = true
         break
+      case 'ticket_field':
+        ticketFieldFilters.push({
+          ticketTypeId: rule.ticketTypeId,
+          key: rule.key,
+          operator: rule.operator,
+          value: rule.value,
+        })
+        break
       case 'attribute':
         attributeFilters.push({ key: rule.key, operator: rule.operator, value: rule.value })
         break
@@ -314,18 +346,22 @@ function sharedViewParams(
   }
   if (tagIds.length > 0) params.tagIds = tagIds
   if (attributeFilters.length > 0) params.attributeFilters = attributeFilters
+  if (ticketFieldFilters.length > 0) params.ticketFieldFilters = ticketFieldFilters
   return params
 }
 
 // ── Ticket rules → unified inbox params (unified inbox §2.8) ───────────────
 
 /** Whether any of `filters`' rules only make sense against tickets (`kind`,
- *  `ticket_type`, `ticket_status_category`, `ticket_stage`). A view carrying
+ *  `ticket_type`, `ticket_status_category`, `ticket_stage`, `ticket_field`). A view carrying
  *  one of these routes through the unified `inboxQueries.itemList` endpoint
  *  instead of the legacy conversation-only list — see
  *  `viewFiltersToInboxParams` for the translated params. */
 export function viewHasTicketRules(filters: ConversationViewFilters): boolean {
-  return filters.rules.some((r) => (TICKET_VIEW_RULE_FIELDS as readonly string[]).includes(r.field))
+  return filters.rules.some(
+    (r) =>
+      r.field === 'ticket_field' || (TICKET_VIEW_RULE_FIELDS as readonly string[]).includes(r.field)
+  )
 }
 
 export interface TicketViewRuleParams extends Omit<ConversationViewListParams, 'status'> {
@@ -402,6 +438,7 @@ export function viewFiltersToInboxParams(filters: ConversationViewFilters): Tick
   const facet: InboxTriageFacet = status ? CONVERSATION_STATUS_TO_FACET[status] : 'all'
   const params = { ...shared, facet, ticketStage, ticketStatusCategory: category }
   if (kind === 'conversation') return { ...params, kinds: ['conversation'], ticketType }
-  if (!kind && !ticketType && !category && !ticketStage) return { ...params, kinds: [] }
+  if (!kind && !ticketType && !category && !ticketStage && !shared.ticketFieldFilters)
+    return { ...params, kinds: [] }
   return { ...params, ...ticketListScope(ticketType) }
 }

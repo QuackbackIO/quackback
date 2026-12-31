@@ -61,6 +61,7 @@ import {
   conversationViewCondition,
   attributeFilterCondition,
   viewToday,
+  resolveTicketFieldCondition,
   type ViewFilters,
 } from '@/lib/server/messages/view-filters'
 import { hasLinkedCustomerTicketSql, type PairedTicketRules } from '@/lib/server/messages/pair-link'
@@ -1724,6 +1725,7 @@ export async function listConversationsForAgent(
   actor: Actor
 ): Promise<ConversationListPage> {
   const today = await viewToday(filter)
+  const ticketFieldCondition = await resolveTicketFieldCondition(filter, today)
   const limit = Math.min(filter.limit ?? INBOX_PAGE_SIZE, 100)
   const search = filter.search?.trim()
   // Relevance is the DEFAULT order for a searched list, never an override:
@@ -1937,10 +1939,13 @@ export async function listConversationsForAgent(
         // link pointing at a soft-deleted ticket so a deleted ticket's pair
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
-        filter.hasLinkedCustomerTicket
+        filter.hasLinkedCustomerTicket || ticketFieldCondition
           ? hasLinkedCustomerTicketSql(
               actor,
-              filter.hasLinkedCustomerTicket === true ? undefined : filter.hasLinkedCustomerTicket
+              typeof filter.hasLinkedCustomerTicket === 'object'
+                ? filter.hasLinkedCustomerTicket
+                : undefined,
+              ticketFieldCondition
             )
           : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is

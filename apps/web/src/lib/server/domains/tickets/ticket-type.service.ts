@@ -43,7 +43,14 @@ import {
 } from '@/lib/server/db'
 import type { TicketTypeId } from '@quackback/ids'
 import { TICKET_TYPES, type TicketType } from '@/lib/shared/db-types'
-import { ticketFormSchema, type TicketFormField, type TicketTypeDTO } from '@/lib/shared/tickets'
+import {
+  ticketFormSchema,
+  ticketFormPatchSchema,
+  applyTicketOptionRenames,
+  type TicketFormFieldPatch,
+  type TicketFormField,
+  type TicketTypeDTO,
+} from '@/lib/shared/tickets'
 import { TAXONOMY_DEFAULT_COLOR } from '@/lib/shared/schemas/taxonomy'
 import {
   assertHexColor,
@@ -78,7 +85,7 @@ export interface UpdateTicketTypeInput {
   category?: TicketType
   icon?: string | null
   color?: string
-  fields?: TicketFormField[]
+  fields?: TicketFormFieldPatch[]
   intakeVisible?: boolean
   isDefault?: boolean
   position?: number
@@ -130,13 +137,6 @@ function validateName(name: string | undefined): string {
 function validateColor(color: string | undefined): string {
   if (color === undefined) return TAXONOMY_DEFAULT_COLOR
   return assertHexColor(color, 'Color must be in hex format (e.g., #3b82f6)')
-}
-
-/** Parse a fields draft against the shared intake-form schema (the same zod
- *  the client editor runs, so the two never drift). */
-function validateFields(fields: TicketFormField[] | undefined): TicketFormField[] {
-  if (fields === undefined) return []
-  return ticketFormSchema.parse(fields)
 }
 
 function validateCategory(category: TicketType | undefined): TicketType {
@@ -247,7 +247,7 @@ export async function createTicketType(input: CreateTicketTypeInput): Promise<Ti
   const name = validateName(input.name)
   const category = validateCategory(input.category)
   const color = validateColor(input.color)
-  const fields = validateFields(input.fields)
+  const fields = ticketFormSchema.parse(input.fields ?? [])
   const slug = input.slug !== undefined ? validateSlug(input.slug) : await uniqueSlug(name)
 
   // Append after the current max position within the category.
@@ -337,7 +337,18 @@ async function applyTicketTypeUpdate(
   if (patch.slug !== undefined) updateData.slug = validateSlug(patch.slug)
   if (patch.color !== undefined) updateData.color = validateColor(patch.color)
   if (patch.icon !== undefined) updateData.icon = patch.icon?.trim() || null
-  if (patch.fields !== undefined) updateData.fields = validateFields(patch.fields)
+  if (patch.fields !== undefined) {
+    updateData.fields = ticketFormPatchSchema.parse(patch.fields).map((field) => {
+      const previous = existing.fields.find((f) => f.key === field.key)
+      const updated = applyTicketOptionRenames(previous, field)
+      if (!updated)
+        throw new ValidationError(
+          'VALIDATION_ERROR',
+          'Invalid rename or option name already in use'
+        )
+      return updated
+    })
+  }
   if (patch.intakeVisible !== undefined) updateData.intakeVisible = patch.intakeVisible
   if (patch.position !== undefined) updateData.position = patch.position
 

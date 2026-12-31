@@ -37,11 +37,12 @@ import { FIELD_TYPE_LABELS } from './ticket-words'
 
 export interface FieldsEditorProps {
   category: TicketType
+  originalFields?: TicketFormField[]
   fields: TicketFormField[]
   onChange: (next: TicketFormField[]) => void
 }
 
-export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) {
+export function FieldsEditor({ category, originalFields, fields, onChange }: FieldsEditorProps) {
   // Only customer-category fields can be customer-visible; internal categories
   // force visibleToCustomer false (customers never see internal tickets).
   const intl = useIntl()
@@ -145,6 +146,7 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         field={editing}
+        originalField={(originalFields ?? fields).find((f) => f.key === editing?.key) ?? null}
         internal={internal}
         existingKeys={fields.map((f) => f.key)}
         onSubmit={saveField}

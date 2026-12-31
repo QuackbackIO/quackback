@@ -179,3 +179,16 @@ it('validates a single edit without coercing unrelated types or replacing clear 
   expect(edit('long_text', false).ok).toBe(false)
   expect(edit('select', 1).ok).toBe(false)
 })
+
+it('keeps string options and answers compatible when an older editor drops the alias map', async () => {
+  const { ticketFormSchema } = await import('@/lib/shared/tickets')
+  const legacy = [field({ key: 'tree', type: 'select', options: ['Oak'] })]
+  const current = [{ ...legacy[0], options: ['Elm'], optionAliases: { Oak: 'Elm' } }]
+  const oldEditor = ticketFormSchema.parse(current)
+  expect(oldEditor).toEqual([{ ...legacy[0], options: ['Elm'] }])
+  const answer = (tree: string) => ({ ok: true, values: { tree } })
+  expect(validateTicketIntakeValues(legacy, { tree: 'Oak' })).toEqual(answer('Oak'))
+  expect(validateTicketIntakeValues(current, { tree: 'Oak' })).toEqual(answer('Elm'))
+  expect(validateTicketIntakeValues(oldEditor, { tree: 'Elm' })).toEqual(answer('Elm'))
+  expect(validateTicketIntakeValues(oldEditor, { tree: 'Oak' }).ok).toBe(false)
+})

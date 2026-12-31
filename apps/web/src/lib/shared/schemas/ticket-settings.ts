@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { isValidTypeId } from '@quackback/ids'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
-import { ticketFormSchema } from '@/lib/shared/tickets'
+import { ticketFormSchema, ticketFormPatchSchema } from '@/lib/shared/tickets'
 import { HexColorFormatSchema } from './taxonomy'
 
 export const ticketTypeIdSchema = z
@@ -23,7 +23,7 @@ export const createTicketTypeSchema = z.strictObject({
 })
 export const ticketTypePatch = createTicketTypeSchema
   .partial()
-  .extend({ position: z.number().int().optional() })
+  .extend({ fields: ticketFormPatchSchema.optional(), position: z.number().int().optional() })
 export const updateTicketTypeSchema = ticketTypePatch.extend({ id: ticketTypeIdSchema })
 
 export const createTicketStatusSchema = z.strictObject({

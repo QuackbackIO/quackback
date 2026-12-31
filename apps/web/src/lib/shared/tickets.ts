@@ -114,6 +114,19 @@ export interface TicketFormField {
   visibleToCustomer: boolean
   order: number
   options?: string[]
+  optionAliases?: Record<string, string>
+}
+
+export function ticketOptionName(field: TicketFormField, name: string): string {
+  const aliases = field.optionAliases
+  if (
+    field.type !== 'select' ||
+    field.options?.includes(name) ||
+    !aliases ||
+    !Object.hasOwn(aliases, name)
+  )
+    return name
+  return aliases[name]!
 }
 
 /**
@@ -139,9 +152,57 @@ export const ticketFormFieldSchema = z
     message: 'A select field must define at least one option',
     path: ['options'],
   })
+  .refine((f) => f.type !== 'select' || new Set(f.options).size === f.options?.length, {
+    message: 'Duplicate option name',
+    path: ['options'],
+  })
 
-/** A full intake form: an ordered field list rejecting duplicate keys. */
-export const ticketFormSchema = z.array(ticketFormFieldSchema).superRefine((fields, ctx) => {
+const fieldPatch = ticketFormFieldSchema.safeExtend({
+  optionRenames: z
+    .array(z.object({ from: z.string().trim().min(1), to: z.string().trim().min(1) }))
+    .optional(),
+})
+export type TicketFormFieldPatch = z.infer<typeof fieldPatch>
+
+// Only explicit renames can move answers. Keep aliases flat, including
+// those of removed choices, so saved filters still find their old answers.
+export function applyTicketOptionRenames(
+  previous: TicketFormField | undefined,
+  { optionRenames = [], ...field }: TicketFormFieldPatch
+): TicketFormField | null {
+  const aliases = new Map(Object.entries(previous?.optionAliases ?? {}))
+  const renames = new Map<string, string>()
+  const targets = new Set<string>()
+  for (const { from, to } of optionRenames) {
+    if (
+      previous?.type !== 'select' ||
+      field.type !== 'select' ||
+      !previous.options?.includes(from) ||
+      !field.options?.includes(to) ||
+      previous.options.includes(to) ||
+      field.options.includes(from) ||
+      renames.has(from) ||
+      targets.has(to) ||
+      (aliases.has(to) && aliases.get(to) !== from)
+    ) {
+      return null
+    }
+    renames.set(from, to)
+    targets.add(to)
+  }
+  if (field.type !== 'select') return field
+  for (const [name, current] of aliases) {
+    if (targets.has(name)) aliases.delete(name)
+    else if (renames.has(current)) aliases.set(name, renames.get(current)!)
+  }
+  for (const [from, to] of renames) aliases.set(from, to)
+  if (field.options?.some((name) => aliases.has(name))) {
+    return null
+  }
+  return aliases.size ? { ...field, optionAliases: Object.fromEntries(aliases) } : field
+}
+
+function uniqueKeys(fields: TicketFormField[], ctx: z.RefinementCtx) {
   const seen = new Set<string>()
   for (const f of fields) {
     if (seen.has(f.key)) {
@@ -149,7 +210,10 @@ export const ticketFormSchema = z.array(ticketFormFieldSchema).superRefine((fiel
     }
     seen.add(f.key)
   }
-})
+}
+
+export const ticketFormSchema = z.array(ticketFormFieldSchema).superRefine(uniqueKeys)
+export const ticketFormPatchSchema = z.array(fieldPatch).superRefine(uniqueKeys)
 
 /**
  * The wire shape of a `ticket_types` registry row (convergence Phase 4 —
@@ -274,7 +338,7 @@ export function validateTicketIntakeValues(
         break
       }
       case 'select': {
-        const str = typeof raw === 'string' ? raw : String(raw ?? '')
+        const str = ticketOptionName(field, typeof raw === 'string' ? raw : String(raw ?? ''))
         if ((opts?.edit && typeof raw !== 'string') || !(field.options ?? []).includes(str)) {
           errors.push({ key: field.key, message: `${field.label} is not a valid option` })
           break

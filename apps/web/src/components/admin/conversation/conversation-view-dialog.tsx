@@ -1,13 +1,18 @@
+import { isDateOperator, validDateTarget } from '@/lib/shared/conversation/date-rules'
 import {
-  isDateOperator,
-  validDateTarget,
-  type DateOperator,
-} from '@/lib/shared/conversation/date-rules'
-import { DateRuleControls } from './date-rule-input'
+  fieldRule,
+  AttributeRuleControls,
+  defaultAttributeRule,
+  defaultTicketRule,
+  fieldValue,
+  findTicketField,
+  type AttributeDraftRule,
+  type TicketRuleType,
+} from './field-rule-controls'
 import { type MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { PlusIcon, TrashIcon } from '@heroicons/react/24/solid'
 import type { ConversationViewId } from '@quackback/ids'
@@ -20,14 +25,12 @@ import {
   TERMLESS_CONVERSATION_SORTS,
   CONVERSATION_VIEW_RULE_FIELDS,
   TICKET_VIEW_RULE_FIELDS,
-  VALUELESS_ATTRIBUTE_OPERATORS,
   MAX_VIEW_RULES,
   conversationViewFiltersSchema,
   type TermlessConversationSort,
   type ConversationViewDTO,
   type ConversationViewRule,
   type ConversationViewRuleField,
-  type ConversationAttributeOperator,
 } from '@/lib/shared/conversation/views'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
@@ -36,12 +39,7 @@ import {
   useInboxTeams,
   useSupportTicketsEnabled,
 } from '@/components/admin/conversation/inbox-nav-sidebar'
-import { conversationAttributeQueries } from '@/lib/client/queries/conversation-attributes'
 import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
-import {
-  AttributeValueInput,
-  type AttributeInputValue,
-} from '@/components/admin/conversation/attribute-value-input'
 import {
   Dialog,
   DialogContent,
@@ -81,70 +79,7 @@ import {
 // string encode/decode round-trip is needed the way the workflow condition
 // editor's shared ConditionRuleDraft requires.
 type FixedDraftRule = { field: ConversationViewRuleField; value: string }
-type AttributeDraftRule = {
-  field: 'attribute'
-  key: string
-  operator: ConversationAttributeOperator
-  value: AttributeInputValue
-}
 type DraftRule = FixedDraftRule | AttributeDraftRule
-
-/** The Select's synthetic value for an attribute row — decoded back into
- *  `{ field: 'attribute', key }` by `setRuleField`. */
-const ATTR_FIELD_PREFIX = 'attr:'
-const attrFieldValue = (key: string) => `${ATTR_FIELD_PREFIX}${key}`
-const isAttrFieldValue = (v: string) => v.startsWith(ATTR_FIELD_PREFIX)
-const attrKeyFromFieldValue = (v: string) => v.slice(ATTR_FIELD_PREFIX.length)
-
-/** Operators offered per attribute field type — mirrors
- *  ATTRIBUTE_OPERATORS_BY_TYPE in components/admin/automation/workflow-graph.ts
- *  (re-declared, not imported: that module is workflow-builder-specific and
- *  pulls in workflow-schema types this dialog has no business depending on). */
-const ATTRIBUTE_OPERATORS_BY_TYPE: Record<
-  ConversationAttributeItem['fieldType'],
-  readonly Exclude<ConversationAttributeOperator, DateOperator>[]
-> = {
-  text: ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty'],
-  number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is_set', 'is_empty'],
-  select: ['eq', 'neq', 'is_set', 'is_empty'],
-  multi_select: ['includes_any', 'excludes_all', 'is_set', 'is_empty'],
-  checkbox: ['eq'],
-  date: ['is_set', 'is_empty'],
-}
-
-const ATTRIBUTE_OPERATOR_LABELS: Record<
-  Exclude<ConversationAttributeOperator, DateOperator>,
-  string
-> = {
-  eq: 'is',
-  neq: 'is not',
-  contains: 'contains',
-  not_contains: "doesn't contain",
-  gt: 'is more than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
-  includes_any: 'includes any of',
-  excludes_all: 'includes none of',
-  is_set: 'is set',
-  is_empty: 'is empty',
-}
-
-/** The default draft for a freshly-picked attribute — first operator for its
- *  type, a sensible starting value (or null for valueless-first types). */
-function defaultAttributeRule(key: string, def?: ConversationAttributeItem): AttributeDraftRule {
-  const operators = def ? ATTRIBUTE_OPERATORS_BY_TYPE[def.fieldType] : (['is_set'] as const)
-  const operator = operators[0]!
-  const value: AttributeInputValue =
-    !def || VALUELESS_ATTRIBUTE_OPERATORS.has(operator)
-      ? null
-      : def.fieldType === 'select'
-        ? (def.options?.[0]?.id ?? null)
-        : def.fieldType === 'checkbox'
-          ? false
-          : null
-  return { field: 'attribute', key, operator, value }
-}
 
 const FIELD_LABELS: Record<ConversationViewRuleField, MessageDescriptor> = {
   status: { id: 'admin.inbox.conversationViewDialog.field.status', defaultMessage: 'Status' },
@@ -221,12 +156,10 @@ function defaultValueFor(field: ConversationViewRuleField): string {
 
 /** Seed a draft row from a saved rule (edit-open). */
 function ruleToDraft(r: ConversationViewRule): DraftRule {
-  if (r.field === 'attribute') {
+  if ('operator' in r) {
     return {
-      field: 'attribute',
-      key: r.key,
-      operator: r.operator,
-      value: (r.value ?? null) as AttributeInputValue,
+      ...r,
+      value: r.value ?? null,
     }
   }
   return { field: r.field, value: String(r.value) }
@@ -237,16 +170,8 @@ function ruleToDraft(r: ConversationViewRule): DraftRule {
  *  attribute operator with no value yet — same "not ready to save" semantics
  *  the pre-existing `r.value !== ''` filter used for fixed fields). */
 function draftToRule(r: DraftRule): ConversationViewRule | null {
-  if (r.field === 'attribute') {
-    if (!r.key) return null
-    const needsValue = !VALUELESS_ATTRIBUTE_OPERATORS.has(r.operator)
-    if (needsValue && (r.value === null || r.value === undefined || r.value === '')) return null
-    return {
-      field: 'attribute',
-      key: r.key,
-      operator: r.operator,
-      value: needsValue ? (r.value as Exclude<AttributeInputValue, null>) : undefined,
-    } as ConversationViewRule
+  if ('operator' in r) {
+    return fieldRule(r)
   }
   if (r.value === '') return null
   return (r.field === 'waiting' ? { field: 'waiting', value: true } : r) as ConversationViewRule
@@ -255,6 +180,8 @@ function draftToRule(r: DraftRule): ConversationViewRule | null {
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
+  attributes?: Pick<ConversationAttributeItem, 'key' | 'fieldType' | 'options' | 'label'>[]
+  ticketTypes?: TicketRuleType[]
   /** The view being edited, or null/undefined to create a new one. */
   editing?: ConversationViewDTO | null
   /** Called after a successful create/update with the view id (route selects it). */
@@ -270,6 +197,8 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
   open,
   onOpenChange,
   editing,
+  attributes = [],
+  ticketTypes = [],
   onSaved,
 }: Props) {
   const intl = useOptionalIntl()
@@ -277,12 +206,6 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
   const { data: tags } = useConversationTagsWithCounts()
   const { data: teams } = useInboxTeams()
   const supportTickets = useSupportTicketsEnabled()
-  // Live (non-archived) attribute definitions back the "Conversation
-  // attribute" field group — same live-definitions provider pattern the
-  // workflow condition editor uses (WorkflowEntitiesProvider), read directly
-  // here since this dialog doesn't otherwise need the workflow entities context.
-  const { data: attributeDefs } = useQuery(conversationAttributeQueries.live())
-  const attributes = attributeDefs ?? []
   // Ticket-only rule fields (§2.8) are hidden from the picker when the
   // workspace hasn't turned tickets on — an existing view already carrying
   // one still runs (the schema/translation don't gate on the flag), it just
@@ -371,19 +294,25 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
   const canSave =
     name.trim().length > 0 &&
     !save.isPending &&
-    !rules.some(
-      (r) =>
-        r.field === 'attribute' &&
-        isDateOperator(r.operator) &&
-        !validDateTarget(r.operator, r.value)
+    !rules.some((r) =>
+      r.field === 'ticket_field'
+        ? !fieldRule(r)
+        : r.field === 'attribute' &&
+          isDateOperator(r.operator) &&
+          !validDateTarget(r.operator, r.value)
     )
 
   const setRuleField = (i: number, raw: string) =>
     setRules((rs) =>
       rs.map((r, j) => {
         if (j !== i) return r
-        if (isAttrFieldValue(raw)) {
-          const key = attrKeyFromFieldValue(raw)
+        if (raw.startsWith('ticket:')) {
+          const [, id, key] = raw.split(':')
+          const field = ticketTypes.find((t) => t.id === id)?.fields.find((f) => f.key === key)
+          return field && id ? defaultTicketRule(id, field) : r
+        }
+        if (raw.startsWith('attr:')) {
+          const key = raw.slice(5)
           return defaultAttributeRule(
             key,
             attributes.find((d) => d.key === key)
@@ -394,7 +323,7 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
       })
     )
   const setRuleValue = (i: number, value: string) =>
-    setRules((rs) => rs.map((r, j) => (j === i && r.field !== 'attribute' ? { ...r, value } : r)))
+    setRules((rs) => rs.map((r, j) => (j === i && !('operator' in r) ? { ...r, value } : r)))
   const setAttributeRule = (i: number, rule: AttributeDraftRule) =>
     setRules((rs) => rs.map((r, j) => (j === i ? rule : r)))
   const removeRule = (i: number) => setRules((rs) => rs.filter((_, j) => j !== i))
@@ -407,7 +336,7 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={
-          rules.some((r) => r.field === 'attribute' && isDateOperator(r.operator))
+          rules.some((r) => 'operator' in r && isDateOperator(r.operator))
             ? 'sm:max-w-xl'
             : 'sm:max-w-lg'
         }
@@ -463,13 +392,13 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                   key={i}
                   className={cn(
                     'flex items-center gap-2',
-                    rule.field === 'attribute' &&
+                    'operator' in rule &&
                       isDateOperator(rule.operator) &&
                       'flex-wrap [&>div]:basis-48'
                   )}
                 >
                   <Select
-                    value={rule.field === 'attribute' ? attrFieldValue(rule.key) : rule.field}
+                    value={'operator' in rule ? fieldValue(rule) : rule.field}
                     onValueChange={(v) => setRuleField(i, v)}
                   >
                     <SelectTrigger className="w-32 shrink-0">
@@ -492,26 +421,47 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                             })}
                           </SelectLabel>
                           {attributes.map((d) => (
-                            <SelectItem key={d.key} value={attrFieldValue(d.key)}>
+                            <SelectItem key={d.key} value={`attr:${d.key}`}>
                               {d.label}
                             </SelectItem>
                           ))}
                         </SelectGroup>
                       )}
+                      {supportTickets &&
+                        ticketTypes.map(
+                          (type) =>
+                            type.fields.length > 0 && (
+                              <SelectGroup key={type.id}>
+                                <SelectLabel>{type.name}</SelectLabel>
+                                {type.fields.map((f) => (
+                                  <SelectItem key={f.key} value={`ticket:${type.id}:${f.key}`}>
+                                    {f.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectGroup>
+                            )
+                        )}
                       {/* A saved rule can reference an attribute key with no
                           live definition (archived, or authored before/after
                           this workspace's current registry) — inject a
                           selectable item so the trigger still displays it. */}
-                      {rule.field === 'attribute' &&
-                        !attributes.some((d) => d.key === rule.key) && (
-                          <SelectItem value={attrFieldValue(rule.key)}>{rule.key}</SelectItem>
+                      {'operator' in rule &&
+                        (rule.field === 'attribute'
+                          ? !attributes.some((d) => d.key === rule.key)
+                          : !findTicketField(ticketTypes, rule)) && (
+                          <SelectItem value={fieldValue(rule)}>{rule.key}</SelectItem>
                         )}
                     </SelectContent>
                   </Select>
-                  {rule.field === 'attribute' ? (
+                  {'operator' in rule ? (
                     <AttributeRuleControls
                       rule={rule}
-                      attributes={attributes}
+                      attribute={
+                        rule.field === 'attribute'
+                          ? attributes.find((d) => d.key === rule.key)
+                          : undefined
+                      }
+                      ticketTypes={ticketTypes}
                       onChange={(next) => setAttributeRule(i, next)}
                     />
                   ) : (
@@ -699,84 +649,5 @@ function RuleValue({
         ))}
       </SelectContent>
     </Select>
-  )
-}
-
-/** The operator + value controls for an attribute rule row: an operator
- *  picker scoped to the definition's field type, then (unless the operator is
- *  valueless) the same typed `AttributeValueInput` the macro/workflow editors
- *  use — option-id pickers for select/multi_select, a switch for checkbox,
- *  etc. Degrades to a bare operator picker with no value control when the key
- *  has no live definition (archived / unknown), same as the workflow
- *  condition editor's unknown-attribute fallback. */
-function AttributeRuleControls({
-  rule,
-  attributes,
-  onChange,
-}: {
-  rule: AttributeDraftRule
-  attributes: ConversationAttributeItem[]
-  onChange: (rule: AttributeDraftRule) => void
-}) {
-  const intl = useOptionalIntl()
-  const def = attributes.find((d) => d.key === rule.key)
-  if (def?.fieldType === 'date' || isDateOperator(rule.operator)) {
-    return (
-      <DateRuleControls
-        operator={rule.operator}
-        value={rule.value}
-        onChange={(operator, value) => onChange({ ...rule, operator, value: value ?? null })}
-      />
-    )
-  }
-  const operators = def
-    ? ATTRIBUTE_OPERATORS_BY_TYPE[def.fieldType]
-    : (['is_set', 'is_empty'] as const)
-  const needsValue = !VALUELESS_ATTRIBUTE_OPERATORS.has(rule.operator)
-
-  const setOperator = (operator: ConversationAttributeOperator) =>
-    onChange({
-      ...rule,
-      operator,
-      value: VALUELESS_ATTRIBUTE_OPERATORS.has(operator) ? null : rule.value,
-    })
-
-  return (
-    <>
-      <Select
-        value={rule.operator}
-        onValueChange={(v) => setOperator(v as ConversationAttributeOperator)}
-      >
-        <SelectTrigger className={cn('shrink-0', needsValue ? 'w-36' : 'min-w-0 flex-1')}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {operators.map((op) => (
-            <SelectItem key={op} value={op}>
-              {ATTRIBUTE_OPERATOR_LABELS[op]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {needsValue &&
-        (def ? (
-          <AttributeValueInput
-            definition={def}
-            value={rule.value}
-            onChange={(value) => onChange({ ...rule, value })}
-            className="min-w-0 flex-1"
-          />
-        ) : (
-          <Input
-            value={typeof rule.value === 'string' ? rule.value : ''}
-            onChange={(e) => onChange({ ...rule, value: e.target.value })}
-            placeholder={intl.formatMessage({
-              id: 'admin.inbox.conversationViewDialog.value',
-              defaultMessage: 'Value',
-            })}
-            className="h-8 min-w-0 flex-1 text-sm"
-          />
-        ))}
-    </>
   )
 }

@@ -18,7 +18,7 @@ import { BellIcon as BellIconSolid } from '@heroicons/react/24/solid'
 import type { TicketId } from '@quackback/ids'
 import type { RequesterTicketDTO } from '@/lib/server/domains/tickets'
 import type { TicketFormField } from '@/lib/shared/tickets'
-import { DEFAULT_TICKET_STAGE_LABELS } from '@/lib/shared/tickets'
+import { DEFAULT_TICKET_STAGE_LABELS, ticketOptionName } from '@/lib/shared/tickets'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { StageChip, StageTracker } from '@/components/shared/ticket-stage'
 import { TimeAgo } from '@/components/ui/time-ago'
@@ -56,7 +56,7 @@ export function formatIntakeValue(
       formatCalendarDate(v, { year: 'numeric', month: 'short', day: 'numeric' }, intl.locale) ?? v
     )
   }
-  return String(v)
+  return ticketOptionName(field, String(v))
 }
 
 export function TicketHeaderCard({

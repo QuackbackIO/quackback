@@ -23,6 +23,7 @@ import { TICKET_TYPES } from '@/lib/shared/db-types'
 import type { TicketTypeDTO } from '@/lib/shared/tickets'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
 import { archiveTicketTypeFn, restoreTicketTypeFn } from '@/lib/server/functions/ticket-types'
+import { ticketKeys } from '@/lib/client/queries/inbox'
 import { ticketTypesQuery } from './queries'
 import { TypeEditorDialog } from './ticket-type-editor-dialog'
 import { TYPE_CATEGORY_NOTES } from './ticket-words'
@@ -48,7 +49,10 @@ export function TicketTypesManager({
   const archived = types.filter((t) => t.archived)
 
   async function refresh() {
-    await qc.invalidateQueries({ queryKey: ticketTypesQuery.queryKey })
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ticketKeys.types() }),
+      qc.invalidateQueries({ queryKey: ticketTypesQuery.queryKey }),
+    ])
   }
 
   async function handleArchive() {

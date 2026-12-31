@@ -19,6 +19,7 @@ import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
 import type { JsonValue } from '@/lib/shared/json'
 
 type Values = Record<string, JsonValue>
@@ -45,13 +46,23 @@ export function attributePairs(connection: Database | Transaction, condition: SQ
     )
 }
 
-export function ticketAttributeValues(attributes: Ticket['customAttributes'], shared?: Values) {
+export function ticketAttributeValues(
+  attributes: Ticket['customAttributes'],
+  shared?: Values,
+  fields: TicketFormField[] = []
+) {
   const fieldValues = Object.fromEntries(
     Object.entries(attributes ?? {}).filter(([, value]) => !readAttributeValue(value)?.src)
   ) as Values
+  for (const field of fields) {
+    const value = fieldValues[field.key]
+    if (typeof value === 'string') fieldValues[field.key] = ticketOptionName(field, value)
+  }
   return {
     fieldValues,
-    customAttributes: shared ? { ...fieldValues, ...shared } : ((attributes ?? {}) as Values),
+    customAttributes: shared
+      ? { ...fieldValues, ...shared }
+      : ({ ...attributes, ...fieldValues } as Values),
   }
 }
 

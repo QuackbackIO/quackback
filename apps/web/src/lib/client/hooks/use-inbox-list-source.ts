@@ -95,8 +95,7 @@ export function useInboxListSource({
   // Midnight moves tickets in or out of a rule counted from today, and no
   // stream event says so.
   const countsFromToday = activeViewFilters?.rules.some(
-    (rule) =>
-      rule.field === 'attribute' && isDateOperator(rule.operator) && typeof rule.value === 'number'
+    (rule) => 'operator' in rule && isDateOperator(rule.operator) && typeof rule.value === 'number'
   )
   const connectedInterval = countsFromToday ? 5 * 60_000 : false
 

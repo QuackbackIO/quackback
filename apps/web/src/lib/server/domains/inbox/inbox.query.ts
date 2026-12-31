@@ -46,7 +46,11 @@ import type {
 } from '@quackback/ids'
 import { isValidTypeId } from '@quackback/ids'
 import type { ConversationPriority } from '@/lib/shared/db-types'
-import { viewToday, type ViewFilters } from '@/lib/server/messages/view-filters'
+import {
+  viewToday,
+  resolveTicketFieldCondition,
+  type ViewFilters,
+} from '@/lib/server/messages/view-filters'
 import type { Channel } from '@/lib/shared/channels'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
@@ -489,6 +493,7 @@ async function fetchConversationBranch(
       source: filter.source,
       waitingOnly: filter.waitingOnly,
       attributeFilters: filter.attributeFilters,
+      ticketFieldCondition: filter.ticketFieldCondition,
       today: filter.today,
       assignedAgentPrincipalId,
       unassignedOnly: filter.assignee === 'unassigned',
@@ -563,6 +568,7 @@ async function fetchTicketBranch(
       source: filter.source,
       waitingOnly: filter.waitingOnly,
       attributeFilters: filter.attributeFilters,
+      ticketFieldCondition: filter.ticketFieldCondition,
       today: filter.today,
       assignee: filter.assignee,
       teamId: filter.teamId,
@@ -666,7 +672,12 @@ export async function listInboxItems(
   const runTicketBranch = wantTickets && canViewTickets(actor)
 
   const today = await viewToday(filter)
-  if (today) filter = { ...filter, today }
+  const ticketFieldCondition =
+    filter.ticketTypeId &&
+    filter.ticketFieldFilters?.some((f) => f.ticketTypeId !== filter.ticketTypeId)
+      ? sql`false`
+      : await resolveTicketFieldCondition(filter, today)
+  filter = { ...filter, today, ticketFieldCondition }
   const [conversationBranch, ticketBranch] = await Promise.all([
     runConversationBranch
       ? fetchConversationBranch(actor, filter, sort, limit, cursorState.c, cursorState.cm)

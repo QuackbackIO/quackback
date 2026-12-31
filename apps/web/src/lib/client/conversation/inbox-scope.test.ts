@@ -675,3 +675,29 @@ it('passes a date refinement to the legacy and unified lists outside saved views
     ).toMatchObject(params)
   }
 })
+
+it('keeps the type and key together on tag, ticket and saved scopes', () => {
+  const filter = {
+    ticketTypeId: 'ticket_type_01j123456789abcdefghjkmnpq',
+    key: 'tree',
+    operator: 'eq',
+    value: 'Oak',
+  } as const
+  const params = { ticketFieldFilters: [filter] }
+  const rules = [{ field: 'ticket_field' as const, ...filter }]
+  expect(usesUnifiedInboxList({ kind: 'custom', viewId }, { rules })).toBe(true)
+  expect(
+    buildListParams({ kind: 'tag', tagId }, 'open', 'all', '', undefined, undefined, params)
+  ).toMatchObject(params)
+  expect(
+    buildInboxListParams(
+      { kind: 'view', view: 'tickets_all' },
+      'open',
+      'all',
+      '',
+      undefined,
+      undefined,
+      { rules }
+    )
+  ).toMatchObject(params)
+})

@@ -738,3 +738,102 @@ it('refuses to patch a malformed ticket value map', async () => {
   expect((await api.row()).customAttributes).toEqual([])
   expect(await api.history()).toEqual([])
 })
+
+const browser = {
+  key: 'browser',
+  label: 'Browser',
+  type: 'select',
+  required: true,
+  visibleToCustomer: true,
+  order: 0,
+} as const
+async function changeOptions(options: string[], optionRenames?: { from: string; to: string }[]) {
+  const { editTicketType } = await import('../../api/ticket-options-contract')
+  const { updateType } = await import('../../api/ticket-options')
+  return updateType(
+    typeId!,
+    editTicketType.parse({
+      intakeVisible: true,
+      fields: [
+        { ...browser, options, optionRenames },
+        { ...browser, key: 'private', visibleToCustomer: false, options: ['Secret'] },
+      ],
+    })
+  )
+}
+
+it('resolves old names on intake, agent, requester and REST reads and writes, keeping history', async () => {
+  const { resolveIntakeCreate, ticketTypeToIntakeDTO } =
+    await import('../ticket-type-intake.service')
+  const { getTicketType } = await import('../ticket-type.service')
+  const { ticketId } = await seed({ browser: 'One', private: 'Secret' })
+  const api = fields(ticketId)
+  await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
+  await changeOptions(['Latest', 'Two'], [{ from: 'New', to: 'Latest' }])
+  const type = await getTicketType(typeId!)
+  expect.soft(type.fields[0]).toEqual({
+    ...browser,
+    options: ['Latest', 'Two'],
+    optionAliases: { One: 'Latest', New: 'Latest' },
+  })
+  expect(ticketTypeToIntakeDTO(type).fields.map((f) => f.key)).toEqual(['browser'])
+  expect.soft((await api.customer()).customAttributes).toEqual({ browser: 'Latest' })
+  expect
+    .soft((await getTicketForActor(ticketId, member))?.fieldValues)
+    .toMatchObject({ browser: 'Latest' })
+  expect.soft(await (await api.read()).json()).toMatchObject({
+    data: { fieldValues: { browser: 'Latest' }, customAttributes: { browser: 'Latest' } },
+  })
+  expect((await api.row()).customAttributes).toMatchObject({ browser: 'One' })
+  expect((await api.edit('browser', 'Two')).status).toBe(200)
+  for (const value of ['One', 'New', 'Latest']) {
+    expect(await resolveIntakeCreate(typeId!, { browser: value, private: 'Secret' })).toMatchObject(
+      { customAttributes: { browser: 'Latest' } }
+    )
+    expect((await api.edit('browser', value)).status).toBe(200)
+    expect((await api.row()).customAttributes).toMatchObject({ browser: 'Latest' })
+  }
+  await changeOptions(['One', 'Two'], [{ from: 'Latest', to: 'One' }])
+  expect((await getTicketType(typeId!)).fields[0]).toMatchObject({
+    optionAliases: { New: 'One', Latest: 'One' },
+  })
+  expect((await api.customer()).customAttributes).toEqual({ browser: 'One' })
+  expect((await api.history()).map((row) => row.metadata)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ from: 'Latest', to: 'Two' }),
+      expect.objectContaining({ from: 'Two', to: 'Latest' }),
+    ])
+  )
+  expect(await api.history()).toHaveLength(2)
+})
+
+it('stores the current name on an explicit write of the same choice without recording a change', async () => {
+  const { ticketId } = await seed({ browser: 'One' })
+  const api = fields(ticketId)
+  await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
+  expect((await api.edit('browser', 'One')).status).toBe(200)
+  expect((await api.row()).customAttributes).toEqual({ browser: 'New' })
+  expect(await api.history()).toEqual([])
+})
+
+it('preserves aliases on list-only updates, with no inferred rename', async () => {
+  await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
+  const result = await changeOptions(['New', 'Three'])
+  expect(result.fields[0]).toEqual({
+    ...browser,
+    options: ['New', 'Three'],
+    optionAliases: { One: 'New' },
+  })
+  const { ticketId } = await seed({ browser: 'Two' })
+  expect((await fields(ticketId).customer()).customAttributes).toEqual({ browser: 'Two' })
+})
+
+it.each([true, false])('returns current names on workspace edits (paired %s)', async (paired) => {
+  const { ticketId, link } = await seed({ browser: 'One' })
+  if (paired) await link()
+  await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
+  expect(
+    await setConversationAttribute({ ticketId }, 'tier', 'updated', 'teammate', member)
+  ).toMatchObject({ browser: 'New' })
+  expect((await fields(ticketId).row()).customAttributes).toMatchObject({ browser: 'One' })
+})

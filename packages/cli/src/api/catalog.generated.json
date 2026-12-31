@@ -13414,7 +13414,7 @@
   },
   "PATCH /ticket-types/{ticketTypeId}": {
     "summary": "Change the name, category or form of a ticket type",
-    "description": "Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.",
+    "description": "Send the updated options and optional optionRenames on each changed select field. Each rename gives the previous name in from and the new name in to. Without a rename, missing options are removed. Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.",
     "parameters": [
       {
         "name": "ticketTypeId",
@@ -13507,6 +13507,26 @@
                 "items": {
                   "type": "string",
                   "minLength": 1
+                }
+              },
+              "optionRenames": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "to": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
                 }
               }
             },
@@ -23231,7 +23251,7 @@
   },
   "POST /inbox-views": {
     "summary": "Save an inbox filter and sort order",
-    "description": "Set isShared explicitly to false to keep the view private. For workspace date attributes, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.",
+    "description": "Set isShared explicitly to false to keep the view private. Use ticket_field with ticketTypeId and key for a ticket answer. Select rules take option names. For ticket and workspace dates, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -23249,6 +23269,64 @@
               "type": "array",
               "items": {
                 "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operator": {
+                        "type": "string",
+                        "enum": [
+                          "before",
+                          "after",
+                          "on",
+                          "in_next_days",
+                          "eq",
+                          "neq",
+                          "contains",
+                          "not_contains",
+                          "gt",
+                          "gte",
+                          "lt",
+                          "lte",
+                          "is_set",
+                          "is_empty"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "ticketTypeId": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[a-z0-9_]+$"
+                      },
+                      "field": {
+                        "type": "string",
+                        "const": "ticket_field"
+                      }
+                    },
+                    "required": [
+                      "operator",
+                      "ticketTypeId",
+                      "key",
+                      "field"
+                    ]
+                  },
                   {
                     "type": "object",
                     "properties": {
@@ -23573,7 +23651,7 @@
   },
   "PATCH /inbox-views/{inboxViewId}": {
     "summary": "Update a saved inbox view",
-    "description": "For workspace date attributes, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.",
+    "description": "Use ticket_field with ticketTypeId and key for a ticket answer. Select rules take option names. For ticket and workspace dates, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.",
     "parameters": [
       {
         "name": "inboxViewId",
@@ -23603,6 +23681,64 @@
               "type": "array",
               "items": {
                 "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "operator": {
+                        "type": "string",
+                        "enum": [
+                          "before",
+                          "after",
+                          "on",
+                          "in_next_days",
+                          "eq",
+                          "neq",
+                          "contains",
+                          "not_contains",
+                          "gt",
+                          "gte",
+                          "lt",
+                          "lte",
+                          "is_set",
+                          "is_empty"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "ticketTypeId": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[a-z0-9_]+$"
+                      },
+                      "field": {
+                        "type": "string",
+                        "const": "ticket_field"
+                      }
+                    },
+                    "required": [
+                      "operator",
+                      "ticketTypeId",
+                      "key",
+                      "field"
+                    ]
+                  },
                   {
                     "type": "object",
                     "properties": {
@@ -24653,7 +24789,7 @@
   },
   "PATCH /tickets/{ticketId}/attributes": {
     "summary": "Set or clear a ticket attribute or field answer",
-    "description": "Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind \"field\" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD.",
+    "description": "Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind \"field\" for ticket type answers and use the current or an earlier option name. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD.",
     "parameters": [
       {
         "name": "ticketId",

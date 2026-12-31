@@ -9,7 +9,7 @@
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useId, type ReactNode } from 'react'
-import type { TicketFormField } from '@/lib/shared/tickets'
+import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -159,7 +159,7 @@ export function TicketFormFields({
             )}
             {field.type === 'select' && (
               <Select
-                value={(values[field.key] as string) ?? ''}
+                value={ticketOptionName(field, (values[field.key] as string) ?? '')}
                 onValueChange={(v) => onChange(field.key, v)}
               >
                 <SelectTrigger id={id} {...a11y} className="w-full">

@@ -336,7 +336,12 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
             />
           </SettingRows>
 
-          <FieldsEditor category={category} fields={fields} onChange={setFields} />
+          <FieldsEditor
+            originalFields={type?.fields ?? []}
+            category={category}
+            fields={fields}
+            onChange={setFields}
+          />
 
           {error && <p className="text-xs text-destructive">{error}</p>}
 
