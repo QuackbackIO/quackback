@@ -195,7 +195,7 @@ async function writeConversationAttribute(
   const save = async (
     connection: Transaction,
     pairId?: ConversationId,
-    targetTicket?: Pick<Ticket, keyof typeof ticketIdentity>
+    targetTicket?: Pick<Ticket, keyof ReturnType<typeof ticketIdentity>>
   ) => {
     const conversationId = 'conversationId' in target ? target.conversationId : pairId
     const table = conversationId ? conversations : tickets
@@ -372,7 +372,7 @@ async function writeConversationAttribute(
       const result = await db.transaction(async (tx) => {
         const [pair] = await attributePairs(tx, match).for('no key update', { of: conversations })
         const [ticket] = await tx
-          .select({ ...ticketIdentity, attributes: tickets.customAttributes })
+          .select({ ...ticketIdentity(), attributes: tickets.customAttributes })
           .from(tickets)
           .where(and(match, scope))
           .for('no key update')
