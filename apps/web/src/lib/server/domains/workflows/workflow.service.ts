@@ -9,7 +9,8 @@
  * SPEC.md Phase 2): the assistant domain's cost gate for the mid-conversation
  * attribute re-check — see that function's doc.
  */
-import { assertTemplateReady } from './workflow-publication'
+import { logger } from '@/lib/server/logger'
+import { assertTemplateReady, findTemplateIssue, type TemplateIssue } from './workflow-publication'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { NotFoundError, ValidationError, PreconditionFailedError } from '@/lib/shared/errors'
 import {
@@ -219,8 +220,8 @@ export async function setWorkflowStatus(
   id: WorkflowId,
   status: WorkflowStatus,
   revision?: WorkflowRevision
-): Promise<Workflow> {
-  const row = await db.transaction(async (tx) => {
+): Promise<Workflow & { resumeWarning?: TemplateIssue }> {
+  const { row, resumed } = await db.transaction(async (tx) => {
     const [previous] =
       status === 'live'
         ? await tx
@@ -243,11 +244,23 @@ export async function setWorkflowStatus(
         await markReactivation(tx, updated)
       } else if (previous?.status !== 'live') await assertTemplateReady(updated.graph, tx)
     }
-    return updated
+    return { row: updated, resumed: previous?.status === 'paused' }
   })
   invalidateHasLiveWorkflowCache()
   // Pausing a live workflow may be the fix for a workflows plan limit.
   await invalidatePlanLimits()
+  // Check after commit so a failed lookup cannot roll back a reactivation.
+  if (resumed) {
+    try {
+      const resumeWarning = await findTemplateIssue(row.graph, db)
+      if (resumeWarning) return { ...row, resumeWarning }
+    } catch (err) {
+      logger.warn(
+        { err, workflowId: id },
+        'Could not check the resumed workflow for missing choices'
+      )
+    }
+  }
   return row
 }
 
