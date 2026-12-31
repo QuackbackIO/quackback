@@ -612,7 +612,7 @@ function InboxPage() {
   // resumes that scope's last-open item (or clears to the empty state when
   // there's nothing remembered).
   const setNav = useCallback(
-    (item: InboxNavItem) =>
+    (item: InboxNavItem, savedSort?: boolean) =>
       updateSearch({
         view: item.kind === 'view' ? item.view : undefined,
         tag: item.kind === 'tag' ? item.tagId : undefined,
@@ -620,7 +620,8 @@ function InboxPage() {
         team: item.kind === 'team' ? item.teamId : undefined,
         viewId: item.kind === 'custom' ? item.viewId : undefined,
         ...(item.kind === 'custom' &&
-          (isFieldSort(urlSort) ||
+          (savedSort ||
+            isFieldSort(urlSort) ||
             navViews?.find((v) => v.id === item.viewId)?.filters.fieldSort) && { sort: undefined }),
         // A scope without refinements has no company control, so the filter
         // does not follow the agent into it.
@@ -931,6 +932,10 @@ function InboxPage() {
         // The lists are patched here; only the counts need the server, once
         // per burst (a sweep sends one removal per row).
         removals.onRemoved(evt)
+        // A conversation row can show the removed ticket's answer.
+        if (evt.itemKind === 'ticket' && refreshAfterTicketUpdate(nav, sort, urlDates)) {
+          refreshInboxList()
+        }
         return
       }
       if (evt.kind === 'inbox_scope_changed') {
@@ -1755,7 +1760,7 @@ function InboxPage() {
   // handlers stable so a list or thread update does not render them again.
   const runInboxAction = useStableCallback(onInboxAction)
   const openSavedView = useStableCallback((viewId: ConversationViewId) =>
-    setNav({ kind: 'custom', viewId })
+    setNav({ kind: 'custom', viewId }, true)
   )
   const selectCreatedTicket = useStableCallback((id: TicketId) => setSelectedId(id))
   const clearCloseBlocked = useCallback(() => setCloseBlocked(null), [])

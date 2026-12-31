@@ -247,6 +247,19 @@ describe('workspace field sort', () => {
     }
   )
 
+  it('keeps the cursor short for long text and still shows all of it', async () => {
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'notes', label: 'Notes', fieldType: 'text' })
+    const notes = 'a'.repeat(60_000)
+    const ids = [(await officeTicket({ notes })).id, (await officeTicket({ notes })).id]
+    const first = await sorted('asc:attribute:notes', 1)
+    expect(first.values).toEqual([notes])
+    expect(first.cursor!.length).toBeLessThan(2000)
+    const second = await sorted('asc:attribute:notes', 1, first.cursor!)
+    expect([...first.ids, ...second.ids].sort()).toEqual(ids.sort())
+  })
+
   it('continues from the emitted value when the anchor moves past the next row', async () => {
     await testDb
       .insert(conversationAttributeDefinitions)
@@ -260,6 +273,29 @@ describe('workspace field sort', () => {
       .update(tickets)
       .set({ customAttributes: { score: 10 } })
       .where(eq(tickets.id, anchor.id))
+    const second = await sorted('asc:attribute:score', 1, first.cursor!)
+    expect(second.ids).toEqual([next.id])
+    const third = await sorted('asc:attribute:score', 1, second.cursor!)
+    expect(third.ids).toEqual([last.id])
+    expect(third.cursor).toBeNull()
+  })
+
+  it('never repeats a conversation that moved behind the remaining tickets', async () => {
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'score', label: 'Score', fieldType: 'number' })
+    const { conversation } = await seedConversation({})
+    const score = (value: number) =>
+      testDb
+        .update(conversations)
+        .set({ customAttributes: { score: value } })
+        .where(eq(conversations.id, conversation.id))
+    await score(1)
+    const next = await officeTicket({ score: 2 })
+    const last = await officeTicket({ score: 3 })
+    const first = await sorted('asc:attribute:score', 1)
+    expect(first.ids).toEqual([conversation.id])
+    await score(10)
     const second = await sorted('asc:attribute:score', 1, first.cursor!)
     expect(second.ids).toEqual([next.id])
     const third = await sorted('asc:attribute:score', 1, second.cursor!)
