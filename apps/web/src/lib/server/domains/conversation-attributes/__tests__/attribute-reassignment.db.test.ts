@@ -154,3 +154,37 @@ it.each(['conversation', 'ticket'] as const)(
   },
   12000
 )
+
+it('records the customer event before a teammate edit that arrives during dispatch', async () => {
+  const [chat] = await db
+    .insert(conversations)
+    .values({ visitorPrincipalId: createId('principal'), channel: 'messenger' })
+    .returning()
+  const target = { conversationId: chat.id }
+  const recorded: string[] = []
+  let edit: Promise<unknown> | undefined
+  dispatch.mockImplementationOnce(async (_actor, _chat, _key, _value, source, tx) => {
+    const [{ pid }] = getExecuteRows<{ pid: number }>(
+      await tx.execute(sql`select pg_backend_pid() as pid`)
+    )
+    edit = setAttribute(target, 'plan', 'growth', 'teammate')
+    await expect
+      .poll(
+        async () => {
+          const [row] = await pool`select exists (
+          select 1 from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))
+        ) as waiting`
+          return row.waiting
+        },
+        { timeout: 5000, interval: 20 }
+      )
+      .toBe(true)
+    recorded.push(source)
+  })
+  dispatch.mockImplementationOnce(async (_actor, _chat, _key, _value, source) => {
+    recorded.push(source)
+  })
+  await setAttribute(target, 'plan', 'starter', 'customer')
+  await expect(edit).resolves.toMatchObject({ plan: { v: 'growth', src: 'teammate' } })
+  expect(recorded).toEqual(['customer', 'teammate'])
+}, 12000)

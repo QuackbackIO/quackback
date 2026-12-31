@@ -15,6 +15,7 @@
  * `getOfficeHoursSchedule` is called from every run's condition-context
  * resolution: both read the cached settings row (`requireSettingsCached()`).
  */
+import type { Transaction } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import {
   DEFAULT_WORKFLOW_ABANDONED_AUTO_CLOSE,
@@ -32,6 +33,7 @@ import {
   type SettingsWriteOptions,
   wrapDbError,
   writeMetadataKey,
+  requireSettings,
   requireSettingsCached,
 } from './settings.helpers'
 
@@ -112,9 +114,11 @@ export function resolveWorkflowCloseSpam(metadataJson: string | null): WorkflowC
   }
 }
 
-export async function getWorkflowCloseSpamSettings(): Promise<WorkflowCloseSpamSettings> {
+export async function getWorkflowCloseSpamSettings(
+  tx?: Transaction
+): Promise<WorkflowCloseSpamSettings> {
   try {
-    const org = await requireSettingsCached()
+    const org = tx ? await requireSettings(tx) : await requireSettingsCached()
     return resolveWorkflowCloseSpam(org.metadata)
   } catch (error) {
     log.error({ err: error }, 'get workflow close-spam settings failed')

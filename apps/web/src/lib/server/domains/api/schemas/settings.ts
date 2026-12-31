@@ -245,7 +245,7 @@ registerPath('/settings/email/switches', {
     tags: ['Settings'],
     summary: 'List workspace email switches',
     description:
-      "Returns every email the workspace sends, with whether it is on and whether the key may change it. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
+      "Returns every email the workspace sends, with whether it is on and whether the key may change it. The support.workflow_message switch controls workflow messages and questions. It defaults to on. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
     responses: {
       200: {
         description: 'Workspace emails',

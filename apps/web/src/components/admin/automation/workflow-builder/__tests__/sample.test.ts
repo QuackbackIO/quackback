@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { createId } from '@quackback/ids'
 import { initialSample, runSample, sampleContext, type Target } from '../sample'
 import {
   collectStepIssues,
@@ -98,6 +99,44 @@ describe('explicit Otherwise', () => {
 })
 
 describe('test with a sample', () => {
+  it('shows missing targets and continues through conversion in the selected path', () => {
+    const principalId = createId('principal')
+    const teamId = createId('team')
+    const status = { type: 'set_ticket_status', statusId: 'resolved' } as const
+    const tree: WorkflowTree = {
+      triggerId: 'trigger',
+      steps: [
+        { id: 'status', kind: 'action', action: status },
+        {
+          id: 'sla',
+          kind: 'action',
+          action: { type: 'apply_sla', target: 'ticket', policyId: 'clock' },
+        },
+        { id: 'agent', kind: 'action', action: { type: 'assign_agent', principalId } },
+        { id: 'team', kind: 'action', action: { type: 'assign_team', teamId } },
+        { id: 'convert', kind: 'action', action: { type: 'convert_to_ticket' } },
+        { id: 'after', kind: 'action', action: status },
+      ],
+    }
+    const labels = {
+      members: new Map<string, string>(),
+      teams: new Map<string, string>(),
+      missingAssignmentIds: new Set([principalId, teamId]),
+    }
+    const sample = (event: string) =>
+      runSample(tree, settings, sampleContext(event, {}), new Map(), undefined, labels)
+    expect(sample(trigger).trace).toEqual([
+      { nodeId: 'trigger' },
+      { nodeId: 'status', skipReason: 'ticket_skipped:no_ticket' },
+      { nodeId: 'sla', skipReason: 'ticket_skipped:no_ticket' },
+      { nodeId: 'agent', skipReason: 'assignment_skipped:missing_agent' },
+      { nodeId: 'team', skipReason: 'assignment_skipped:missing_team' },
+      { nodeId: 'convert' },
+      { nodeId: 'after' },
+    ])
+    expect(sample('ticket.created').trace[1]).toEqual({ nodeId: 'status' })
+  })
+
   it('finds an available sample outside earlier equality rules', () => {
     const tree = treeOf(routes())
     const target = { id: 'split', key: 'other' }
