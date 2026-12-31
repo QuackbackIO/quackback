@@ -1,10 +1,10 @@
 import { isDateOperator, type DateOperator } from '@/lib/shared/conversation/date-rules'
 import {
   VALUELESS_ATTRIBUTE_OPERATORS,
-  ticketFieldFilterSchema,
   type ConversationAttributeOperator,
   type ConversationViewAttributeRule,
 } from '@/lib/shared/conversation/views'
+import { ticketFieldFilterSchema } from '@/lib/shared/conversation/view-rules'
 import { ticketOptionName, type TicketFormField, type TicketTypeDTO } from '@/lib/shared/tickets'
 import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
 import {

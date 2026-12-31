@@ -1,5 +1,3 @@
-import { zonedParts } from '../office-hours'
-
 export const DATE_OPERATORS = ['before', 'after', 'on', 'in_next_days'] as const
 export type DateOperator = (typeof DATE_OPERATORS)[number]
 export const MAX_DATE_OFFSET = 3650
@@ -49,11 +47,6 @@ export function validDateTarget(op: DateOperator, value: unknown): value is stri
       (op !== 'in_next_days' || value > 0)
     )
   return op !== 'in_next_days' && typeof value === 'string' && attributeDay(value) === value
-}
-
-export function workspaceDay(timezone: string, at: Date): string {
-  const { year, month, day } = zonedParts(timezone, at)
-  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10)
 }
 
 // UTC here is only a calendar for adding whole days, including across DST.

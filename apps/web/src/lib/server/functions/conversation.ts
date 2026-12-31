@@ -44,12 +44,11 @@ import {
   type CsatInput,
   type ConversationIdInput,
 } from '@/lib/shared/schemas/conversation'
+import { CONVERSATION_SORTS, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
 import {
-  CONVERSATION_SORTS,
   conversationAttributeFilterSchema,
   ticketFieldFilterSchema,
-  MAX_VIEW_RULES,
-} from '@/lib/shared/conversation/views'
+} from '@/lib/shared/conversation/view-rules'
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'
