@@ -162,7 +162,8 @@ export class ImportUserResolver {
           id: u.principalId,
           userId: u.userId,
           role: 'user' as const,
-          displayName: accountDisplayName(u.name, u.email),
+          // A person without an email is found again by this exact name.
+          displayName: u.email ? accountDisplayName(u.name, u.email) : u.name,
         }))
       )
     }
