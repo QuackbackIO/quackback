@@ -56,7 +56,13 @@ function requireRequester(actor: Actor): PrincipalId {
 /** Normalize a contact email; returns undefined when it isn't plausibly one. */
 function normalizeContactEmail(raw: string | undefined | null): string | undefined {
   const email = raw?.trim().toLowerCase() ?? ''
-  if (!email || email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return undefined
+  if (
+    !email ||
+    email.length > 320 ||
+    /[<>,;"]/.test(email) ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  )
+    return undefined
   return email
 }
 

@@ -12,6 +12,8 @@
   "support.team_reply#0": ["d419f1f07c5385a6", "5e2f3ea2e99eb244"],
   "support.team_reply#1": ["1ba266de87c7ff31", "22a046f7f4db473a"],
   "support.offline_reply#0": ["78d743edd96ec135", "d1cd7af42d9db031"],
+  "support.workflow_message#0": ["e1c7a1d57692b40d", "921e3bf9802cbe11"],
+  "support.workflow_message#1": ["de97d00ac2c8f739", "8b4e0808a9229f7a"],
   "support.rating_request#0": ["7c9cda0d5367f902", "8fa7dc736ec7ab9a"],
   "tickets.received#0": ["72391ede070c657d", "d3933da2d8c3eeca"],
   "tickets.resolved#0": ["08fd63df6bab2d15", "029273b991d104e8"],

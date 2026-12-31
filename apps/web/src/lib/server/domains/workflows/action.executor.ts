@@ -129,6 +129,7 @@ import { WorkflowRequestOutcomeUnknown } from './workflow-failure'
 import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
+import { queueWorkflowBlock } from './workflow-email-queue'
 import { logger } from '@/lib/server/logger'
 import {
   DEFAULT_REPLY_TIME,
@@ -263,7 +264,7 @@ export interface WorkflowContext {
   onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
   /** The engine parks the wait and queues this turn together. */
   deferAssistant?: boolean
-  /** The number this run will give the wait it parks after its AI step. */
+  /** The next wait identifies one batch of blocks or a deferred assistant turn. */
   assistantWaitSeq?: number
   beforeClose?: (tx: Transaction) => Promise<void>
   beforeWrite?: (current: Conversation) => void
@@ -565,10 +566,17 @@ async function sendBlock(
     displayName: assistantConfig.config.identity.name,
     avatarUrl: assistantConfig.config.identity.avatarUrl,
   }
+  const waitSeq = ctx.assistantWaitSeq
   const blockOpts = {
     ...(ctx.beforeWrite ? { beforeWrite: ctx.beforeWrite } : {}),
     ...(ctx.afterRating && block.kind === 'message' ? { ratingReply: true } : {}),
-    ...(onInserted ? { onInserted } : {}),
+    onInserted:
+      waitSeq && block.kind !== 'csat'
+        ? async (tx: Transaction, id: ConversationMessageId, chat: Conversation) => {
+            await queueWorkflowBlock(tx, chat, runId, waitSeq, id)
+            await onInserted?.(tx, id)
+          }
+        : onInserted,
     // Our own turn just spoke; nobody is "waiting on us" until the customer
     // replies again (which sets waitingSince through the ordinary visitor
     // send path) — same as Quackback AI's normal (non-handover) answer.

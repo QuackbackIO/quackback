@@ -329,7 +329,7 @@ async function savedSurveyReply(tx: Transaction, conversationId: ConversationId,
  * confirmed. Read from the account, never from what the caller passed, so no
  * channel can vouch for an address on the visitor's behalf.
  */
-async function confirmedAccountEmail(principalId: PrincipalId): Promise<string | null> {
+export async function confirmedAccountEmail(principalId: PrincipalId): Promise<string | null> {
   try {
     const [row] = await db
       .select({ email: user.email, emailVerified: user.emailVerified, type: principal.type })
@@ -3262,7 +3262,11 @@ interface AppendAssistantReplyOpts {
   beforeWrite?: (current: Conversation) => void
   waiting: boolean
   /** A queued workflow advances past the reply in this same transaction. */
-  onInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  onInserted?: (
+    tx: Transaction,
+    messageId: ConversationMessageId,
+    current: Conversation
+  ) => Promise<void>
   /** Runs once the insert commits, before the fallible realtime updates. */
   onCommitted?: () => void
   onlyIf?: (tx: Transaction) => Promise<boolean>
@@ -3385,7 +3389,7 @@ export async function appendAssistantReply(
         collect
       )
     )
-    await opts.onInserted?.(tx, message.id)
+    await opts.onInserted?.(tx, message.id, updated)
     return { conversation: updated, message }
   })
   if (!txResult) return null

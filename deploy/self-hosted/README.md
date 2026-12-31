@@ -455,7 +455,16 @@ start the new workers first, then web.
 
 Stop all app and worker processes, including every `all` replica. Take a
 [database backup](#database-backups). Resolve any [held reminders](#check-older-inactivity-reminders),
-then start v0.19.0 on the same database.
+then cancel pending workflow email jobs before starting v0.19.0 on the
+same database. Waiting workflow emails will not be sent after rollback,
+and leaving them pending can keep an idle workspace awake.
+
+```sql
+UPDATE job_queue SET status = 'failed', finished_at = now(), updated_at = now(),
+  last_error = 'Cancelled on rollback to v0.19.0', lease_token = NULL,
+  locked_until = NULL, locked_by = NULL
+WHERE queue = 'workflow-email' AND status IN ('pending', 'running');
+```
 
 Conversations and saved messages stay intact. If a workflow was waiting
 or running when you stopped, a reminder may stop without being sent.
@@ -660,8 +669,8 @@ Check related queues before choosing which ones to pause.
 - `event-dispatch` can queue more work on `events`. Pausing `events`
   holds email and webhook deliveries as well as the workflow triggers
   that pass through this queue.
-- Pausing `workflow-dispatch` also pauses `workflow-sla-warning` and
-  `workflow-assistant-turn`.
+- Pausing `workflow-dispatch` also pauses `workflow-sla-warning`,
+  `workflow-assistant-turn` and `workflow-email`.
 - `assistant-handoff` can still route chats and publish events while
   `workflow-dispatch` is paused. Pause it separately to hold handoffs.
 - Pausing `workflow-wait` holds timers and also pauses `workflow-rating`.

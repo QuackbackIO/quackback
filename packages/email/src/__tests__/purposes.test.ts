@@ -24,7 +24,7 @@ function matches(query: { emailType: string; kind?: string; audience?: string })
     (p.templates as readonly EmailPurposeTemplate[]).some(
       (t) =>
         t.emailType === query.emailType &&
-        (t.kind === undefined || t.kind === query.kind) &&
+        t.kind === query.kind &&
         (t.audience === undefined || t.audience === query.audience)
     )
   ).map((p) => p.id)
@@ -75,6 +75,14 @@ describe('email purposes registry', () => {
       'support.offline_reply'
     )
     expect(emailPurposeFor({ emailType: 'ConversationReplyEmail' })).toBe('support.team_reply')
+  })
+
+  it('gives both workflow templates their own customer switch', () => {
+    for (const emailType of ['ConversationMessageEmail', 'ConversationReplyEmail']) {
+      expect(emailPurposeFor({ emailType, kind: 'workflow', audience: 'customers' })).toBe(
+        'support.workflow_message'
+      )
+    }
   })
 
   it('names only templates the package sends', () => {

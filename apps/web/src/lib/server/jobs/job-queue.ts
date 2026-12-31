@@ -730,6 +730,19 @@ export async function heartbeatJob(job: ClaimedJob, leaseMs: number): Promise<bo
   return getExecuteRows(result).length > 0
 }
 
+// Only a live lease on a retryable job can give back its claim.
+export async function rescheduleJob(job: ClaimedJob, runAt: Date): Promise<boolean> {
+  const result = await db.execute(sql`
+    UPDATE job_queue
+    SET status = 'pending', run_at = ${runAt.toISOString()}, attempts = attempts - 1,
+        lease_token = NULL, locked_until = NULL, locked_by = NULL, updated_at = now()
+    WHERE id = ${job.id} AND status = 'running' AND lease_token = ${job.leaseToken}
+      AND max_attempts > 1
+    RETURNING id
+  `)
+  return getExecuteRows(result).length > 0
+}
+
 /** Mark a job done. False means the lease was lost and nothing was written. */
 export async function completeJob(job: ClaimedJob): Promise<boolean> {
   if (job.queue === 'slack-hook') {
