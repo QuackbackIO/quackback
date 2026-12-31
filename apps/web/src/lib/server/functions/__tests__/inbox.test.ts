@@ -51,7 +51,8 @@ vi.mock('@/lib/server/domains/inbox/inbox.query', () => ({
 }))
 
 import { generateId } from '@quackback/ids'
-import { listInboxItemsFn, fetchInboxCountsFn, listInboxItemsSchema } from '../inbox'
+import { listInboxItemsFn, fetchInboxCountsFn } from '../inbox'
+import { listInboxItemsSchema } from '@/lib/shared/schemas/inbox-list'
 
 const AUTH = {
   user: { id: 'user_agent1', email: 'agent@x', name: 'Agent', image: null },
