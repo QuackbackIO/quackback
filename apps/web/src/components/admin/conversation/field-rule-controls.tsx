@@ -1,11 +1,19 @@
-import { isDateOperator, type DateOperator } from '@/lib/shared/conversation/date-rules'
+import {
+  isDateOperator,
+  validDateTarget,
+  type DateOperator,
+} from '@/lib/shared/conversation/date-rules'
 import {
   VALUELESS_ATTRIBUTE_OPERATORS,
   type ConversationAttributeOperator,
   type ConversationViewAttributeRule,
 } from '@/lib/shared/conversation/views'
-import { ticketFieldFilterSchema } from '@/lib/shared/conversation/view-rules'
-import { ticketOptionName, type TicketFormField, type TicketTypeDTO } from '@/lib/shared/tickets'
+import {
+  coerceTicketTypeId,
+  ticketOptionName,
+  type TicketFormField,
+  type TicketTypeDTO,
+} from '@/lib/shared/tickets'
 import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
 import {
   Select,
@@ -38,8 +46,20 @@ export function fieldRule(rule: AttributeDraftRule): ConversationViewAttributeRu
   const value = VALUELESS_ATTRIBUTE_OPERATORS.has(rule.operator) ? undefined : rule.value
   if (value === null || value === '') return null
   if (rule.field === 'ticket_field') {
-    const parsed = ticketFieldFilterSchema.safeParse({ ...rule, value })
-    return parsed.success ? { field: 'ticket_field', ...parsed.data } : null
+    // Checked by hand: the inbox shows these controls and must not load the full
+    // validation. The server still runs it on every list and saved view.
+    const { key, operator } = rule
+    const ticketTypeId = coerceTicketTypeId(rule.ticketTypeId)
+    if (!ticketTypeId || operator === 'includes_any' || operator === 'excludes_all') return null
+    if (value === undefined) {
+      return VALUELESS_ATTRIBUTE_OPERATORS.has(operator)
+        ? { field: 'ticket_field', ticketTypeId, key, operator }
+        : null
+    }
+    if (Array.isArray(value) || (typeof value === 'string' && value.length > 500)) return null
+    if (typeof value === 'number' && !Number.isFinite(value)) return null
+    if (isDateOperator(operator) && !validDateTarget(operator, value)) return null
+    return { field: 'ticket_field', ticketTypeId, key, operator, value }
   }
   return { ...rule, value }
 }
