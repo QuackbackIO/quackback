@@ -77,6 +77,7 @@ import {
   type ConversationSystemEventKind,
   type ConversationMessageMetadata,
 } from '@/lib/server/db'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import type { TicketId, PrincipalId, ConversationId } from '@quackback/ids'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
 import type { ConversationAttachment, TiptapContent } from '@/lib/shared/db-types'
@@ -159,6 +160,7 @@ export async function emitTicketSystemMessage(
   const rows = await exec
     .insert(conversationMessages)
     .values({
+      createdAt: messageCreatedAt,
       ticketId,
       principalId: null,
       senderType: 'system',
@@ -331,6 +333,7 @@ export async function insertTicketMessage(
     const [row] = await tx
       .insert(conversationMessages)
       .values({
+        createdAt: messageCreatedAt,
         ticketId: input.ticketId,
         principalId,
         senderType: opts.senderType,

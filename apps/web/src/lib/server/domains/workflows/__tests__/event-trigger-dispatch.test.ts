@@ -14,6 +14,7 @@ const {
   resumeWorkflowRun,
   resumeRunWaitingOnRating,
   findWaitingCustomerFacingRun,
+  savedHandoffBeforeClose,
   readMessageBlockReply,
 } = vi.hoisted(() => ({
   dispatchWorkflowTrigger: vi.fn(),
@@ -21,6 +22,7 @@ const {
   resumeWorkflowRun: vi.fn(),
   resumeRunWaitingOnRating: vi.fn(),
   findWaitingCustomerFacingRun: vi.fn(),
+  savedHandoffBeforeClose: vi.fn(async () => false),
   readMessageBlockReply: vi.fn(),
 }))
 vi.mock('../dispatcher', () => ({ dispatchWorkflowTrigger }))
@@ -33,7 +35,11 @@ vi.mock('../workflow.engine', () => ({
 // message with no parked customer-facing run to match against, so the
 // resume-vs-interrupt check falls through to the interrupt path exactly as
 // before it existed.
-vi.mock('../dispatcher.guards', () => ({ findWaitingCustomerFacingRun, readMessageBlockReply }))
+vi.mock('../dispatcher.guards', () => ({
+  findWaitingCustomerFacingRun,
+  savedHandoffBeforeClose,
+  readMessageBlockReply,
+}))
 // No service principal here is a personal API key (personal-key-trigger.db.test.ts
 // covers one that is), so every service actor stays automated.
 vi.mock('@/lib/server/messages/reply-rule', () => ({ keyActsAsPerson: vi.fn(async () => false) }))
@@ -85,6 +91,29 @@ beforeEach(() => {
 const base = { id: 'evt', timestamp: '2026-01-05T10:00:00Z', actor: { type: 'user' as const } }
 
 describe('dispatchWorkflowsForEvent', () => {
+  it('rechecks the customer-facing slot on retry after handling a teammate reply', async () => {
+    const progress = new DispatchProgress({
+      id: '1',
+      leaseToken: 'two',
+      payload: { progress: { wait: 'handled' } },
+    })
+    await dispatchWorkflowsForEvent(
+      {
+        ...base,
+        type: 'message.created',
+        data: {
+          message: { conversationId: 'conversation_1', senderType: 'agent', content: 'Done' },
+        },
+      } as unknown as EventData,
+      progress
+    )
+    expect(interruptWaitingRuns).not.toHaveBeenCalled()
+    expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({ triggerType: 'message.created' }),
+      { progress }
+    )
+  })
+
   it('finishes a partial interrupt without claiming the next question or cancelling the answered run', async () => {
     const progress = new DispatchProgress({
       id: '1',
@@ -96,7 +125,12 @@ describe('dispatchWorkflowsForEvent', () => {
         ...base,
         type: 'message.created',
         data: {
-          message: { conversationId: 'conversation_1', senderType: 'visitor', content: 'Yes' },
+          message: {
+            id: 'conversation_message_retry',
+            conversationId: 'conversation_1',
+            senderType: 'visitor',
+            content: 'Yes',
+          },
         },
       } as unknown as EventData,
       progress
@@ -105,6 +139,7 @@ describe('dispatchWorkflowsForEvent', () => {
     expect(resumeWorkflowRun).not.toHaveBeenCalled()
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
       visitorEventId: base.id,
+      visitorMessageId: 'conversation_message_retry',
       excludeRunId: 'workflow_run_answered',
       progress,
     })
@@ -154,7 +189,12 @@ describe('dispatchWorkflowsForEvent', () => {
       type: 'conversation.status_changed',
       data: { conversation: { id: 'conversation_2' }, newStatus: 'closed' },
     } as unknown as EventData)
+    expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_2', {
+      type: 'conversation.status_changed',
+      id: base.id,
+    })
     expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_2', {
+      closeEventId: base.id,
       excludeWaitKind: undefined,
     })
     expect(order).toEqual(['interrupt', 'dispatch'])
@@ -298,6 +338,35 @@ describe('dispatchWorkflowsForEvent', () => {
       cursor: { waitKind: 'input', waitSeq: 3, blockMessageId: 'conversation_message_block1' },
     }
 
+    it('does not use the confirmation handled by the closing turn as the next answer', async () => {
+      findWaitingCustomerFacingRun.mockResolvedValue({
+        ...waitingRun,
+        cursor: {
+          ...waitingRun.cursor,
+          assistantConfirmationMessageId: 'conversation_message_reply1',
+        },
+      })
+      await dispatchWorkflowsForEvent({
+        ...base,
+        type: 'message.created',
+        data: {
+          message: {
+            id: 'conversation_message_reply1',
+            conversationId: 'conversation_1',
+            senderType: 'visitor',
+            content: 'Solved',
+          },
+        },
+      } as unknown as EventData)
+      expect(readMessageBlockReply).not.toHaveBeenCalled()
+      expect(resumeWorkflowRun).not.toHaveBeenCalled()
+      expect(interruptWaitingRuns).toHaveBeenCalledWith(
+        'conversation_1',
+        expect.objectContaining({ visitorMessageId: 'conversation_message_reply1' })
+      )
+      expect(dispatchWorkflowTrigger).toHaveBeenCalledOnce()
+    })
+
     it('resumes the run AND still interrupts every other waiting run (e.g. a sibling background idle-close timer), excluding only the resumed run', async () => {
       // SF2(b): a matched structured reply is genuine customer activity, same
       // as any other reply — it must not leave OTHER waiting runs (which
@@ -341,6 +410,7 @@ describe('dispatchWorkflowsForEvent', () => {
       // sibling timer) still interrupts.
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeRunId: 'workflow_run_1',
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
@@ -405,6 +475,7 @@ describe('dispatchWorkflowsForEvent', () => {
 
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeRunId: 'workflow_run_1',
       })
       expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
@@ -480,6 +551,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeWaitKind: 'assistant',
       })
     })
@@ -505,6 +577,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeWaitKind: 'assistant',
       })
     })
@@ -527,6 +600,7 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeWaitKind: 'assistant',
       })
     })
@@ -553,11 +627,12 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeWaitKind: 'assistant',
       })
     })
 
-    it('never even looks for a waiting run on a teammate/agent message: a human takeover always interrupts, including a parked assistant-wait', async () => {
+    it('checks the manual start boundary before a teammate reply interrupts a wait', async () => {
       await dispatchWorkflowsForEvent({
         ...base,
         type: 'message.created',
@@ -571,11 +646,16 @@ describe('dispatchWorkflowsForEvent', () => {
         },
       } as unknown as EventData)
       expect(findWaitingCustomerFacingRun).not.toHaveBeenCalled()
-      // No excludeWaitKind: a teammate message interrupts everything, unlike
-      // a visitor message (see the tests above).
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        teammateEventId: base.id,
+        teammateReply: true,
         excludeWaitKind: undefined,
       })
+      expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
+        expect.objectContaining({
+          triggerType: 'message.created',
+        })
+      )
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
     })
   })
@@ -592,6 +672,36 @@ describe('dispatchWorkflowsForEvent', () => {
       cursor: { waitKind: 'assistant', waitSeq: 4 },
     }
 
+    it.each([
+      ['vacant at handoff', '7', null, undefined, false],
+      ['another run', '7', 'workflow_run_older', 2, false],
+      ['empty history', '0', null, undefined, false],
+      ['same question', '7', assistantWaitingRun.id, 2, true],
+      ['earlier question in the same run', '7', assistantWaitingRun.id, 1, false],
+      ['previous producer', '7', undefined, undefined, true],
+      ['automatic workflow', undefined, null, undefined, false],
+    ] as const)(
+      'checks which question was transferred: %s',
+      async (_, manualThroughEvent, handoffRunId, handoffWaitSeq, resume) => {
+        findWaitingCustomerFacingRun.mockResolvedValue({
+          ...assistantWaitingRun,
+          cursor: { ...assistantWaitingRun.cursor, waitSeq: 2, manualThroughEvent },
+        })
+        resumeWorkflowRun.mockResolvedValue(null)
+        await dispatchWorkflowsForEvent({
+          ...base,
+          type: 'assistant.handed_off',
+          actor: { type: 'service', principalId: 'principal_assistant' },
+          ...(handoffRunId !== undefined ? { handoffRunId } : {}),
+          ...(handoffWaitSeq !== undefined ? { handoffWaitSeq } : {}),
+          data: { conversationId: 'conversation_1', reason: 'frustration' },
+        } as unknown as EventData)
+        expect(resumeWorkflowRun).toHaveBeenCalledTimes(resume ? 1 : 0)
+        expect(interruptWaitingRuns).not.toHaveBeenCalled()
+        expect(order).toEqual(['dispatch'])
+      }
+    )
+
     it('assistant.handed_off resumes the parked assistant-wait down the escalated edge, without interrupting, and logs the funnel block_engaged event', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
       resumeWorkflowRun.mockResolvedValue({
@@ -607,23 +717,91 @@ describe('dispatchWorkflowsForEvent', () => {
         data: { conversationId: 'conversation_1', reason: 'frustration' },
       } as unknown as EventData)
 
-      expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1')
+      expect(findWaitingCustomerFacingRun).toHaveBeenCalledWith('conversation_1', {
+        type: 'assistant.handed_off',
+        id: base.id,
+      })
       expect(resumeWorkflowRun).toHaveBeenCalledWith('workflow_run_assistant', {
         assistantOutcome: 'escalated',
         claimEvent: 'block_engaged',
+        resumedHandoff: true,
         expectedWaitSeq: 4,
       })
       expect(interruptWaitingRuns).not.toHaveBeenCalled()
       expect(order).toEqual(['dispatch']) // the assistant.handed_off trigger itself still dispatches
     })
 
+    it('passes the resolution event ID to the parked run lookup', async () => {
+      findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+      resumeWorkflowRun.mockResolvedValue({ ...assistantWaitingRun, state: 'done' })
+      await dispatchWorkflowsForEvent({
+        ...base,
+        type: 'assistant.resolved',
+        actor: { type: 'service' },
+        data: { conversationId: 'conversation_1', outcome: 'resolved_confirmed' },
+      })
+
+      expect(findWaitingCustomerFacingRun).toHaveBeenCalledExactlyOnceWith('conversation_1', {
+        type: 'assistant.resolved',
+        id: base.id,
+      })
+      expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
+        assistantOutcome: 'resolved',
+        expectedWaitSeq: 4,
+        claimEvent: undefined,
+      })
+      expect(interruptWaitingRuns).not.toHaveBeenCalled()
+      expect(order).toEqual(['dispatch'])
+    })
+
+    it.each(['teammate', 'workflow'] as const)(
+      'a %s close cannot claim the AI confirmation message',
+      async (source) => {
+        findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+        resumeWorkflowRun.mockResolvedValue({
+          id: assistantWaitingRun.id,
+          workflowId: 'workflow_abc',
+          subjectPrincipalId: 'principal_visitor',
+          state: 'running',
+        })
+        await dispatchWorkflowsForEvent({
+          ...base,
+          actor: source === 'teammate' ? base.actor : { type: 'service' },
+          type: 'conversation.status_changed',
+          assistantConfirmationMessageId: 'conversation_message_reply1',
+          data: {
+            conversation: { id: 'conversation_1' },
+            previousStatus: 'open',
+            newStatus: 'closed',
+            assistantResolution: true,
+            ...(source === 'workflow' ? { workflowRunId: 'workflow_run_other' } : {}),
+          },
+        } as unknown as EventData)
+        expect(resumeWorkflowRun).toHaveBeenCalledOnce()
+        expect(resumeWorkflowRun.mock.calls[0][1]).not.toHaveProperty(
+          'assistantConfirmationMessageId'
+        )
+      }
+    )
+
     it.each([
       ['spam', {}, 'escalated'],
       ['the AI closing tool', { assistantResolution: true }, 'resolved'],
+      [
+        'the AI closing tool after a visitor reply',
+        {
+          assistantResolution: true,
+          assistantConfirmationMessageId: 'conversation_message_reply1',
+        },
+        'resolved',
+      ],
     ] as const)(
       'a close by %s selects the assistant outcome without counting engagement',
       async (_source, attribution, expected) => {
-        findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
+        findWaitingCustomerFacingRun.mockResolvedValue({
+          ...assistantWaitingRun,
+          cursor: { ...assistantWaitingRun.cursor, waitStartedAt: base.timestamp },
+        })
         resumeWorkflowRun.mockResolvedValue({
           id: assistantWaitingRun.id,
           workflowId: 'workflow_abc',
@@ -635,8 +813,11 @@ describe('dispatchWorkflowsForEvent', () => {
           ...base,
           actor: { type: 'service' },
           type: 'conversation.status_changed',
+          ...('assistantConfirmationMessageId' in attribution
+            ? { assistantConfirmationMessageId: attribution.assistantConfirmationMessageId }
+            : {}),
           data: {
-            ...attribution,
+            ...('assistantResolution' in attribution ? { assistantResolution: true as const } : {}),
             conversation: {
               id: 'conversation_1',
               status: 'closed',
@@ -648,17 +829,49 @@ describe('dispatchWorkflowsForEvent', () => {
           },
         })
 
+        expect(findWaitingCustomerFacingRun).toHaveBeenCalledExactlyOnceWith('conversation_1', {
+          type: 'conversation.status_changed',
+          id: base.id,
+        })
+        expect(savedHandoffBeforeClose).not.toHaveBeenCalled()
         expect(resumeWorkflowRun).toHaveBeenCalledExactlyOnceWith(assistantWaitingRun.id, {
           assistantOutcome: expected,
+          ...('assistantConfirmationMessageId' in attribution
+            ? { assistantConfirmationMessageId: 'conversation_message_reply1' }
+            : {}),
           claimEvent: undefined,
           expectedWaitSeq: 4,
         })
         expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+          closeEventId: base.id,
           excludeRunId: assistantWaitingRun.id,
         })
         expect(order).toEqual(['interrupt', 'dispatch'])
       }
     )
+
+    it('a pending transfer keeps only its own wait when a teammate closes', async () => {
+      findWaitingCustomerFacingRun.mockResolvedValue({
+        ...assistantWaitingRun,
+        cursor: { ...assistantWaitingRun.cursor, waitStartedAt: base.timestamp },
+      })
+      savedHandoffBeforeClose.mockResolvedValueOnce(true)
+      await dispatchWorkflowsForEvent({
+        ...base,
+        type: 'conversation.status_changed',
+        data: { conversation: { id: 'conversation_1' }, newStatus: 'closed' },
+      } as unknown as EventData)
+      expect(savedHandoffBeforeClose).toHaveBeenCalledWith('conversation_1', base.id, {
+        runId: assistantWaitingRun.id,
+        waitSeq: 4,
+      })
+      expect(resumeWorkflowRun).not.toHaveBeenCalled()
+      expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
+        excludeRunId: assistantWaitingRun.id,
+      })
+      expect(order).toEqual(['interrupt', 'dispatch'])
+    })
 
     it('a close resumes the parked assistant-wait down the default edge INSTEAD of interrupting it, but still interrupts every other waiting run, and does NOT log the funnel event', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
@@ -684,6 +897,7 @@ describe('dispatchWorkflowsForEvent', () => {
       // The resumed run itself is excluded; every OTHER waiting run on the
       // conversation still interrupts on close exactly as before.
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
         excludeRunId: 'workflow_run_assistant',
       })
       expect(order).toEqual(['interrupt', 'dispatch'])
@@ -698,6 +912,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
         excludeWaitKind: undefined,
       })
     })
@@ -714,6 +929,7 @@ describe('dispatchWorkflowsForEvent', () => {
       } as unknown as EventData)
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        closeEventId: base.id,
         excludeWaitKind: undefined,
       })
     })
@@ -738,11 +954,12 @@ describe('dispatchWorkflowsForEvent', () => {
       expect(resumeWorkflowRun).not.toHaveBeenCalled()
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
         visitorEventId: base.id,
+        visitorMessageId: 'conversation_message_reply1',
         excludeWaitKind: 'assistant',
       })
     })
 
-    it('a teammate message DOES interrupt a parked assistant-wait: a human taking over ends the assistant turn', async () => {
+    it('passes the teammate reply to the interrupt check for an assistant wait', async () => {
       findWaitingCustomerFacingRun.mockResolvedValue(assistantWaitingRun)
       await dispatchWorkflowsForEvent({
         ...base,
@@ -757,6 +974,8 @@ describe('dispatchWorkflowsForEvent', () => {
         },
       } as unknown as EventData)
       expect(interruptWaitingRuns).toHaveBeenCalledWith('conversation_1', {
+        teammateEventId: base.id,
+        teammateReply: true,
         excludeWaitKind: undefined,
       })
     })
@@ -889,45 +1108,5 @@ describe('dispatchWorkflowsForEvent', () => {
       // applies here.
       expect(mockDbSelect).toHaveBeenCalledTimes(1)
     })
-
-    // The due-date trio rides the same branch: resolve the linked customer
-    // conversation once, dispatch straight through, no interrupt.
-    const ticketDueEvent = (
-      type: 'ticket.due_changed' | 'ticket.due_soon' | 'ticket.overdue'
-    ): EventData =>
-      ({
-        ...base,
-        type,
-        data: {
-          ticket: { id: 'ticket_1', number: 1, type: 'customer', priority: 'none' },
-          title: 'A ticket',
-          dueAt: '2026-01-06T17:00:00Z',
-          ...(type === 'ticket.due_changed' ? { previousDueAt: null } : {}),
-        },
-      }) as unknown as EventData
-
-    it.each(['ticket.due_changed', 'ticket.due_soon', 'ticket.overdue'] as const)(
-      '%s resolves the linked customer conversation and dispatches straight through',
-      async (type) => {
-        mockTicketConversationRow.current = { conversationId: 'conversation_linked' }
-        await dispatchWorkflowsForEvent(ticketDueEvent(type))
-        expect(interruptWaitingRuns).not.toHaveBeenCalled()
-        expect(dispatchWorkflowTrigger).toHaveBeenCalledTimes(1)
-        expect(dispatchWorkflowTrigger).toHaveBeenCalledWith(
-          expect.objectContaining({ triggerType: type, conversationId: 'conversation_linked' })
-        )
-      }
-    )
-
-    it.each(['ticket.due_changed', 'ticket.due_soon', 'ticket.overdue'] as const)(
-      '%s on an unlinked ticket does not dispatch, after one immediate lookup',
-      async (type) => {
-        mockTicketConversationRow.current = null
-        await dispatchWorkflowsForEvent(ticketDueEvent(type))
-        expect(dispatchWorkflowTrigger).not.toHaveBeenCalled()
-        expect(interruptWaitingRuns).not.toHaveBeenCalled()
-        expect(mockDbSelect).toHaveBeenCalledTimes(1)
-      }
-    )
   })
 })

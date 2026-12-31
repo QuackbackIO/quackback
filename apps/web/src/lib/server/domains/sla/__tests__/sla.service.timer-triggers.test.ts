@@ -124,6 +124,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'first_response',
           dueAt: '2026-01-05T11:00:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
+          warning: { origin: '2026-01-05T10:00:00.000Z', cycle: null },
         },
       ])
       // The scan alone must NOT claim the marker (claim-after-enqueue): an
@@ -142,6 +143,28 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
         await claimSlaTimerTriggerMarker(first[0], 'warning', new Date('2026-01-05T10:51:00Z'))
       ).toBe(false)
       expect(await sweepApproachingSlaBreaches(15, new Date('2026-01-05T10:55:00Z'))).toEqual([])
+    })
+
+    it('rejects a warning after only the policy changes between scan and claim', async () => {
+      const conversationId = await seedConversation()
+      const original = await createSlaPolicy({ name: 'Original', firstResponseTargetSecs: 3600 })
+      const replacement = await createSlaPolicy({
+        name: 'Replacement',
+        firstResponseTargetSecs: 3600,
+      })
+      const start = new Date('2026-01-05T10:00:00Z')
+      const now = new Date('2026-01-05T10:50:00Z')
+      await applySlaToConversation(conversationId, original.id, start)
+      const [stale] = await sweepApproachingSlaBreaches(15, now)
+      expect(stale.policyId).toBe(original.id)
+
+      await applySlaToConversation(conversationId, replacement.id, start)
+      expect(await claimSlaTimerTriggerMarker(stale, 'warning', now)).toBe(false)
+      expect((await loadStamp(conversationId)).firstResponseWarningFiredAt).toBeFalsy()
+
+      const [fresh] = await sweepApproachingSlaBreaches(15, now)
+      expect(fresh).toEqual({ ...stale, policyId: replacement.id })
+      expect(await claimSlaTimerTriggerMarker(fresh, 'warning', now)).toBe(true)
     })
 
     it('does not scan a clock still outside the lead window', async () => {
@@ -227,6 +250,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'first_response',
           dueAt: '2026-01-05T11:30:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
+          warning: { origin: '2026-01-05T10:00:00.000Z', cycle: null },
         },
       ])
       expect(
@@ -283,6 +307,7 @@ describe.skipIf(!fixture.available)('SLA timer-trigger scans (real DB, rolled ba
           clock: 'next_response',
           dueAt: '2026-01-05T14:33:00.000Z',
           appliedAt: '2026-01-05T10:00:00.000Z',
+          warning: { origin: '2026-01-05T10:00:00.000Z', cycle: '2026-01-05T12:33:00.000Z' },
         },
       ])
     })

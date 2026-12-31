@@ -73,6 +73,19 @@ describe('OpenAPI coverage', () => {
     expect(phantom, `Documented operations with no route:\n${phantom.join('\n')}`).toEqual([])
   })
 
+  it('documents the optional warning on a successful workflow resume', async () => {
+    const { generateOpenAPISpec } = await import('../openapi')
+    await import('../schemas')
+    const status = generateOpenAPISpec().paths?.['/workflows/{workflowId}/status']
+    const response = status?.put?.responses?.['200']
+    const data = ['content', 'application/json', 'schema', 'properties', 'data']
+    expect(response).toHaveProperty([...data, 'properties', 'resumeWarning'])
+    expect(response).toHaveProperty(
+      [...data, 'required'],
+      expect.not.arrayContaining(['resumeWarning'])
+    )
+  })
+
   it('documents unavailable types in ticket creation and type lookups without changing unrelated 404s', async () => {
     const { generateOpenAPISpec } = await import('../openapi')
     await import('../schemas')

@@ -159,6 +159,15 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     group: 'support',
   },
   {
+    key: 'workflow-message',
+    name: {
+      id: 'admin.settings.workspace.email.rows.workflowMessages',
+      defaultMessage: 'Workflow messages',
+    },
+    purposes: ['support.workflow_message'],
+    group: 'support',
+  },
+  {
     key: 'sla-warning',
     name: { id: 'admin.settings.workspace.email.rows.slaWarning', defaultMessage: 'SLA warning' },
     purposes: ['support.sla_warning'],
@@ -230,34 +239,6 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
       defaultMessage: 'Assigned ticket',
     },
     purposes: ['tickets.assigned'],
-    group: 'support',
-    tickets: true,
-  },
-  {
-    key: 'ticket-due-soon',
-    name: {
-      id: 'admin.settings.workspace.email.rows.ticketDueSoon',
-      defaultMessage: 'Ticket due soon',
-    },
-    when: {
-      id: 'admin.settings.workspace.email.rows.ticketDueSoonWhen',
-      defaultMessage: 'Within a day of its due date',
-    },
-    purposes: ['tickets.due_soon'],
-    group: 'support',
-    tickets: true,
-  },
-  {
-    key: 'ticket-overdue',
-    name: {
-      id: 'admin.settings.workspace.email.rows.ticketOverdue',
-      defaultMessage: 'Ticket overdue',
-    },
-    when: {
-      id: 'admin.settings.workspace.email.rows.ticketOverdueWhen',
-      defaultMessage: 'When it is still open past its due date',
-    },
-    purposes: ['tickets.overdue'],
     group: 'support',
     tickets: true,
   },
@@ -636,6 +617,10 @@ const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly MessageDescriptor[]
   'status.down_alert': [CHOICE_WORDS.downAlert, CHOICE_WORDS.certificateExpiring],
   'tickets.resolved': [CHOICE_WORDS.customer],
   'tickets.resolved_watching': [CHOICE_WORDS.team],
+  'support.workflow_message': [
+    { id: 'admin.shell.settingsNav.channelsMessenger', defaultMessage: 'Messenger' },
+    { id: 'admin.shell.settingsNav.channelsEmail', defaultMessage: 'Email' },
+  ],
   'support.team_reply': [CHOICE_WORDS.conversation, CHOICE_WORDS.ticket],
   'tickets.assigned': [CHOICE_WORDS.toTeammate, CHOICE_WORDS.toTeam],
 }

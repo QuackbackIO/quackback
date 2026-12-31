@@ -220,6 +220,8 @@ export interface ConversationMessageDTO {
    *  pre-existing DTO fixtures across the codebase don't all need updating in
    *  this server-only slice; toMessageDTO always sets it explicitly. */
   block?: WorkflowBlockPayload | null
+  /** A visitor already answered this survey, but its reply is no longer visible. */
+  surveyAnswered?: true
   /** The structured reply this message carries when it answers a block. Null
    *  for an ordinary message (including a degraded free-text reply). Same
    *  optionality rationale as `block`. */
@@ -463,6 +465,13 @@ export type AssistantActivityStatus = 'thinking' | 'searching_kb' | 'reviewing_c
  *  no server import). */
 export type AssistantInvolvementOutcome =
   'active' | 'handed_off' | 'resolved_confirmed' | 'resolved_assumed' | 'abandoned'
+
+// The registry saves this name on the first handoff. Until then the
+// workflow editor and publication check use the same default.
+export const HANDOFF_REASON_ATTRIBUTE = {
+  key: 'assistant_escalation_reason',
+  label: 'Escalation reason',
+} as const
 
 /** Short, teammate-facing phrasing for why Quackback AI handed off (keys mirror the db
  *  ASSISTANT_HANDOFF_REASONS). Single source for the escalation note + the agent

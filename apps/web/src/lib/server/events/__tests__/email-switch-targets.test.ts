@@ -47,8 +47,6 @@ vi.mock('../targets', () => {
     getTicketRepliedEmailTargets: async () => h.replied,
     getTicketResolvedEmailTargets: async () => h.resolved,
     getTicketAssignedEmailTargets: empty,
-    getTicketDueTargets: none,
-    getTicketDueEmailTargets: empty,
     getTicketSubscriberAddedTargets: none,
     getSlaEmailTargets: empty,
     getConversationNoteMentionedEmailTargets: empty,

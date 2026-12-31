@@ -36,8 +36,6 @@ import {
   getTicketAssignedEmailTargets,
   getSlaEmailTargets,
   getConversationNoteMentionedEmailTargets,
-  getTicketDueTargets,
-  getTicketDueEmailTargets,
   getModerationDecisionTargets,
 } from '../targets'
 import { dropSwitchedOffEmail } from '../email-switch-filter'
@@ -79,8 +77,6 @@ const BELL_BUILDERS: Record<string, BellBuilder> = {
   'ticket.external_status_changed': getTicketExternalStatusChangedTargets,
   'ticket.subscriber_added': getTicketSubscriberAddedTargets,
   'message.created': getMessageCreatedTargets,
-  'ticket.due_soon': getTicketDueTargets,
-  'ticket.overdue': getTicketDueTargets,
 }
 
 /**
@@ -99,8 +95,6 @@ const EMAIL_BUILDERS: Record<string, EmailBuilder> = {
   'ticket.assigned': getTicketAssignedEmailTargets,
   'sla.approaching_breach': getSlaEmailTargets,
   'sla.breached': getSlaEmailTargets,
-  'ticket.due_soon': getTicketDueEmailTargets,
-  'ticket.overdue': getTicketDueEmailTargets,
   'conversation.note_mentioned': getConversationNoteMentionedEmailTargets,
   // The author's bell and email for the team's decision on their held item.
   'post.approved': getModerationDecisionTargets,

@@ -24,7 +24,7 @@ function matches(query: { emailType: string; kind?: string; audience?: string })
     (p.templates as readonly EmailPurposeTemplate[]).some(
       (t) =>
         t.emailType === query.emailType &&
-        (t.kind === undefined || t.kind === query.kind) &&
+        t.kind === query.kind &&
         (t.audience === undefined || t.audience === query.audience)
     )
   ).map((p) => p.id)
@@ -77,6 +77,14 @@ describe('email purposes registry', () => {
     expect(emailPurposeFor({ emailType: 'ConversationReplyEmail' })).toBe('support.team_reply')
   })
 
+  it('gives both workflow templates their own customer switch', () => {
+    for (const emailType of ['ConversationMessageEmail', 'ConversationReplyEmail']) {
+      expect(emailPurposeFor({ emailType, kind: 'workflow', audience: 'customers' })).toBe(
+        'support.workflow_message'
+      )
+    }
+  })
+
   it('names only templates the package sends', () => {
     for (const p of EMAIL_PURPOSES) {
       for (const t of p.templates) {
@@ -100,8 +108,6 @@ describe('email purposes registry', () => {
     expect(ticketEmailPurpose('assigned_team', 'team')).toBe('tickets.assigned')
     expect(ticketEmailPurpose('sla_warning', 'team')).toBe('support.sla_warning')
     expect(ticketEmailPurpose('sla_breach', 'team')).toBe('support.sla_breach')
-    expect(ticketEmailPurpose('due_soon', 'team')).toBe('tickets.due_soon')
-    expect(ticketEmailPurpose('overdue', 'team')).toBe('tickets.overdue')
   })
 
   it('gives every purpose one audience', () => {

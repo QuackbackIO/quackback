@@ -29,3 +29,20 @@ export const SLA_CLOCKS = [
     breachMarkerField: 'resolutionBreachTriggerFiredAt',
   },
 ] as const
+
+// A continuing warning belongs to the original clock. Other SLA writes
+// still use the latest application as their concurrency check.
+export function warningAppliedAt(
+  clock: string,
+  stamp: {
+    appliedAt: string
+    firstResponseWarningOrigin?: string | null
+    nextResponseWarningOrigin?: string | null
+    resolutionWarningOrigin?: string | null
+  }
+) {
+  if (clock === 'first_response') return stamp.firstResponseWarningOrigin ?? stamp.appliedAt
+  if (clock === 'next_response') return stamp.nextResponseWarningOrigin ?? stamp.appliedAt
+  if (clock === 'resolution') return stamp.resolutionWarningOrigin ?? stamp.appliedAt
+  return stamp.appliedAt
+}

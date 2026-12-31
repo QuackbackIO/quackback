@@ -390,6 +390,16 @@ test('only a requested test send warns about contacting the provider again', asy
   assert.doesNotMatch(hint, /send.*again/i)
 })
 
+test('a lost workflow status response can be checked without the resume warning', async () => {
+  const status = registry.catalog.get('PUT /workflows/{workflowId}/status')
+  assert.ok(status.fields.includes('resumeWarning'))
+  const { checkCommand } = await recovery(status, { status: 'live' })
+  assert.equal(
+    checkCommand,
+    'quackback workflows get ' + id('workflow') + ' --fields id,status --profile work'
+  )
+})
+
 test('a workflow cannot put an unvalidated conversation ID in a command', async () => {
   const { checkCommand, hint } = await recovery(
     registry.catalog.get('POST /workflows/{workflowId}/run'),

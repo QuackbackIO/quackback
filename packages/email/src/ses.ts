@@ -195,6 +195,8 @@ export function stripPlatformControlledHeaders(headers: Record<string, string>):
 }
 
 export interface SesSendRequest {
+  /** A claimed workflow delivery may already have been accepted when the response is lost. */
+  singleAttempt?: boolean
   /** RFC 5322 form; a display name may be included and is re-rendered by
    *  {@link formatAddress} before it reaches the wire. */
   from: string
@@ -580,11 +582,11 @@ export function sesSendRateLimiter(): SendRateLimiter {
 }
 
 /**
- * One client per process, rebuilt when the credentials or region it was built
+ * One client per retry policy, rebuilt when the credentials or region it was built
  * from change. The client owns an HTTP connection pool, so constructing one per
  * send would trade a pooled connection for a fresh handshake on every email.
  */
-let cachedClient: SESv2Client | null = null
+let cachedClient: { standard?: SESv2Client; singleAttempt?: SESv2Client } = {}
 let cachedClientKey: string | null = null
 
 /**
@@ -660,7 +662,7 @@ export function sesClientConfig(
  * The client and the region it was built for, so the two cannot drift apart on
  * the way to the send.
  */
-function depsFromEnv(): SesEmailDeps {
+function depsFromEnv(singleAttempt = false): SesEmailDeps {
   // Re-asked at the send rather than assumed from the rung: this is exported,
   // and a caller reaching it without the ladder must fail closed rather than
   // build a client that signs with nothing.
@@ -679,12 +681,20 @@ function depsFromEnv(): SesEmailDeps {
   // The key id identifies the principal and is not itself a secret; the secret
   // is never part of this string.
   const key = `${region}:${credentials.accessKeyId}`
-  if (!cachedClient || cachedClientKey !== key) {
-    log.info({ region }, 'initializing ses client')
-    cachedClient = new SESv2Client(sesClientConfig(region, credentials))
+  if (cachedClientKey !== key) {
+    cachedClient = {}
     cachedClientKey = key
   }
-  return { client: cachedClient, region, configurationSet: sesConfigurationSet() }
+  const policy = singleAttempt ? 'singleAttempt' : 'standard'
+  let client = cachedClient[policy]
+  if (!client) {
+    log.info({ region, singleAttempt }, 'initializing ses client')
+    client = new SESv2Client(
+      singleAttempt ? { region, credentials, maxAttempts: 1 } : sesClientConfig(region, credentials)
+    )
+    cachedClient[policy] = client
+  }
+  return { client, region, configurationSet: sesConfigurationSet() }
 }
 
 /** Turn whatever the SDK threw into an error that says whether to try again. */
@@ -763,7 +773,7 @@ function sendFailure(error: unknown, from: string, tenantName?: string): SesEmai
  */
 export async function sendViaSes(
   request: SesSendRequest,
-  deps: SesEmailDeps = depsFromEnv()
+  deps: SesEmailDeps = depsFromEnv(request.singleAttempt)
 ): Promise<SesSendResult> {
   // The filter lives here, with the constraint it enforces, rather than in one
   // caller: supplying a platform-controlled header is a hard rejection, so every

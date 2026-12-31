@@ -60,7 +60,8 @@ vi.mock('@/lib/server/domains/conversation-attributes/conversation-attribute.ser
   ensureAssistantEscalationReasonAttribute: vi.fn(async () => {}),
 }))
 
-import { executeAssistantHandoff, sendAgentMessage } from '../conversation.service'
+import { deliverHandoff } from './assistant-handoff-fixture'
+import { sendAgentMessage } from '../conversation.service'
 import { shareTicket } from '../conversation.cards'
 import { quinnActor } from '@/lib/server/domains/assistant/assistant.actor'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
@@ -253,7 +254,7 @@ describe('an assistant hand-off releases a conversation the assistant holds', ()
     spies.routeConversation.mockResolvedValue({ assignedPrincipalId: teammate })
     const conversation = await newConversation(assistant)
 
-    await executeAssistantHandoff(conversation.id, 'explicit_request', author())
+    await deliverHandoff(conversation.id, 'explicit_request', author())
 
     expect(await assigneeOf(conversation.id)).toBe(teammate)
   })
@@ -261,7 +262,7 @@ describe('an assistant hand-off releases a conversation the assistant holds', ()
   it('leaves it in the unassigned queue when nobody is routable', async () => {
     const conversation = await newConversation(assistant)
 
-    await executeAssistantHandoff(conversation.id, 'explicit_request', author())
+    await deliverHandoff(conversation.id, 'explicit_request', author())
 
     expect(await assigneeOf(conversation.id)).toBeNull()
   })
@@ -270,7 +271,7 @@ describe('an assistant hand-off releases a conversation the assistant holds', ()
     spies.routeConversation.mockResolvedValue({ assignedPrincipalId: colleague })
     const conversation = await newConversation(teammate)
 
-    await executeAssistantHandoff(conversation.id, 'explicit_request', author())
+    await deliverHandoff(conversation.id, 'explicit_request', author())
 
     expect(await assigneeOf(conversation.id)).toBe(teammate)
   })
