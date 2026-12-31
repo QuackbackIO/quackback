@@ -83,8 +83,9 @@ export function subjectPermissionIssue(
 ): string | null {
   const has = (key: PermissionKey) => holds(held, key)
   if (workflowSubject(input.triggerType) !== 'status') {
-    if (input.triggerType === 'date.reached') {
-      const field = input.triggerSettings?.dateField
+    // A manual run passes no settings: it never reads the date.
+    if (input.triggerType === 'date.reached' && input.triggerSettings) {
+      const field = input.triggerSettings.dateField
       const read =
         typeof field === 'string' && field.startsWith('ticket_type.')
           ? PERMISSIONS.TICKET_VIEW_ALL

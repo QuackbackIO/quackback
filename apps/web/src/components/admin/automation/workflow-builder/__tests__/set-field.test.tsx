@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { createId } from '@quackback/ids'
 import { englishIntl } from '@/test/english-intl'
+import { canCopyField } from '@/lib/shared/workflows/fields'
 import { workflowGraphSchema } from '@/lib/server/domains/workflows/workflow.schemas'
 import {
   actionSummary,
@@ -24,12 +25,19 @@ import { initialSample, runSample, sampleContext } from '../sample'
 
 const typeId = createId('ticket_type')
 const field = 'ticket_type.' + typeId + '.day'
+const selects = ['first', 'second'].map((name) => ({
+  id: 'workspace.' + name,
+  name,
+  fieldType: 'select',
+  options: [{ id: 'opt_' + crypto.randomUUID(), label: 'New' }],
+}))
 const due = { id: 'workspace.due', name: 'Due', fieldType: 'date', options: null }
 vi.mock('../entities', () => ({
   useWorkflowEntities: () => ({
     attributes: [{ key: 'due', label: 'Due', fieldType: 'date', options: null }],
     ticketFields: [
       due,
+      ...selects,
       {
         ...due,
         id: 'ticket_type.' + typeId + '.category',
@@ -166,4 +174,73 @@ it('shows the current option name for a saved ticket answer', () => {
   )
   expect(screen.getByText('New')).toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('"value":"Old"')
+})
+
+it('does not offer a select copy when only the labels match', async () => {
+  const user = userEvent.setup()
+  render(
+    <Editor initial={{ type: 'set_field', field: 'workspace.first', value: { kind: 'clear' } }} />
+  )
+  await user.click(screen.getByRole('combobox', { name: 'Value' }))
+  expect(await screen.findByRole('option', { name: 'Clear' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Copy from field' })).toBeNull()
+})
+
+it('uses the customer default for a sample conversion unless a type or ticket is present', () => {
+  const other = createId('ticket_type')
+  const skip = (ticketTypeId?: string, existing = '') => {
+    const tree: WorkflowTree = {
+      triggerId: 't',
+      steps: [
+        { id: 'convert', kind: 'action', action: { type: 'convert_to_ticket', ticketTypeId } },
+        {
+          id: 'set',
+          kind: 'action',
+          action: { type: 'set_field', field, value: { kind: 'clear' } },
+        },
+      ],
+    }
+    return runSample(
+      tree,
+      { channels: [] },
+      sampleContext('conversation.created', { 'ticket.type': existing }),
+      collectStepIssues(tree),
+      undefined,
+      { defaultTicketTypeId: typeId }
+    ).trace[2]?.skipReason
+  }
+  expect(skip()).toBeUndefined()
+  expect(skip('')).toBeUndefined()
+  expect(skip(other)).toBe('ticket_skipped:wrong_type')
+  expect(skip(undefined, other)).toBe('ticket_skipped:wrong_type')
+})
+
+it.each(['select', 'multi_select'])(
+  'requires at least one shared option id for %s',
+  (fieldType) => {
+    const source = { ...selects[0]!, fieldType }
+    const target = { ...selects[1]!, fieldType }
+    expect(canCopyField(source, target)).toBe(false)
+    expect(
+      canCopyField(source, { ...target, options: [...target.options, ...source.options] })
+    ).toBe(true)
+  }
+)
+
+it('keeps a copy working when the only shared option is renamed on the target', () => {
+  const select = { fieldType: 'select' as const, visibleToCustomer: true }
+  const source = { ...select, id: 'ticket_type.a.from', options: [{ id: 'Old' }] }
+  const form = {
+    key: 'to',
+    label: 'To',
+    type: 'select' as const,
+    required: false,
+    visibleToCustomer: true,
+    order: 0,
+    options: ['New'],
+    optionAliases: { Old: 'New' },
+  }
+  const target = { ...select, id: 'ticket_type.a.to', options: [{ id: 'New' }], form }
+  expect(canCopyField(source, target)).toBe(true)
+  expect(canCopyField(source, { ...target, form: { ...form, optionAliases: {} } })).toBe(false)
 })

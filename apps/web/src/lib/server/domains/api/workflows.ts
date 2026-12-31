@@ -22,12 +22,14 @@ export {
 } from '../workflows/workflow-management'
 
 const workflowId = (value: string) => parseTypeId<WorkflowId>(value, 'workflow', 'workflow ID')
+function scopedPermissions(auth: ApiAuthContext) {
+  return permissionsWithinScopes(auth.permissions, new Set(effectiveScopes(auth.apiKey.scopes)))
+}
+
 function editor(auth: ApiAuthContext): workflows.WorkflowEditor {
   return {
     principal: { id: auth.principalId },
-    permissions: [
-      ...permissionsWithinScopes(auth.permissions, new Set(effectiveScopes(auth.apiKey.scopes))),
-    ],
+    permissions: [...scopedPermissions(auth)],
     checkSteps(actions) {
       if (actions.includes('send_webhook')) assertApiPermissions(auth, [PERMISSIONS.WEBHOOK_MANAGE])
       if (actions.includes('post_to_chat'))
@@ -105,7 +107,8 @@ export async function preview(auth: ApiAuthContext, value: string, conversationI
 }
 export async function run(auth: ApiAuthContext, value: string, input: z.infer<typeof workflowRun>) {
   const result = await workflows.runWorkflowManuallyAction(
-    await visible(auth, value, input.conversationId)
+    await visible(auth, value, input.conversationId),
+    { ...serviceActorFromApiAuth(auth), permissions: scopedPermissions(auth) }
   )
   if (!result.ok) {
     const messages = {

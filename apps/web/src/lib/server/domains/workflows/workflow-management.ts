@@ -29,10 +29,15 @@ import {
   classRestrictedNodeIssue,
   type ValidatedWorkflowGraph,
 } from '@/lib/server/domains/workflows/workflow.schemas'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { isUnscopedService, type Actor } from '@/lib/server/policy/types'
+import type { WorkflowAction } from './action.executor'
+import { fieldTicketTypes } from '@/lib/shared/workflows/fields'
+import { getConversationTicketLink } from '../inbox/inbox.query'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import {
   assertChatStepsDeliverable,
   assertSubjectRules,
+  subjectPermissionIssue,
 } from '@/lib/server/domains/workflows/workflow-subject'
 import type { TemplateIssue } from './workflow-publication'
 import { missingAssignmentIds } from './workflow-assignment'
@@ -120,14 +125,14 @@ async function assertWorkflowSubject(
 ): Promise<void> {
   const held = editor.permissions
   const graph = readGraphNodesShape(next.graph)
-  editor.checkSteps?.(graph.nodes.map((node) => node.action?.type).filter((v): v is string => !!v))
+  editor.checkSteps?.(graph.nodes.map((node) => node.action?.type).filter((v) => v !== undefined))
   assertSubjectRules({ ...next, graph }, held)
   if (opts.graphChanged) await assertChatStepsDeliverable(graph, held)
 }
 
 /** A graph's nodes, read defensively: a malformed shape has none. */
 function readGraphNodesShape(graph: unknown): {
-  nodes: { id: string; type: string; action?: { type: string } }[]
+  nodes: { id: string; type: string; action?: WorkflowAction }[]
 } {
   const nodes = (graph as { nodes?: unknown } | null)?.nodes
   return { nodes: Array.isArray(nodes) ? nodes : [] }
@@ -237,6 +242,7 @@ export async function updateWorkflowAction(
       data.id as WorkflowId,
       {
         revision: data.revision,
+        checkSubject: (row) => assertWorkflowSubject(row, ctx, { graphChanged: false }),
         name: data.name,
         class: data.class,
         triggerType: data.triggerType,
@@ -257,7 +263,9 @@ export async function setWorkflowStatusAction(
     const stored = await getWorkflow(data.id as WorkflowId)
     if (stored) await assertWorkflowSubject(stored, ctx, { graphChanged: false })
   }
-  const row = await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision)
+  const row = await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision, (locked) =>
+    assertWorkflowSubject(locked, ctx, { graphChanged: false })
+  )
   const result = serializeWorkflow(row)
   if (row.resumeWarning) result.resumeWarning = row.resumeWarning
   return result
@@ -369,6 +377,7 @@ export async function restoreWorkflowVersionAction(
       parsed.id as WorkflowId,
       {
         revision: data.revision,
+        checkSubject: (row) => assertWorkflowSubject(row, ctx, { graphChanged: false }),
         name: parsed.name,
         triggerType: parsed.triggerType,
         triggerSettings: parsed.triggerSettings,
@@ -458,7 +467,8 @@ export type RunWorkflowManuallyResult =
  * as reported.
  */
 export async function runWorkflowManuallyAction(
-  data: z.infer<typeof previewSchema>
+  data: z.infer<typeof previewSchema>,
+  actor: Actor
 ): Promise<RunWorkflowManuallyResult> {
   const workflow = await getWorkflow(data.workflowId as WorkflowId)
   if (!workflow || !runnableFilter(workflow)) {
@@ -468,6 +478,24 @@ export async function runWorkflowManuallyAction(
   const { isFeaturePaused } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
   if (await isFeaturePaused('workflows')) return { ok: false, reason: 'not_live' }
   const conversationId = data.conversationId as ConversationId
+
+  const graph = readGraphNodesShape(workflow.graph)
+  const fields = graph.nodes.flatMap((node) =>
+    node?.action?.type === 'set_field' ? [node.action] : []
+  )
+  if (fields.length) {
+    if (isUnscopedService(actor))
+      throw new ForbiddenError('FORBIDDEN', 'A personal API key is required.')
+    const missing = subjectPermissionIssue(
+      { triggerType: workflow.triggerType, graph },
+      actor.permissions ?? []
+    )
+    if (missing) throw new ForbiddenError('FORBIDDEN', missing)
+    if (fields.some((action) => fieldTicketTypes(action).length)) {
+      const link = await getConversationTicketLink(conversationId, actor)
+      if (link && 'hidden' in link) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    }
+  }
 
   if (workflow.class === 'customer_facing' && (await hasActiveCustomerFacingRun(conversationId))) {
     return { ok: false, reason: 'locked' }

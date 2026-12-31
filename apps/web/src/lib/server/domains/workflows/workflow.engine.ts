@@ -1077,6 +1077,17 @@ async function runPlanAndSettle(
           subjectPrincipalId,
           resolvedBlockDeps,
           beforeWrite,
+          lockFieldRun:
+            action.type === 'set_field' && !saved
+              ? async (tx) => {
+                  const [claim] = await tx
+                    .select({ id: workflowRuns.id })
+                    .from(workflowRuns)
+                    .where(runningClaim(run))
+                    .for('update')
+                  if (!claim) throw new Error('Workflow lost its claim before setting a field')
+                }
+              : undefined,
           onFieldDecision:
             action.type === 'set_field' && staged
               ? async (tx, skip) => {

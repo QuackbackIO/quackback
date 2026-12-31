@@ -3010,6 +3010,7 @@ export interface EntityLabels {
   /** Ticket-type id -> display name, for convert_to_ticket step summaries
    *  (convergence Phase 4). */
   ticketTypes?: ReadonlyMap<string, string>
+  defaultTicketTypeId?: string
   /** Formats an absolute instant (a legacy snooze's wake time). The builder
    *  passes `useLocalDateFormatter()`'s, so the server and the hydrating
    *  browser render the same text; without one, the first-render format. */

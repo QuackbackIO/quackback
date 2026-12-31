@@ -74,6 +74,7 @@ export async function setWorkflowField(action: Action, ctx: WorkflowContext) {
       .where(eq(conversations.id, conversationId))
       .for('no key update')
     if (!chat) invalid()
+    await ctx.lockFieldRun?.(tx)
     ctx.beforeWrite?.(chat)
     const typeIds = fieldTicketTypes(action)
     const ticket = typeIds.length

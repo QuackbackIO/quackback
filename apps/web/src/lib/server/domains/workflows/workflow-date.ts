@@ -28,7 +28,9 @@ import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
 import { pendingPairValue } from '../tickets/pair-attributes'
 import { triggerSettingsSchema } from './workflow.schemas'
 
-export const DATE_GRACE_MS = 60 * 60_000
+// A reminder may run late, after an outage or in a long queue, but only on its
+// own day: from 09:00 to midnight.
+export const DATE_GRACE_MS = 15 * 60 * 60_000
 // Even a move from the earliest "before" to the latest "after" cannot reuse a receipt.
 const RECEIPT_SECONDS = (2 * MAX_DATE_OFFSET + 3) * 86400
 

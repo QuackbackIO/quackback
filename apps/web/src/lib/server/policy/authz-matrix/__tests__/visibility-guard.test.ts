@@ -84,6 +84,8 @@ const BY_ID_CONVERSATION_READS: Record<string, string> = {
     'builds the internal event after checking scope on the requested ticket or conversation',
   'lib/server/domains/tickets/ticket-conversation-link.service.ts::linkTicketToConversation::unscopedConversationRead':
     'locks the row after assertConversationVisible at the top of the function',
+  'lib/server/domains/workflows/workflow-field.ts::setWorkflowField::unscopedConversationRead':
+    'the workflow engine only: it refuses any actor but a workflow run, and a manual run checks the person before it starts',
   'lib/server/integrations/sync/eligibility.ts::validateSyncSource::unscopedConversationRead':
     'the sync worker re-validating a queued operation, with no teammate request behind it',
 }

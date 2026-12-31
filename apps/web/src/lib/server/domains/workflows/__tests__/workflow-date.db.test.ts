@@ -250,17 +250,17 @@ it.each([0, -1, 1])('does not backfill on publication or a past write (%i)', asy
   expect(await r.runs()).toHaveLength(0)
 })
 
-it('allows one hour of catch-up and rejects an on-date write after nine', async () => {
+it('catches up until the end of the day and rejects an on-date write after nine', async () => {
   const r = await reminder()
   await r.change('2030-02-01')
   await r.publish()
-  await tick('2030-02-01T10:01Z')
+  await tick('2030-02-02T00:01Z')
   await tick('2030-02-02T09:04Z')
   await r.change('2030-02-02')
   await tick('2030-02-02T09:05Z')
   expect(await r.runs()).toHaveLength(0)
   await r.change('2030-02-03')
-  await tick('2030-02-03T09:59Z')
+  await tick('2030-02-03T23:58Z')
   expect(await r.runs()).toHaveLength(1)
 })
 
@@ -400,7 +400,7 @@ it('finds a new write inside the window behind older dates and keeps the next pa
   const r = await reminder(-3)
   await r.publish()
   const visitor = r.conversation.visitorPrincipalId
-  for (let i = 0; i < 27; i++) {
+  for (let i = 0; i < 102; i++) {
     await testDb.insert(conversations).values({
       visitorPrincipalId: visitor,
       channel: 'messenger',
@@ -423,9 +423,9 @@ it('finds a new write inside the window behind older dates and keeps the next pa
     .set({ customAttributes: { due: '2030-04-06' } })
     .where(eq(conversations.visitorPrincipalId, visitor))
   await tick('2030-04-03T09:00Z')
-  expect(await r.runs()).toHaveLength(26)
+  expect(await r.runs()).toHaveLength(101)
   await tick('2030-04-03T09:01Z')
-  expect(await r.runs()).toHaveLength(30)
+  expect(await r.runs()).toHaveLength(105)
 })
 
 it.each(['conversation', 'ticket'])(
@@ -474,7 +474,10 @@ it('keeps manual runs and preview independent of date checks and respects the au
   expect((await r.preview()).trace).toHaveLength(2)
   expect(await r.runs()).toHaveLength(0)
   expect(
-    await runWorkflowManuallyAction({ workflowId: r.id, conversationId: r.conversationId })
+    await runWorkflowManuallyAction(
+      { workflowId: r.id, conversationId: r.conversationId },
+      boundedServiceActor(new Set())
+    )
   ).toMatchObject({ ok: true })
   await r.change('2030-03-05')
   await tick('2030-03-05T09:00Z')

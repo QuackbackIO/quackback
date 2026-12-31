@@ -22,7 +22,7 @@ import { approvalKey, claimDate, DATE_GRACE_MS, dateRule, nine } from './workflo
 
 const WORKFLOWS = 4
 const PAGE = 50_000
-const BATCH = 25
+const BATCH = 100
 const CURSOR = 'workflow:date:cursor'
 const log = logger.child({ component: 'workflow-date' })
 
