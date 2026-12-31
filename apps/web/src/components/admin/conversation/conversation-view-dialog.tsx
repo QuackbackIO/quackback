@@ -1,7 +1,6 @@
 import { type MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useEffect, useState } from 'react'
-import type { IntlShape } from 'react-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { PlusIcon, TrashIcon } from '@heroicons/react/24/solid'
@@ -25,7 +24,6 @@ import {
   type ConversationAttributeOperator,
 } from '@/lib/shared/conversation/views'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
-import { TICKET_DUE_FILTERS, type TicketDueFilter } from '@/lib/shared/ticket-due'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
 import {
   useConversationTagsWithCounts,
@@ -160,7 +158,6 @@ const FIELD_LABELS: Record<ConversationViewRuleField, MessageDescriptor> = {
     id: 'admin.inbox.conversationViewDialog.field.ticketStage',
     defaultMessage: 'Ticket stage',
   },
-  ticket_due: { id: 'admin.inbox.views.field.ticketDue', defaultMessage: 'Ticket due date' },
 }
 
 const STATUS_OPTIONS = ['open', 'snoozed', 'closed']
@@ -186,19 +183,6 @@ const KIND_OPTIONS: Array<{ value: string; label: MessageDescriptor }> = [
     label: { id: 'admin.inbox.conversationViewDialog.ticket', defaultMessage: 'Ticket' },
   },
 ]
-// The due-date rule's options reuse the inbox Due date filter's wording.
-const TICKET_DUE_LABELS: Record<TicketDueFilter, MessageDescriptor> = {
-  overdue: { id: 'admin.inbox.filter.due.overdue', defaultMessage: 'Overdue' },
-  due_soon: { id: 'admin.inbox.filter.due.dueSoon', defaultMessage: 'Due in the next 24 hours' },
-  none: { id: 'admin.inbox.filter.due.none', defaultMessage: 'No due date' },
-}
-function ticketDueOptions(intl: IntlShape): Array<{ value: string; label: string }> {
-  return TICKET_DUE_FILTERS.map((d) => ({
-    value: d,
-    label: intl.formatMessage(TICKET_DUE_LABELS[d]),
-  }))
-}
-
 /** The default value for a freshly-picked field (so a new row is valid at once). */
 function defaultValueFor(field: ConversationViewRuleField): string {
   switch (field) {
@@ -220,8 +204,6 @@ function defaultValueFor(field: ConversationViewRuleField): string {
       return 'open'
     case 'ticket_stage':
       return TICKET_STAGES[0]
-    case 'ticket_due':
-      return 'overdue'
     // team + tag depend on the loaded lists; the picker fills them in.
     default:
       return ''
@@ -553,12 +535,7 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {/* Due date orders by a ticket's due date, so like the
-                    ticket rule fields it is hidden when tickets are off
-                    (unless this view already uses it). */}
-                {TERMLESS_CONVERSATION_SORTS.filter(
-                  (s) => s !== 'due' || supportTickets || sort === 'due'
-                ).map((s) => (
+                {TERMLESS_CONVERSATION_SORTS.map((s) => (
                   <SelectItem key={s} value={s}>
                     {intl.formatMessage(SORT_LABELS[s])}
                   </SelectItem>
@@ -663,16 +640,12 @@ function RuleValue({
                           value: st,
                           label: intl.formatMessage(TICKET_STAGE_LABELS[st]),
                         }))
-                      : rule.field === 'ticket_due'
-                        ? ticketDueOptions(intl)
-                        : teams.map((t) => ({ value: t.id, label: t.name }))
+                      : teams.map((t) => ({ value: t.id, label: t.name }))
 
   const empty = options.length === 0
-  // The due-date labels are sentences, already cased.
-  const casing = rule.field === 'ticket_due' ? undefined : 'capitalize'
   return (
     <Select value={rule.value} onValueChange={onChange} disabled={empty}>
-      <SelectTrigger className={cn('min-w-0 flex-1', casing)}>
+      <SelectTrigger className="min-w-0 flex-1 capitalize">
         <SelectValue
           placeholder={
             empty
@@ -689,7 +662,7 @@ function RuleValue({
       </SelectTrigger>
       <SelectContent>
         {options.map((o) => (
-          <SelectItem key={o.value} value={o.value} className={casing}>
+          <SelectItem key={o.value} value={o.value} className="capitalize">
             {o.label}
           </SelectItem>
         ))}

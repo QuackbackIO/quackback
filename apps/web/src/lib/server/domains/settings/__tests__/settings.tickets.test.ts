@@ -11,6 +11,7 @@ const meta = (bag: Record<string, unknown>): string => JSON.stringify(bag)
 describe('resolveStageLabels', () => {
   it('defaults every slot when the bag is empty or absent', () => {
     expect(resolveStageLabels(null)).toEqual(DEFAULT_TICKET_STAGE_LABELS)
+    expect(resolveStageLabels('null')).toEqual(DEFAULT_TICKET_STAGE_LABELS)
     expect(resolveStageLabels('{}')).toEqual(DEFAULT_TICKET_STAGE_LABELS)
   })
 

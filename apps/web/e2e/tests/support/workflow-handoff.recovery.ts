@@ -12,6 +12,7 @@ import {
 import { pollFor, supportDb } from '../../support/db'
 import { fakeAi } from '../../support/fake-ai-client'
 import { expect, test } from '../../support/fixtures'
+import { withHandoffGate } from '../../support/handoff-gates'
 import { RecoveryApp } from '../../support/recovery-app'
 import {
   assignmentNotices,
@@ -113,7 +114,7 @@ test('handoff dispatch falls back only when an open chat still needs a destinati
         const [
           unmatched,
           noted,
-          failed,
+          removedTeam,
           offline,
           assigned,
           claimed,
@@ -135,6 +136,11 @@ test('handoff dispatch falls back only when an open chat still needs a destinati
         await app.start(request)
         const stream = await goOnline(available)
         try {
+          expect(await conversationState(removedTeam)).toMatchObject({
+            assignedAgent: null,
+            assignedTeam: null,
+            status: 'open',
+          })
           await sql`UPDATE job_queue SET run_at=now() WHERE job_id IN ${sql(jobs)}`
           await Promise.all(chats.map((chat) => waitForHandoff(chat, 'succeeded')))
           expect(await runsFor(unmatched)).toHaveLength(0)
@@ -142,14 +148,21 @@ test('handoff dispatch falls back only when an open chat still needs a destinati
             expect(await runsFor(chats[i + 1], id)).toHaveLength(1)
           }
           expect((await runsFor(noted))[0]?.state).toBe('done')
-          expect((await runsFor(failed))[0]?.state).toBe('interrupted')
-          for (const [name, chat] of Object.entries({ unmatched, noted, failed })) {
+          for (const [name, chat] of Object.entries({ unmatched, noted, removedTeam })) {
             expect.soft(await conversationState(chat), name).toMatchObject({
               assignedAgent: available.principalId,
               assignedTeam: null,
               status: 'open',
             })
           }
+          expect(await assignmentNotices(removedTeam)).toMatchObject([{ kind: 'assigned' }])
+          const [skipped] = await runsFor(removedTeam, ids[1])
+          expect(skipped.state).toBe('done')
+          expect(await runEventKinds(skipped.id)).toEqual([
+            'started',
+            'assignment_skipped:missing_team',
+            'completed',
+          ])
           expect
             .soft(await conversationState(offline))
             .toMatchObject({ assignedAgent: null, assignedTeam: team.id })
@@ -196,6 +209,7 @@ test('a close committed while the handoff is assigning the chat wins the write',
   newTeammate,
   request,
 }) => {
+  test.setTimeout(180_000)
   const sql = supportDb()
   await clearAllPresence()
   await app.start(request, { pauseDispatch: true })
@@ -231,14 +245,36 @@ test('a close committed while the handoff is assigning the chat wins the write',
         }
         await app.crash()
         await app.start(request)
+        // The worker takes one dispatch at a time. Let the customers' own
+        // messages finish, or one of them meets the gate before the handoff.
+        // The crash can leave a job on its one-minute lease.
+        await pollFor(
+          'the earlier messages to be dispatched',
+          async () => {
+            const [left] = await sql`SELECT count(*)::int AS n FROM job_queue
+              WHERE queue IN ('event-dispatch','events','workflow-dispatch')
+                AND status IN ('pending','running') AND run_at <= now()`
+            return left.n === 0 ? true : null
+          },
+          { timeoutMs: 75000 }
+        )
         for (const [i, { conversationId, job }] of chats.entries()) {
-          // Hold the uncommitted close. The worker reads an open chat and
-          // reaches its assignment before PostgreSQL can see the new status.
-          await sql.begin(async (tx) => {
+          // Queue the close behind admission's shared lock. It must own
+          // the row when the separate assignment transaction starts.
+          await withHandoffGate('insert', job, async (tx, release, worker) => {
             await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
-            const [lock] = await tx`UPDATE conversations SET status='closed'
-            WHERE id=${toUuid(conversationId as ConversationId)} RETURNING pg_backend_pid() AS pid`
-            await sql`UPDATE job_queue SET run_at=now() WHERE job_id=${job}`
+            const [lock] = await tx`SELECT pg_backend_pid() AS pid`
+            const closing = tx`UPDATE conversations SET status='closed'
+            WHERE id=${toUuid(conversationId as ConversationId)}`.execute()
+            try {
+              await pollFor('the close to queue behind admission', async () => {
+                const [row] = await sql`SELECT 1 WHERE ${worker}=ANY(pg_blocking_pids(${lock.pid}))`
+                return row
+              })
+            } finally {
+              await release()
+              await closing
+            }
             await pollFor(
               'handoff to lock the conversation before assigning it',
               async () => {

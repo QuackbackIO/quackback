@@ -14,10 +14,59 @@
  * other public message opens a next-response cycle: a visitor's, or an
  * automated service's. Internal notes and system notices are neither.
  */
-import { db, and, asc, desc, eq, gt, gte, lt, or, sql, conversationMessages } from '@/lib/server/db'
+import {
+  db,
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNull,
+  notInArray,
+  lt,
+  lte,
+  or,
+  sql,
+  conversationMessages,
+} from '@/lib/server/db'
 import { humanReply, cycleOpener } from '@/lib/server/messages/reply-rule'
 import type { SQL } from 'drizzle-orm'
-import type { ConversationId } from '@quackback/ids'
+import type { SlaApplied } from './sla.service'
+import type { ConversationId, ConversationMessageId } from '@quackback/ids'
+
+// Reconstruct the conversation as it stood when the handoff policy
+// started. A later deletion must not invalidate an answer or a deadline.
+function visibleAtHandoff(appliedAt?: string) {
+  if (!appliedAt) return undefined
+  return or(
+    isNull(conversationMessages.deletedAt),
+    gt(conversationMessages.deletedAt, new Date(appliedAt))
+  )
+}
+
+// A late reaction supplies its own timestamp even if the corresponding
+// row was filtered out. Check that message by ID, since two messages can
+// share a timestamp. Ordinary clocks do not read the row again.
+export async function removedBeforeHandoff(
+  conversationId: ConversationId,
+  messageId: ConversationMessageId | undefined,
+  appliedAt: string
+): Promise<boolean> {
+  if (!messageId) return false
+  const [removed] = await db
+    .select({ id: conversationMessages.id })
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.id, messageId),
+        eq(conversationMessages.conversationId, conversationId),
+        lte(conversationMessages.deletedAt, new Date(appliedAt))
+      )
+    )
+    .limit(1)
+  return !!removed
+}
 
 async function earliestMessageTime(
   conversationId: ConversationId,
@@ -43,11 +92,12 @@ async function earliestMessageTime(
 export function earliestHumanReplyAfter(
   conversationId: ConversationId,
   after: Date,
-  executor: Pick<typeof db, 'select'> = db
+  executor: Pick<typeof db, 'select'> = db,
+  handoffAppliedAt?: string
 ): Promise<Date | null> {
   return earliestMessageTime(
     conversationId,
-    [humanReply, gt(conversationMessages.createdAt, after)],
+    [humanReply, gt(conversationMessages.createdAt, after), visibleAtHandoff(handoffAppliedAt)],
     executor
   )
 }
@@ -56,26 +106,54 @@ export function earliestHumanReplyAfter(
 export interface ResponseMessage {
   at: Date
   kind: 'reply' | 'opener'
+  // An update can displace an open customer question before a handoff.
+  // Identify it from the stored row. The database can give
+  // two messages the same time, or stamp an insert before it commits.
+  automaticId?: ConversationMessageId
+}
+
+// A customer message wins a tie with an automatic update.
+export function openerKind(messages: ResponseMessage[], at: number) {
+  const openers = messages.filter((m) => m.kind === 'opener' && m.at.getTime() === at)
+  if (!openers.length) return null
+  return openers.every((m) => m.automaticId) ? 'automatic' : 'customer'
 }
 
 /** The conversation's human replies and cycle openers written from `since` on, oldest first. */
 export async function responseMessagesSince(
   conversationId: ConversationId,
-  since: Date
+  since: Date,
+  executor: Pick<typeof db, 'select'> = db,
+  handoff?: Pick<SlaApplied, 'appliedAt' | 'handoffReplyCutoff' | 'handoffExcludedMessageIds'>
 ): Promise<ResponseMessage[]> {
-  const rows = await db
-    .select({ at: conversationMessages.createdAt, reply: sql<boolean>`${humanReply}` })
+  const excluded = handoff?.handoffExcludedMessageIds
+  const replyCutoff = handoff?.handoffReplyCutoff ?? handoff?.appliedAt
+  const rows = await executor
+    .select({
+      at: conversationMessages.createdAt,
+      reply: sql<boolean>`${humanReply}`,
+      id: conversationMessages.id,
+      sender: conversationMessages.senderType,
+    })
     .from(conversationMessages)
     .where(
       and(
         eq(conversationMessages.conversationId, conversationId),
         eq(conversationMessages.isInternal, false),
         gte(conversationMessages.createdAt, since),
-        or(humanReply, cycleOpener)
+        or(
+          and(humanReply, visibleAtHandoff(replyCutoff)),
+          and(cycleOpener, visibleAtHandoff(handoff?.appliedAt))
+        ),
+        excluded?.length ? notInArray(conversationMessages.id, excluded) : undefined
       )
     )
     .orderBy(asc(conversationMessages.createdAt))
-  return rows.map((row) => ({ at: row.at, kind: row.reply ? 'reply' : 'opener' }))
+  return rows.map((row) => ({
+    at: row.at,
+    kind: row.reply ? 'reply' : 'opener',
+    ...(!row.reply && row.sender === 'agent' ? { automaticId: row.id } : {}),
+  }))
 }
 
 /**
@@ -88,7 +166,9 @@ export async function latestOpenersBetween(
   after: Date,
   before: Date,
   limit: number,
-  executor: Pick<typeof db, 'select'> = db
+  executor: Pick<typeof db, 'select'> = db,
+  handoffAppliedAt?: string,
+  excluded?: ConversationMessageId[]
 ): Promise<Date[]> {
   const rows = await executor
     .select({ at: conversationMessages.createdAt })
@@ -99,6 +179,8 @@ export async function latestOpenersBetween(
         eq(conversationMessages.isInternal, false),
         gt(conversationMessages.createdAt, after),
         lt(conversationMessages.createdAt, before),
+        visibleAtHandoff(handoffAppliedAt),
+        excluded?.length ? notInArray(conversationMessages.id, excluded) : undefined,
         cycleOpener
       )
     )

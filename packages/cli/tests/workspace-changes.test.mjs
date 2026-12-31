@@ -71,6 +71,24 @@ test('guarded writes stay offline during dry runs and stop before sending a chan
   assert.equal(calls.length, cases.length)
 })
 
+test('workflow status prints a separate resume warning and keeps the structured JSON', async (t) => {
+  const { cli } = await sandbox(t)
+  const resumeWarning = {
+    code: 'WORKFLOW_SETUP_REQUIRED',
+    choice: 'assign_team',
+    message: 'Choose a team for each assignment.',
+  }
+  const { env } = await mock(t, ({ url }, send) => {
+    if (url.pathname === '/api/v1/me') return send({ data: workspace })
+    return send({ data: { id: flow, status: 'live', resumeWarning } })
+  })
+  const args = ['workflows', 'status', flow, '--status', 'live', '--yes']
+  const { stdout } = await cli([...args, '--human'], { env })
+  assert.match(stdout, /^Warning +This workflow is live\. Choose a team for each assignment\.$/m)
+  assert.doesNotMatch(stdout, /resumeWarning|WORKFLOW_SETUP_REQUIRED/)
+  assert.deepEqual((await cli([...args, '--json'], { env })).data.resumeWarning, resumeWarning)
+})
+
 test('stale workflow hints cover named commands and direct requests without a retry', async (t) => {
   const { cli } = await sandbox(t)
   const { env, calls } = await mock(t, ({ url }, send) => {

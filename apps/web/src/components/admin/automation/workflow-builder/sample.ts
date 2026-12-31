@@ -15,17 +15,20 @@ import {
   treeToGraph,
   pathNeedsSetup,
   conditionNeedsSetup,
+  type EntityLabels,
   type ConditionField,
   type GraphCondition,
   type TreeStep,
   type WorkflowTree,
 } from '../workflow-graph'
+import { needsTicket, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
+import { missingAssignment } from './step-content'
 import type { TriggerSettingsDraft } from './use-workflow-builder'
 
 export type Example = Partial<Record<ConditionField, string>>
 export type Target = { id: string; key: string }
 export type SampleResult = {
-  trace: WorkflowVisit[]
+  trace: (WorkflowVisit & { skipReason?: WorkflowSkipReason })[]
   status: 'filtered' | 'incomplete' | 'waiting' | 'completed' | 'halted'
   missed?: boolean
   filter?: GraphCondition | 'channels' | 'sendWindow'
@@ -206,7 +209,10 @@ export function sampleContext(triggerType: string, values: Example): ConditionCo
       attributes: attrs('person.attr.'),
     },
     company: { attributes: attrs('company.attr.') },
-    ticket: { typeId: values['ticket.type'] || null },
+    ticket:
+      triggerType.startsWith('ticket.') || values['ticket.type']
+        ? { typeId: values['ticket.type'] || null }
+        : null,
     officeHours: values.office_hours !== 'false',
     csatRating: values['csat.rating'] ? Number(values['csat.rating']) : null,
     message: carriesMessage
@@ -243,18 +249,30 @@ export function runSample(
   settings: TriggerSettingsDraft,
   ctx: ConditionContext,
   issues: ReadonlyMap<string, unknown>,
-  target?: Target
+  target?: Target,
+  labels: EntityLabels = {}
 ): SampleResult {
   if (issues.has('trigger-audience') || !tree.steps.length)
     return { trace: [], status: 'incomplete' }
   const filter = failedFilter(settings, ctx)
   if (filter) return { trace: [], status: 'filtered', filter }
-  const trace: WorkflowVisit[] = []
+  const trace: SampleResult['trace'] = []
+  let hasTicket = !!ctx.ticket
   // Client graph ids are plain strings. The walker never opens database entities.
   const result = walkWorkflow(treeToGraph(tree) as WorkflowGraph, ctx, undefined, trace)
   for (const [index, visit] of trace.entries()) {
-    if (!issues.has(visit.nodeId)) continue
     const step = findStepById(tree, visit.nodeId)?.step
+    if (!issues.has(visit.nodeId)) {
+      if (step?.kind === 'action') {
+        const skip =
+          !hasTicket && needsTicket(step.action)
+            ? 'ticket_skipped:no_ticket'
+            : missingAssignment(step.action, labels)
+        if (skip) visit.skipReason = skip
+        if (step.action.type === 'convert_to_ticket') hasTicket = true
+      }
+      continue
+    }
     if (step?.kind === 'branch') {
       const matched = step.paths.findIndex((p) => p.key === visit.branchKey)
       const incomplete = step.paths.findIndex(pathNeedsSetup)

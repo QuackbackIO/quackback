@@ -1,15 +1,18 @@
 /** The timeline, public state, subscriber event and run checkpoint commit
  * together. A retry can see either all of them or none of them. */
 import type { StatusIncidentId } from '@quackback/ids'
+import type { SQL } from 'drizzle-orm'
 import {
   db,
   eq,
   desc,
   statusIncidentUpdates,
+  statusMonitorDowntimes,
   workflowRuns,
   type Transaction,
   type WorkflowRun,
 } from '@/lib/server/db'
+import { sameDown, type WorkflowDown } from '@/lib/server/domains/status/status.monitor-recovery'
 import type { PostIncidentUpdateInput } from '@/lib/server/domains/status/status.types'
 import { retryOnDeadlock } from '@/lib/server/utils'
 import { finishAction, runningClaim } from './workflow-checkpoint'
@@ -56,7 +59,7 @@ export async function publishCurrentUpdate(
   run: WorkflowRun,
   index: number,
   trigger: StatusTrigger,
-  id: StatusIncidentId,
+  target: StatusIncidentId | WorkflowDown | undefined,
   input: PostIncidentUpdateInput,
   previousUpdateId?: string,
   progress?: DispatchProgress
@@ -64,12 +67,43 @@ export async function publishCurrentUpdate(
   const { advancesIncidentStatus, postedByPerson, updateIncidentIfCurrent } =
     await import('@/lib/server/domains/status/status.service')
   return commitStatusEffect(run, index, async (tx) => {
+    let id: StatusIncidentId
+    let outage: SQL | undefined
+    if (typeof target === 'string') id = target
+    else {
+      // An Up event can arrive before the recovered incident is posted.
+      if (!trigger.downtimeId) throw new Error('The incident is not posted')
+      outage = target ? sameDown(target) : eq(statusMonitorDowntimes.id, trigger.downtimeId)
+      const [row] = await tx
+        .select({ incidentId: statusMonitorDowntimes.incidentId })
+        .from(statusMonitorDowntimes)
+        .where(outage)
+      if (!row?.incidentId) throw new Error('The incident is not posted')
+      id = row.incidentId
+    }
     const updateId = await updateIncidentIfCurrent(
       tx,
       id,
       input,
       { type: 'service', displayName: WORKFLOW_EVENT_SOURCE, service: WORKFLOW_EVENT_SOURCE },
       async (incident) => {
+        // Look again under the incident lock. Locking the downtime here could
+        // deadlock with a recovery, which takes the two in the other order.
+        if (outage) {
+          const [row] = await tx
+            .select({
+              incidentId: statusMonitorDowntimes.incidentId,
+              endedAt: statusMonitorDowntimes.endedAt,
+            })
+            .from(statusMonitorDowntimes)
+            .where(outage)
+          if (row?.incidentId !== id) throw new Error('The incident is not posted')
+          if (!target) {
+            // A resumed downtime can rejoin the same incident without a timeline update.
+            const { endedAt } = trigger.event.data as { endedAt?: string }
+            if (!endedAt || row.endedAt?.getTime() !== Date.parse(endedAt)) return false
+          }
+        }
         if (
           incident.detailsEditedAt &&
           incident.detailsEditedAt.getTime() > Date.parse(trigger.event.timestamp)
@@ -101,6 +135,7 @@ type StatusEffect = {
   updateId?: string | null
   skipped?:
     | 'incident_changed'
+    | 'already_posted'
     | 'already_notified'
     | 'monitor_recovered:notify_team'
     | 'monitor_recovered:post_to_chat'
@@ -125,7 +160,9 @@ export function commitStatusEffect(
       if (skipped) await logRunEvent(run.id, run.workflowId, null, `status_skipped:${skipped}`, tx)
       // A serialization retry must start with the old token.
       const committed = { ...run }
-      const receipt = updateId ? { statusUpdateId: updateId } : {}
+      const receipt = updateId
+        ? { statusUpdateId: updateId, statusUpdateIndex: index }
+        : { statusUpdateIndex: null }
       if (!(await finishAction(committed, index, receipt, tx)))
         throw new Error('Lost status workflow claim')
       return { cursor: committed.cursor, updateId }
