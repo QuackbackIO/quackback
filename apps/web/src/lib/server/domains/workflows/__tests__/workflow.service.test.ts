@@ -103,6 +103,71 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
     await expect(setWorkflowStatus(draft.id, 'live')).resolves.toMatchObject({ status: 'live' })
   })
 
+  it('ignores a connection that the workflow never follows', async () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+        {
+          id: 'assign',
+          type: 'action',
+          action: { type: 'assign_team', teamId: 'needs-setup-team' as TeamId },
+        },
+      ],
+      edges: [
+        { from: 'start', to: 'priority' },
+        { from: 'start', to: 'assign', branch: 'extra' },
+        { from: 'start', to: 'assign' },
+      ],
+    }
+    const { id } = await createWorkflow({
+      name: 'Extra connection',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph,
+    })
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+    await expect(updateWorkflow(id, { graph })).resolves.toMatchObject({ status: 'live' })
+  })
+
+  it.each([
+    ['branch', { type: 'branch', branches: [{ key: 'path', condition: {} }] }, 'path'],
+    [
+      'reply_buttons',
+      { type: 'reply_buttons', options: [{ key: 'path', label: 'Path' }], allowTyping: true },
+      'path',
+    ],
+    ['request_csat', { type: 'request_csat', allowTypingInterrupt: true }, '5'],
+    ['let_assistant_answer', { type: 'let_assistant_answer' }, 'escalated'],
+    ['let_assistant_answer', { type: 'let_assistant_answer' }, undefined],
+    ['wait', { type: 'wait', seconds: 60 }, undefined],
+  ])('checks a step behind %s', async (_type, node, branch) => {
+    const id = await savedStep(node)
+    await db
+      .update(workflows)
+      .set({
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'step', ...node },
+            {
+              id: 'assign',
+              type: 'action',
+              action: { type: 'assign_team', teamId: 'needs-setup-team' as TeamId },
+            },
+          ],
+          edges: [
+            { from: 'start', to: 'step' },
+            { from: 'step', to: 'assign', ...(branch && { branch }) },
+          ],
+        },
+      })
+      .where(eq(workflows.id, id))
+    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+  })
+
   it.each(['collect_reply', 'collect_data'])(
     'keeps real %s keys that resemble templates',
     async (type) => {

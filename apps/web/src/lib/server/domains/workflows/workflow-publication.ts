@@ -17,6 +17,7 @@ import {
   ATTRIBUTE_FIELD_PREFIX,
   type WorkflowCondition,
 } from '@/lib/shared/workflows/condition.evaluator'
+import { possibleSuccessorIds, type WorkflowGraph } from '@/lib/shared/workflows/graph'
 import type { ValidatedWorkflowGraph } from './workflow.schemas'
 
 const templateSelects = new Map([
@@ -36,11 +37,16 @@ export async function assertTemplateReady(graph: Workflow['graph'], tx: Pick<Dat
   // walker, start at the first trigger and visit each step only once.
   const trigger = nodes.find((node) => node?.type === 'trigger')
   if (!trigger) return
+  // Older saved graphs were not always validated.
+  const graphToWalk = {
+    nodes: nodes.filter(Boolean),
+    edges: edges.filter(Boolean),
+  } as WorkflowGraph
   const reachable = new Set([trigger.id])
   for (const id of reachable) {
-    for (const edge of edges) {
-      if (edge?.from === id) reachable.add(edge.to)
-    }
+    const node = graphToWalk.nodes.find((step) => step.id === id)
+    if (!node) continue
+    for (const next of possibleSuccessorIds(graphToWalk, node)) reachable.add(next)
   }
 
   // Check standalone comparisons only. Leave grouped rules, trigger

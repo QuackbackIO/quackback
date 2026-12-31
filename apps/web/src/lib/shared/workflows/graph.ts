@@ -200,6 +200,16 @@ function successorId(graph: WorkflowGraph, nodeId: string, branch?: string): str
   return edge?.to
 }
 
+/** Every step the walker could go to next, whatever the answers are. */
+export function possibleSuccessorIds(graph: WorkflowGraph, node: WorkflowNode): string[] {
+  let branches: (string | undefined)[] = [undefined]
+  if (node.type === 'branch') branches = node.branches?.map((path) => path?.key) ?? []
+  if (node.type === 'reply_buttons') branches = node.options?.map((option) => option?.key) ?? []
+  if (node.type === 'request_csat') branches = ['1', '2', '3', '4', '5']
+  if (node.type === 'let_assistant_answer') branches = [undefined, LET_ASSISTANT_ESCALATED_BRANCH]
+  return branches.flatMap((branch) => successorId(graph, node.id, branch) ?? [])
+}
+
 /** Optional diagnostics for the editor. The walker only plans actions.
  * Executing those plans remains a separate, server-only responsibility. */
 export type WorkflowVisit = { nodeId: string; branchKey?: string }
