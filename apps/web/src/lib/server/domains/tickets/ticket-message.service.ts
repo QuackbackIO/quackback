@@ -461,7 +461,12 @@ async function sendViaPairConversation(
             {
               systemCascade: true,
               notifyCustomer: opts.notifyCustomer,
-              fromTicketThread: true,
+              publishToTicket: (message) =>
+                publishTicketMessage(
+                  ticket,
+                  { ...message, author: supportAuthor },
+                  !!opts.agentReply
+                ),
               replyTicket: opts.agentReply ? ticket : undefined,
               receiptKey: opts.receiptKey,
             }

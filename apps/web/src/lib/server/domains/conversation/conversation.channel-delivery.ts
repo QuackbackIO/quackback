@@ -63,6 +63,6 @@ export async function persistChannelDelivery(
     .set({ metadata })
     .where(eq(conversationMessages.id, messageId))
     .returning()
-  if (!updated) return
+  if (!updated || updated.deletedAt) return
   await Promise.all([broadcastInboxMessageUpdated(updated), publishPairMessageUpdate(updated)])
 }

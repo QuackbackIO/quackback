@@ -84,15 +84,21 @@ import {
   sendVisitorMessage,
 } from '@/lib/server/domains/conversation/conversation.service'
 import {
+  publishAgentConversationEvent,
   publishConversationEvent,
   publishConversationMessage,
   publishTicketEvent,
 } from '@/lib/server/realtime/conversation-channels'
 import { emitMessageDeleted } from '@/lib/server/domains/conversation/conversation.webhooks'
+import { notifyAgentReply } from '../../conversation/conversation.notify'
 import { persistChannelDelivery } from '../../conversation/conversation.channel-delivery'
 import { listPairThreadMessages } from '../pair-thread.service'
 import { finishPairAgentReply } from '../ticket-reply'
-import { emitPairTicketReplied } from '../ticket-message.service'
+import {
+  emitPairTicketReplied,
+  insertTicketMessage,
+  sendTicketMessage,
+} from '../ticket-message.service'
 import { shareTicket, suggestPost } from '../../conversation/conversation.cards'
 import { getTicketWatchStatus } from '../ticket-subscription.service'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
@@ -115,7 +121,8 @@ function visitorActor(): Actor {
 }
 
 async function pairedTicket(
-  requesterPrincipalId = customer
+  requesterPrincipalId = customer,
+  channel: 'messenger' | 'github' = 'messenger'
 ): Promise<{ ticketId: TicketId; conversationId: ConversationId }> {
   const [status] = await testDb
     .insert(ticketStatuses)
@@ -133,7 +140,7 @@ async function pairedTicket(
     .returning()
   const [conversation] = await testDb
     .insert(conversations)
-    .values({ visitorPrincipalId: customer, channel: 'messenger', status: 'open' })
+    .values({ visitorPrincipalId: customer, channel, status: 'open' })
     .returning()
   await testDb
     .insert(ticketConversations)
@@ -187,6 +194,74 @@ beforeEach(async () => {
 afterEach(fixture.rollback)
 afterAll(fixture.close)
 
+describe('delivery on a paired ticket', () => {
+  it.each(['inbox reply', 'ticket reply', 'tracker copy', 'shared card'] as const)(
+    'publishes the pending %s first and still delivers if publishing fails',
+    async (source) => {
+      const { ticketId, conversationId } = await pairedTicket(customer, 'github')
+      const actor = teammateActor(teammate)
+      vi.mocked(publishTicketEvent).mockImplementationOnce(() => {
+        throw new Error('unavailable')
+      })
+      const agent = { principalId: teammate }
+      const input = { ticketId, content: 'Ready' }
+      const send = {
+        'inbox reply': () => sendAgentMessage(conversationId, input.content, agent, actor),
+        'ticket reply': () => sendTicketMessage(actor, input),
+        'tracker copy': () =>
+          insertTicketMessage(input, teammate, { senderType: 'agent', isInternal: false, actor }),
+        'shared card': () =>
+          shareTicket(
+            { ticketId, conversationId },
+            { agent, agentPrincipalId: teammate, agentActor: actor }
+          ),
+      }
+      const { message } = await send[source]()
+
+      expect(publishTicketEvent).toHaveBeenCalledExactlyOnceWith(ticketId, {
+        kind: 'ticket_message',
+        ticketId,
+        message: expect.objectContaining({
+          id: message.id,
+          channelDelivery: expect.objectContaining({ status: 'pending' }),
+        }),
+      })
+      expect(notifyAgentReply).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ messageId: message.id })
+      )
+      expect(publishTicketEvent).toHaveBeenCalledBefore(vi.mocked(notifyAgentReply))
+    }
+  )
+
+  it('records late delivery without broadcasting a deleted reply', async () => {
+    const { conversationId } = await pairedTicket(customer, 'github')
+    const actor = teammateActor(teammate)
+    const { message } = await sendAgentMessage(
+      conversationId,
+      'Ready',
+      { principalId: teammate },
+      actor
+    )
+    await deleteConversationMessage(message.id, actor)
+    vi.clearAllMocks()
+
+    await persistChannelDelivery(message.id, {
+      channel: 'github',
+      status: 'sent',
+      externalId: '445',
+    })
+
+    const [row] = await testDb
+      .select()
+      .from(conversationMessages)
+      .where(eq(conversationMessages.id, message.id))
+    expect(row.deletedAt).not.toBeNull()
+    expect(row.metadata?.channelDelivery).toMatchObject({ status: 'sent', externalId: '445' })
+    expect.soft(publishTicketEvent).not.toHaveBeenCalled()
+    expect.soft(publishAgentConversationEvent).not.toHaveBeenCalled()
+  })
+})
+
 describe('a teammate reply typed in the inbox on a ticket conversation', () => {
   it('makes the replier a watcher and marks the ticket updated, with one ticket.replied', async () => {
     const { ticketId, conversationId } = await pairedTicket()
@@ -213,11 +288,7 @@ describe('a teammate reply typed in the inbox on a ticket conversation', () => {
     { status: 'sent', externalId: '445' },
     { status: 'failed', error: 'Unavailable' },
   ] as const)('pushes $status delivery to the paired ticket', async (delivery) => {
-    const { ticketId, conversationId } = await pairedTicket()
-    await testDb
-      .update(conversations)
-      .set({ channel: 'github' })
-      .where(eq(conversations.id, conversationId))
+    const { ticketId, conversationId } = await pairedTicket(customer, 'github')
     const { message } = await sendAgentMessage(
       conversationId,
       'Ready',

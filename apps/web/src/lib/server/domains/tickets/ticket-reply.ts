@@ -107,7 +107,8 @@ export async function finishRedirectedMessage(
   const touch = () => db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticket.id))
   if (agentReply) await afterReply(message.id, 'ticket update', touch)
   else await touch()
-  await publishTicketMessage(ticket, message, agentReply)
+  // Agent messages were published before channel delivery started.
+  if (message.senderType === 'visitor') await publishTicketMessage(ticket, message, false)
 
   // The reaction to message.created also recomputes this if the immediate update fails.
   const updated = { ...ticket, updatedAt }

@@ -1027,7 +1027,7 @@ export interface SendAgentMessageOptions extends SystemCascadeOptions {
   notifyCustomer?: boolean
   /** A ticket write already resolved the pair. Only a reply carries a
    *  ticket for the outbox, not an opening message or a tracker copy. */
-  fromTicketThread?: boolean
+  publishToTicket?: (message: AgentConversationMessageDTO) => Promise<void>
   replyTicket?: Ticket
   /** A shared card (a post or ticket embed), not a reply, so it signals
    *  nothing on the ticket. */
@@ -1138,7 +1138,7 @@ export async function sendAgentMessage(
   ])
   const authored = await resolveAuthorAudiences(agent, profiles.audiences)
   const ticketService =
-    !opts?.fromTicketThread && !opts?.card
+    !opts?.publishToTicket && !opts?.card
       ? await import('@/lib/server/domains/tickets/ticket-reply')
       : undefined
   const sendTx = db.transaction(async (tx) => {
@@ -1330,6 +1330,15 @@ export async function sendAgentMessage(
   }
 
   // A thread's delivery status can arrive as soon as notification starts.
+  if (opts?.card) await publishPairMessage(messageDTO)
+  if (ticketService && pair) {
+    await ticketService.finishPairAgentReply(pair, actor, messageDTO)
+  }
+  if (opts?.publishToTicket) {
+    const { publishToTicket } = opts
+    await afterReply(messageDTO.id, 'ticket publish', () => publishToTicket(agentMessageDTO))
+  }
+
   if (opts?.notifyCustomer !== false) {
     void afterReply(messageDTO.id, 'customer notification', () =>
       notifyAgentReply({
@@ -1347,10 +1356,6 @@ export async function sendAgentMessage(
     )
   }
 
-  if (opts?.card) await publishPairMessage(messageDTO)
-  if (ticketService && pair) {
-    await ticketService.finishPairAgentReply(pair, actor, messageDTO)
-  }
   if (actor.principalType === 'user' && !opts?.card) {
     void afterReply(messageDTO.id, 'support try-out', async () => {
       const { markTriedForTestConversation } =
