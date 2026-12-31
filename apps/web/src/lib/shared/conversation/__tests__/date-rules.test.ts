@@ -10,6 +10,8 @@ it.each([
   ['2026-02-31', null],
   ['2026-02-30T10:00:00Z', null],
   ['next Friday', null],
+  ['5', null],
+  ['room 5', null],
   ['', null],
   [20260102, null],
 ])('saves %j as %j', (value, day) => {

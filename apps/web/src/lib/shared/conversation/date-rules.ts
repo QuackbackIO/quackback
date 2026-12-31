@@ -28,7 +28,8 @@ export function writtenDay(value: unknown): string | null {
   const text = value.trim()
   const day = attributeDay(text)
   // An impossible day such as 2026-02-31 must not roll over into the next month.
-  if (day || /^[+-]?\d+-/.test(text)) return day
+  // The runtime also guesses a year for text such as "5", so ask for a written one.
+  if (day || /^[+-]?\d+-/.test(text) || !/\b\d{4}\b/.test(text)) return day
   const parsed = new Date(text)
   if (Number.isNaN(parsed.getTime())) return null
   // Text such as "Jan 2, 2026" is read in the server's zone, so read it back the same way.
