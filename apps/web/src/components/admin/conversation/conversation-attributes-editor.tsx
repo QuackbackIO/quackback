@@ -302,11 +302,13 @@ export function TicketFieldEditor({
 export const ConversationAttributesEditor = memo(function ConversationAttributesEditor({
   target,
   customAttributes,
+  legacyAttributeKeys,
   onChanged,
   enabled = true,
 }: {
   target: ConversationAttributesEditorTarget
   customAttributes: Record<string, unknown>
+  legacyAttributeKeys?: string[]
   onChanged: () => void
   /** Skip fetching while the panel is hidden (mirrors the sibling queries). */
   enabled?: boolean
@@ -370,7 +372,12 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
       </span>
       {definitions.map((def) => {
         const stored = customAttributes[def.key]
-        const raw = 'ticketId' in target && !readAttributeValue(stored)?.src ? undefined : stored
+        const raw =
+          'ticketId' in target &&
+          !readAttributeValue(stored)?.src &&
+          !legacyAttributeKeys?.includes(def.key)
+            ? undefined
+            : stored
         const isAiSet = readAttributeValue(raw)?.src === 'ai'
         return (
           <div key={def.id} title={isAiSet ? undefined : provenanceTitle(intl, raw)}>

@@ -383,17 +383,19 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
       ? row.assigneePrincipalId
       : null
   const assignee = principalFor(assigneeId)
-  const { customAttributes, fieldValues } = ticketAttributeValues(
-    row.customAttributes,
-    ctx.pairAttributes.get(row.id)
-  )
+  const type = row.ticketTypeId ? ctx.ticketTypes.get(row.ticketTypeId) : undefined
+  const shared = ctx.pairAttributes.get(row.id)
+  const { customAttributes, fieldValues } = ticketAttributeValues(row.customAttributes, shared)
+  const legacyAttributeKeys = shared
+    ? []
+    : Object.keys(fieldValues).filter((key) => !type?.fields.some((field) => field.key === key))
 
   return {
     id: row.id,
     number: row.number,
     reference: formatTicketNumber(row.number),
     type: row.type,
-    ticketType: row.ticketTypeId ? toTicketTypeRef(ctx.ticketTypes.get(row.ticketTypeId)) : null,
+    ticketType: toTicketTypeRef(type),
     title: row.title,
     status: status
       ? { id: status.id, name: status.name, color: status.color, category: status.category }
@@ -424,6 +426,7 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
     updatedAt: row.updatedAt.toISOString(),
     reopenedCount: row.reopenedCount,
     customAttributes,
+    ...(legacyAttributeKeys.length ? { legacyAttributeKeys } : {}),
     ...(row.ticketTypeId ? { fieldValues } : {}),
     lastMessagePreview: ctx.activity.get(row.id)?.lastMessagePreview ?? row.title,
     lastMessageAt: ctx.activity.get(row.id)?.lastMessageAt?.toISOString() ?? null,

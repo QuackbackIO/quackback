@@ -9,7 +9,7 @@ import {
   type ClipboardEvent,
   type DragEvent,
 } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { PaperClipIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import type { JSONContent } from '@tiptap/react'
@@ -18,7 +18,7 @@ import type { TicketType, TiptapContent } from '@/lib/shared/db-types'
 import { TICKET_TYPES } from '@/lib/shared/db-types'
 import { isTestDataLinkConflict, type TicketTypeDTO } from '@/lib/shared/tickets'
 import { useCreateTicket } from '@/lib/client/mutations/inbox'
-import { ticketQueries } from '@/lib/client/queries/inbox'
+import { inboxQueries, ticketKeys, ticketQueries } from '@/lib/client/queries/inbox'
 import {
   linkTicketToConversationFn,
   suggestTicketFieldValuesFn,
@@ -149,6 +149,7 @@ export const CreateTicketDialog = memo(function CreateTicketDialog({
   onChanged,
 }: CreateTicketDialogProps) {
   const intl = useOptionalIntl()
+  const queryClient = useQueryClient()
   const fromConversation = !!conversationId
   const [type, setType] = useState<TicketType>('customer')
   const [title, setTitle] = useState('')
@@ -397,6 +398,11 @@ export const CreateTicketDialog = memo(function CreateTicketDialog({
             setLinking(true)
             try {
               await linkTicketToConversationFn({ data: { ticketId: ticket.id, conversationId } })
+              void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(ticket.id) })
+              await queryClient.prefetchQuery({
+                ...inboxQueries.conversationTicketLink(conversationId),
+                staleTime: 0,
+              })
               toast.success(
                 intl.formatMessage({
                   id: 'admin.shell.createTicketDialog.ticketCreated',

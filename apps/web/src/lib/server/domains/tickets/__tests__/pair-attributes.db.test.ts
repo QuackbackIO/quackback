@@ -32,7 +32,7 @@ import {
 } from '../../conversation-attributes/set-attribute.service'
 import { publishTicketEvent } from '@/lib/server/realtime/conversation-channels'
 import { getTicketForActor } from '../ticket.service'
-import { attributePatch, loadPairAttributes } from '../pair-attributes'
+import * as pairAttributes from '../pair-attributes'
 import { buildTicketContext, ticketToDTO } from '../ticket.dto'
 import { linkTicketToConversation } from '../ticket-conversation-link.service'
 import { buildRequesterTicketContext, toRequesterTicketDTO } from '../requester-ticket.dto'
@@ -48,6 +48,7 @@ vi.mock('@/lib/server/realtime/conversation-channels', async (original) => ({
 }))
 
 const queries: string[] = []
+const { attributePatch, loadPairAttributes, pairAttributesPending } = pairAttributes
 const fixture = await createDbTestFixture({
   logger: {
     logQuery(query) {
@@ -288,6 +289,41 @@ it('merges pending values on a workflow edit without emitting changes', async ()
   expect(await changes(conversationId)).toHaveLength(0)
 })
 
+it('preserves a clear when the walk finishes before the writer locks the conversation', async () => {
+  const { ticketId, conversationId, link } = await seed(stored, {})
+  await link()
+  const check = vi
+    .spyOn(pairAttributes, 'pairAttributesPending')
+    .mockImplementationOnce(async (tx) => {
+      const pending = await pairAttributesPending(tx)
+      await testDb.transaction((batch) =>
+        findBackfill('pair-attributes')!.step(batch, { fromId: null, toId: toUuid(ticketId) })
+      )
+      await kvSet(walkKeys('pair-attributes').done, { at: new Date().toISOString() }, 60)
+      await setConversationAttribute({ conversationId }, 'tier', null, 'workflow')
+      return pending
+    })
+  try {
+    await setConversationAttribute({ conversationId }, 'equal', 'other', 'workflow')
+  } finally {
+    check.mockRestore()
+  }
+  expect((await chatRow(conversationId))?.customAttributes).toEqual({
+    equal: expect.objectContaining({ v: 'other' }),
+  })
+})
+
+it('skips a late batch after the walk finishes and a value is cleared', async () => {
+  const { ticketId, conversationId, link } = await seed(stored, { tier: old })
+  await link()
+  await kvSet(walkKeys('pair-attributes').done, { at: new Date().toISOString() }, 60)
+  await setConversationAttribute({ conversationId }, 'tier', null, 'workflow')
+  await testDb.transaction((tx) =>
+    findBackfill('pair-attributes')!.step(tx, { fromId: null, toId: toUuid(ticketId) })
+  )
+  expect((await chatRow(conversationId))?.customAttributes).toEqual({})
+})
+
 it('stops consulting ticket values once the walk finishes', async () => {
   const { ticketId, conversationId, link } = await seed(stored, {})
   await link()
@@ -314,6 +350,13 @@ it.each(['edit', null])(
     expect((await getTicketForActor(ticketId, member)).customAttributes).toEqual(stored)
   }
 )
+
+it('offers only unpaired bare values outside the ticket form to the workspace editor', async () => {
+  const { ticketId, link } = await seed({ bare: 'legacy', form: 'answer', tier: old })
+  expect((await getTicketForActor(ticketId, member)).legacyAttributeKeys).toEqual(['bare'])
+  await link()
+  expect((await getTicketForActor(ticketId, member)).legacyAttributeKeys).toBeUndefined()
+})
 
 it('reserves an unanswered ticket field but still permits edits to other bare keys', async () => {
   const { ticketId } = await seed({ bare: 'legacy' })
