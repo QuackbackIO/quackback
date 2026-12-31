@@ -43,7 +43,8 @@ function missingChoices(draft: WorkflowDTO) {
   const tree = graphToTree(graph.value)
   if (!tree.ok) throw new Error('Cannot open workflow in the editor')
   const audience = draft.triggerSettings?.audience as GraphCondition | undefined
-  const issues = countSetupIssues(tree.value, draft.class, audience ? { audience } : undefined)
+  const missingDate = draft.triggerType === 'date.reached' && !draft.triggerSettings?.dateField
+  const issues = countSetupIssues(tree.value, draft.class, { audience, missingDate })
   return issues.branchOptions + issues.other
 }
 
