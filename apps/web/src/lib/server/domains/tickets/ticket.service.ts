@@ -27,6 +27,7 @@ import {
   tickets,
   ticketActivity,
   ticketStatuses,
+  conversations,
   conversationMessages,
   ticketConversations,
   principal,
@@ -44,6 +45,12 @@ import {
   type Actor,
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
+import { conversationFilter, conversationOwnerJoin } from '@/lib/server/policy/conversations'
+import {
+  attributeFilterCondition,
+  conversationViewCondition,
+  type ViewFilters,
+} from '@/lib/server/messages/view-filters'
 import { ticketCursorFilter, ticketFilter } from '@/lib/server/policy/tickets'
 import {
   afterMentionCursorSql,
@@ -325,7 +332,7 @@ export function excludeConversationLinkedCondition(): SQL {
  * a page boundary can't be spoofed and ties are handled deterministically.
  */
 export async function listTickets(
-  filter: TicketListFilter & CursorPolicy,
+  filter: TicketListFilter & CursorPolicy & ViewFilters,
   actor: Actor
 ): Promise<TicketListPage> {
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
@@ -379,6 +386,8 @@ export async function listTickets(
       })()
     : undefined
 
+  // A single visible linked conversation must satisfy all conversation rules.
+  const linked = conversationViewCondition(filter)
   let listQuery = db
     .select({
       ticket: tickets,
@@ -403,6 +412,20 @@ export async function listTickets(
         filter.ticketTypeId ? eq(tickets.ticketTypeId, filter.ticketTypeId) : undefined,
         filter.priority ? eq(tickets.priority, filter.priority) : undefined,
         filter.excludeConversationLinked ? excludeConversationLinkedCondition() : undefined,
+        linked
+          ? inArray(
+              tickets.id,
+              db
+                .select({ id: ticketConversations.ticketId })
+                .from(ticketConversations)
+                .innerJoin(conversations, eq(conversations.id, ticketConversations.conversationId))
+                .leftJoin(...conversationOwnerJoin())
+                .where(and(conversationFilter(actor, { ownerJoined: true }), linked))
+            )
+          : undefined,
+        ...(filter.attributeFilters ?? []).map((f) =>
+          attributeFilterCondition(tickets.customAttributes, f)
+        ),
         filter.statusCategory
           ? inArray(
               tickets.statusId,

@@ -46,7 +46,7 @@ import {
 } from '@/lib/shared/schemas/conversation'
 import {
   CONVERSATION_SORTS,
-  CONVERSATION_ATTRIBUTE_OPERATORS,
+  conversationAttributeFilterSchema,
 } from '@/lib/shared/conversation/views'
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
@@ -145,22 +145,7 @@ const listConversationsSchema = z.object({
   // custom_attributes. The key isn't checked against the live registry here —
   // an unknown/archived key just matches nothing, same as any other filter on
   // an absent value; no server-side risk since every value is parameter-bound.
-  attributeFilters: z
-    .array(
-      z.object({
-        key: z.string().trim().min(1).max(100),
-        operator: z.enum(CONVERSATION_ATTRIBUTE_OPERATORS),
-        value: z
-          .union([
-            z.string().max(500),
-            z.number(),
-            z.boolean(),
-            z.array(z.string().max(200)).max(50),
-          ])
-          .optional(),
-      })
-    )
-    .optional(),
+  attributeFilters: z.array(conversationAttributeFilterSchema).optional(),
 })
 
 const messageIdSchema = z.object({ messageId: z.string() })

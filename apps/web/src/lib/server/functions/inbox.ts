@@ -10,8 +10,20 @@
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { isValidTypeId } from '@quackback/ids'
-import type { PrincipalId, TeamId, CompanyId, ConversationId } from '@quackback/ids'
-import { TICKET_TYPES, TICKET_STAGES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
+import type {
+  ConversationTagId,
+  PrincipalId,
+  TeamId,
+  CompanyId,
+  ConversationId,
+} from '@quackback/ids'
+import {
+  TICKET_TYPES,
+  TICKET_STAGES,
+  TICKET_STATUS_CATEGORIES,
+  CONVERSATION_PRIORITIES,
+} from '@/lib/shared/db-types'
+import { conversationAttributeFilterSchema, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
 import { INBOX_TRIAGE_FACETS } from '@/lib/shared/inbox/items'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
@@ -34,7 +46,7 @@ const inboxSortSchema = z.enum([
   'relevance',
 ])
 
-export const listInboxItemsSchema = z.object({
+const inboxListInput = z.object({
   facet: z.enum(INBOX_TRIAGE_FACETS),
   kinds: z
     .array(z.enum(['conversation', 'ticket']))
@@ -48,6 +60,24 @@ export const listInboxItemsSchema = z.object({
   /** A saved view's `ticket_stage` rule (unified inbox §2.8); no chip sets
    *  this directly. */
   ticketStage: ticketStageSchema.optional(),
+  ticketStatusCategory: z.enum(TICKET_STATUS_CATEGORIES).optional(),
+  tagIds: z
+    .array(
+      z
+        .string()
+        .max(64)
+        .refine((id) => isValidTypeId(id, 'conversation_tag'))
+    )
+    .min(1)
+    .max(MAX_VIEW_RULES)
+    .optional(),
+  source: z.string().min(1).max(32).optional(),
+  waitingOnly: z.boolean().optional(),
+  attributeFilters: z
+    .array(conversationAttributeFilterSchema)
+    .min(1)
+    .max(MAX_VIEW_RULES)
+    .optional(),
   /** Convergence alias semantics: restrict the conversation branch to pair
    *  conversations (the Tickets-section customer-category scopes). */
   linkedPairsOnly: z.boolean().optional(),
@@ -67,6 +97,15 @@ export const listInboxItemsSchema = z.object({
    *  resolved from auth, so no one can read who mentioned whom. */
   mentions: z.boolean().optional(),
 })
+
+// Tags and attributes share the same rule budget in the saved view.
+export const listInboxItemsSchema = inboxListInput.refine(
+  ({ tagIds, attributeFilters, source, waitingOnly, ticketStatusCategory }) =>
+    (tagIds?.length ?? 0) +
+      (attributeFilters?.length ?? 0) +
+      [source, waitingOnly, ticketStatusCategory].filter(Boolean).length <=
+    MAX_VIEW_RULES
+)
 
 /** The unified inbox list (union of conversations + tickets, RBAC-scoped
  *  per-branch). See inbox.query.ts's `listInboxItems` for the merge contract. */
@@ -96,6 +135,11 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
       ticketType: data.ticketType,
       ticketTypeId: coerceTicketTypeId(data.ticketTypeId),
       ticketStage: data.ticketStage,
+      ticketStatusCategory: data.ticketStatusCategory,
+      tagIds: data.tagIds as ConversationTagId[] | undefined,
+      source: data.source,
+      waitingOnly: data.waitingOnly,
+      attributeFilters: data.attributeFilters,
       linkedPairsOnly: data.linkedPairsOnly,
       priority: data.priority,
       search: data.search,
