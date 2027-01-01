@@ -33,10 +33,12 @@
  * process: the month is what makes a new report due, and the build, which
  * decides the upgrade work, is fixed for a process. A visit that fails, or that
  * leaves upkeep unfinished, is made again {@link VISIT_RETRY_MIN_MS} later at the
- * earliest, and the wait doubles each time up to {@link VISIT_RETRY_MAX_MS}. It is
- * made for the same month until that month is reported. Workspaces not yet visited
- * go first, in random order so that two processes do not follow each other through
- * the fleet.
+ * earliest, and the wait doubles each time up to {@link VISIT_RETRY_MAX_MS}.
+ * Workspaces not yet visited this month go first, in random order so that two
+ * processes do not follow each other through the fleet.
+ *
+ * A report still owed for an earlier month is read from the workspace's own queue
+ * ({@link queueUsageReports}), so a restart or a new month forgets none.
  */
 import {
   enqueueUsageReport,
@@ -53,8 +55,8 @@ import { latestSlotAtOrBefore, parseCron, slotKey } from './cron'
 import { maxAttemptsFor, runnableJobDefinitions } from './definitions'
 import {
   enqueueJob,
-  findJobByDedupeKey,
   hasUnfinishedJobs,
+  jobStatusesByKey,
   reapExpiredLeases,
   type ClaimedJob,
 } from './job-queue'
@@ -100,19 +102,15 @@ export const UPKEEP_QUEUES: readonly string[] = [
   PARTITION_QUEUE,
 ]
 
-export interface VisitOutcome {
-  /** The month's usage report is sent, or none is wanted. */
-  reported: boolean
-  /** That, and no other upkeep is left. */
-  settled: boolean
-}
-
 export interface ParkedVisitLaneDeps {
   /** Workspaces that are parked. */
   parked: () => readonly string[]
   isParked: (workspaceKey: string) => boolean
-  /** Visit one workspace. `mayContinue` turns false when the visit must claim nothing more. */
-  visit: (workspaceKey: string, month: string, mayContinue: () => boolean) => Promise<VisitOutcome>
+  /**
+   * Visit one workspace. True when its upkeep up to `month` is settled.
+   * `mayContinue` turns false when the visit must claim nothing more.
+   */
+  visit: (workspaceKey: string, month: string, mayContinue: () => boolean) => Promise<boolean>
   /** Ask the workspace when its next clock-driven work is due, and see that it wakes for it. */
   recordClockWork: (workspaceKey: string) => Promise<void>
 }
@@ -126,7 +124,6 @@ export interface ParkedVisitLane {
 
 interface Visited {
   month: string
-  reported: boolean
   /** When to visit again, and the wait that led there. Absent once the month is settled. */
   retry?: { at: number; waitMs: number }
 }
@@ -140,35 +137,28 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
   let waiting = false
   let restUntil = 0
 
-  const nextVisit = (now: number): { workspaceKey: string; month: string } | null => {
-    const month = previousUtcMonth(new Date(now))
+  const nextWorkspace = (now: number, month: string): string | null => {
     const fresh: string[] = []
-    let retry: { workspaceKey: string; month: string; at: number } | null = null
+    let retry: { key: string; at: number } | null = null
     for (const key of deps.parked()) {
       if (inFlight.has(key) || !deps.isParked(key)) continue
       const prior = visited.get(key)
-      if (prior?.retry) {
-        const { at } = prior.retry
-        if (at > now || (retry && retry.at <= at)) continue
-        // A month not reported yet is still owed after the next one begins.
-        retry = { workspaceKey: key, month: prior.reported ? month : prior.month, at }
-      } else if (prior?.month !== month) {
-        fresh.push(key)
-      }
+      // A new month's report is due at once, whatever retry is waiting.
+      if (prior?.month !== month) fresh.push(key)
+      else if (prior.retry && prior.retry.at <= now && (!retry || prior.retry.at < retry.at))
+        retry = { key, at: prior.retry.at }
     }
-    const first = fresh[Math.floor(Math.random() * fresh.length)]
-    return first === undefined ? retry : { workspaceKey: first, month }
+    return fresh[Math.floor(Math.random() * fresh.length)] ?? retry?.key ?? null
   }
 
-  const record = (workspaceKey: string, month: string, outcome: VisitOutcome): void => {
-    const { reported } = outcome
-    if (outcome.settled) {
-      visited.set(workspaceKey, { month, reported })
+  const record = (workspaceKey: string, month: string, settled: boolean): void => {
+    if (settled) {
+      visited.set(workspaceKey, { month })
       return
     }
     const last = visited.get(workspaceKey)?.retry?.waitMs
     const waitMs = last ? Math.min(2 * last, VISIT_RETRY_MAX_MS) : VISIT_RETRY_MIN_MS
-    visited.set(workspaceKey, { month, reported, retry: { at: Date.now() + waitMs, waitMs } })
+    visited.set(workspaceKey, { month, retry: { at: Date.now() + waitMs, waitMs } })
   }
 
   /**
@@ -187,13 +177,19 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
     timer = null
     if (stopped) return
     const startedAt = Date.now()
-    const next = nextVisit(startedAt)
-    if (!next) return
-    const { workspaceKey, month } = next
+    const month = previousUtcMonth(new Date(startedAt))
+    const workspaceKey = nextWorkspace(startedAt, month)
+    if (workspaceKey === null) return
 
     let mine = true
     waiting = true
-    let askedAtLimit: Promise<void> | undefined
+    /** The last question about clock-driven work. Never rejects. */
+    let asking: Promise<void> | undefined
+    const askClock = (): void => {
+      asking = deps.recordClockWork(workspaceKey).catch((err: unknown) => {
+        log.warn({ err, workspace_key: workspaceKey }, 'could not record when a workspace is due')
+      })
+    }
     /** The lane stops waiting for this visit, because it ended or ran too long. */
     const moveOn = (): void => {
       if (!mine) return
@@ -218,26 +214,26 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
       }
       moveOn()
       // The visit may never end, and what it has committed must not wait for that.
-      askedAtLimit = deps.recordClockWork(workspaceKey).catch((err: unknown) => {
-        log.warn({ err, workspace_key: workspaceKey }, 'could not record when a workspace is due')
-      })
+      // If its jobs have ended, the last question is already on its way.
+      if (!asking) askClock()
     }, VISIT_LIMIT_MS)
     limit.unref?.()
 
     const visit = async (): Promise<void> => {
-      let outcome: VisitOutcome = { reported: false, settled: false }
+      let settled = false
       try {
-        outcome = await deps.visit(workspaceKey, month, () => mine && !stopped)
+        settled = await deps.visit(workspaceKey, month, () => mine && !stopped)
         // In this order, so the later answer is the one that is kept.
-        await askedAtLimit
-        await deps.recordClockWork(workspaceKey)
+        await asking
+        askClock()
       } catch (err) {
         log.warn(
           { err, workspace_key: workspaceKey, month },
           'a visit to a parked workspace failed; trying again later'
         )
       }
-      record(workspaceKey, month, outcome)
+      await asking
+      record(workspaceKey, month, settled)
       inFlight.delete(workspaceKey)
       moveOn()
     }
@@ -260,7 +256,7 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
 
 export interface ParkedVisit {
   workspaceKey: string
-  /** The month whose usage report is due. */
+  /** The latest month whose usage report is due. */
   month: string
   config: RunnerConfig
   /** False once the workspace has a loop, the visit ran too long, or the worker is stopping. */
@@ -275,7 +271,7 @@ export interface ParkedVisit {
  * Once the workspace wakes, the visit claims nothing more and finishes what it
  * is running. The rest is in the queue, where the loop finds it.
  */
-export async function visitParkedWorkspace(visit: ParkedVisit): Promise<VisitOutcome> {
+export async function visitParkedWorkspace(visit: ParkedVisit): Promise<{ settled: boolean }> {
   // Loaded before a workspace scope is open, so no module runs its top level in one.
   const { enqueueUpgradeWork } = await import('@/lib/server/backfills/upgrade-done')
   const { unfinishedBackfillQueues } = await import('@/lib/server/backfills/batched')
@@ -297,14 +293,14 @@ export async function visitParkedWorkspace(visit: ParkedVisit): Promise<VisitOut
   }
 
   return inOwnScope('jobs:parked-visit', async () => {
-    if (!mayContinue()) return { reported: false, settled: false }
+    if (!mayContinue()) return { settled: false }
     const startedAt = Date.now()
     // No loop reaps here, so a row whose worker died is reclaimed by the visit.
     await reapExpiredLeases()
 
     let queuedAll = true
     await withWorkSignalHeld(async () => {
-      const steps = [() => queueUsageReport(month), enqueueUpgradeWork, queuePartitionUpkeep]
+      const steps = [() => queueUsageReports(month), enqueueUpgradeWork, queuePartitionUpkeep]
       for (const step of steps) {
         try {
           await step()
@@ -319,7 +315,6 @@ export async function visitParkedWorkspace(visit: ParkedVisit): Promise<VisitOut
     let called = false
     const pool = createJobPool({ onTurn: () => void (called = true) })
     let claimed = 0
-    let reported = false
     let settled = false
     try {
       while (mayContinue()) {
@@ -334,12 +329,11 @@ export async function visitParkedWorkspace(visit: ParkedVisit): Promise<VisitOut
           await new Promise((resolve) => setTimeout(resolve, TURN_POLL_MS))
         }
       }
-      reported = await usageReportSettled(month)
       // The upgrade work is asked about itself, not only its rows: a backfill whose
       // migration is missing has no row, and one that failed for good has a spent one.
       settled =
         queuedAll &&
-        reported &&
+        (await usageReportsSettled(month)) &&
         !(await hasUnfinishedJobs(UPKEEP_QUEUES)) &&
         !(await unfinishedBackfillQueues()).some(isRunnable) &&
         (!isRunnable(INDEX_QUEUE) || (await pendingDeferredIndexes()).length === 0)
@@ -355,13 +349,12 @@ export async function visitParkedWorkspace(visit: ParkedVisit): Promise<VisitOut
         event: 'workspace.visited',
         month,
         claimed,
-        reported,
         settled,
         duration_ms: Date.now() - startedAt,
       },
       'parked workspace visited'
     )
-    return { reported, settled }
+    return { settled }
   })
 }
 
@@ -374,22 +367,39 @@ function reportsUsage(): boolean {
   return isHostedBillingConfigured() && isRunnable(USAGE_REPORT_QUEUE)
 }
 
-/**
- * Queue the month's report under its own key, which a finished report still
- * holds. One that failed for good holds the key too, so it is replaced: queueing
- * beside it would write nothing and the month would never be reported. The
- * database decides whether it failed, as another worker may have replaced it and
- * sent the report since anyone last looked.
- */
-async function queueUsageReport(month: string): Promise<void> {
-  if (!reportsUsage()) return
-  await enqueueUsageReport({ month, replace: 'failed' })
+/** The status of each monthly report this workspace has a job row for, by month. */
+async function reportStatuses(): Promise<Map<string, string>> {
+  const prefix = usageReportDedupeKey('')
+  const rows = await jobStatusesByKey(USAGE_REPORT_QUEUE, `^${prefix}[0-9]{4}-[0-9]{2}$`)
+  return new Map([...rows].map(([key, status]) => [key.slice(prefix.length), status]))
 }
 
-async function usageReportSettled(month: string): Promise<boolean> {
+/**
+ * Queue every report owed up to `month`: that month, any month missing since the
+ * newest one before it that has a row, and any that failed for good.
+ *
+ * Each goes under its own key, which a finished report still holds. So does a
+ * failed one, which is therefore replaced: queueing beside it would write
+ * nothing. The database decides whether it failed, as another worker may have
+ * replaced it and sent the report since these rows were read.
+ */
+async function queueUsageReports(month: string): Promise<void> {
+  if (!reportsUsage()) return
+  const statuses = await reportStatuses()
+  const owed = new Set([month])
+  for (const [known, status] of statuses) if (status === 'failed') owed.add(known)
+  const newest = [...statuses.keys()]
+    .filter((known) => known < month)
+    .sort()
+    .at(-1)
+  for (let m = month; newest && m > newest; m = previousUtcMonth(new Date(`${m}-01`))) owed.add(m)
+  for (const m of owed) await enqueueUsageReport({ month: m, replace: 'failed' })
+}
+
+async function usageReportsSettled(month: string): Promise<boolean> {
   if (!reportsUsage()) return true
-  const row = await findJobByDedupeKey(USAGE_REPORT_QUEUE, usageReportDedupeKey(month))
-  return row?.status === 'succeeded'
+  const statuses = await reportStatuses()
+  return statuses.has(month) && [...statuses.values()].every((status) => status === 'succeeded')
 }
 
 /**

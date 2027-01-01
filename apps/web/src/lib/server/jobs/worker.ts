@@ -773,13 +773,15 @@ export async function startJobWorker(): Promise<void> {
   visitLane = createParkedVisitLane({
     parked: listDormantWorkspaces,
     isParked,
-    visit: (workspaceKey, month, mayContinue) =>
-      visitParkedWorkspace({
+    visit: async (workspaceKey, month, mayContinue) => {
+      const { settled } = await visitParkedWorkspace({
         workspaceKey,
         month,
         config: cfg,
         mayContinue: () => mayContinue() && running && isParked(workspaceKey),
-      }),
+      })
+      return settled
+    },
     recordClockWork,
   })
   await refreshWorkspaceLoops(cfg)

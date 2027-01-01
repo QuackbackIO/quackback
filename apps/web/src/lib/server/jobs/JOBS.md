@@ -317,7 +317,8 @@ own, and leaves the workspace parked.
   for its order is therefore never run by a visit. Two pools may run the upkeep
   queues of one workspace at once, as two worker processes may: a batch of a
   backfill takes a lock, an index build and a report each have one row under one
-  key, and the partition job only creates what is missing.
+  key, and the partition job creates the days that are missing and drops those
+  past retention, which ends the same when it runs twice.
 - **One at a time.** The next visit starts after a rest of four times the last
   one, between 30 seconds and 10 minutes, so a slow database slows the lane. The
   refresh pass never waits for a visit.
@@ -331,13 +332,15 @@ own, and leaves the workspace parked.
 - **Once per reported month and process.** A visit that fails, or leaves upkeep
   unfinished, is made again after an hour, and the wait doubles each time in a row
   up to a day. Workspaces not yet visited go first, in random order.
-- **A month is owed until it is reported.** A retry is made for the month of the
-  visit before it, also after the next month begins. Once that report is sent,
-  the current month is due as usual.
-- **Settled means done.** The report's job row has succeeded, every backfill and
-  follow-up has its done marker, no background index is missing, and no row of
-  these queues is waiting. A paused queue is not asked about, which hides nothing
-  of the others. A report that failed for good is queued afresh by the next visit.
+- **A report is owed until it is sent.** A new month is due at once, whatever
+  retry is waiting. Earlier months are read from the queue, so a restart forgets
+  none: a visit also queues a report that failed for good and any month missing
+  since the newest one with a row. That reaches back as far as the queue keeps
+  finished reports (45 days, or longer while no loop prunes them).
+- **Settled means done.** Every monthly report's job row has succeeded, every
+  backfill and follow-up has its done marker, no background index is missing, and
+  no row of these queues is waiting. A paused queue is not asked about, which hides
+  nothing of the others.
 - **No wake for upkeep.** What the visit queues does not ring the scheduler
   (`withWorkSignalHeld`), nor does what an upgrade job enqueues: the delayed
   follow-up of a backfill waits for the next visit. A job any other handler

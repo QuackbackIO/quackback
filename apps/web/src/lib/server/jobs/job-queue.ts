@@ -198,6 +198,19 @@ export async function hasUnfinishedJobs(queues: readonly string[]): Promise<bool
   return getExecuteRows<{ unfinished: boolean }>(result)[0]?.unfinished === true
 }
 
+/** The status of each row of `queue` whose dedupe key matches the regular expression. */
+export async function jobStatusesByKey(
+  queue: string,
+  keyPattern: string
+): Promise<Map<string, string>> {
+  const result = await db.execute(sql`
+    SELECT dedupe_key, status FROM job_queue
+    WHERE queue = ${queue} AND dedupe_key ~ ${keyPattern}
+  `)
+  const rows = getExecuteRows<{ dedupe_key: string; status: string }>(result)
+  return new Map(rows.map((row) => [row.dedupe_key, row.status]))
+}
+
 export interface EnqueueJobInput {
   queue: string
   /** Preallocated when the producer needs to record the original job's identity. */

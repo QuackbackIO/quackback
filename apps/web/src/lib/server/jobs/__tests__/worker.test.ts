@@ -144,8 +144,7 @@ async function bootJobWorker(
     visitParkedWorkspace: async (visit: ParkedVisit) => {
       const { workspaceKey, month } = visit
       dormancy?.visits?.push({ workspaceKey, month, at: Date.now() })
-      const { settled } = (await dormancy?.onVisit?.(visit)) ?? { settled: true }
-      return { reported: settled, settled }
+      return (await dormancy?.onVisit?.(visit)) ?? { settled: true }
     },
   }))
   vi.doMock('@/lib/server/workspaces/fleet', () => ({

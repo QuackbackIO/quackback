@@ -18,7 +18,6 @@ import {
   VISIT_RETRY_MIN_MS,
   VISITS_LEFT_BEHIND_MAX,
   type ParkedVisitLane,
-  type VisitOutcome,
 } from '../parked-visits'
 
 const START = new Date('2026-10-01T00:05:00Z')
@@ -34,7 +33,7 @@ let lane: ParkedVisitLane
 let parked: string[]
 let visits: Visit[]
 /** What each visit does; settles at once unless a test says otherwise. */
-let onVisit: (key: string, mayContinue: () => boolean) => Promise<boolean | VisitOutcome>
+let onVisit: (key: string, mayContinue: () => boolean) => Promise<boolean>
 /** When the lane asked for clock-driven work, and how long the answer takes. */
 let asked: number[]
 let onAsk: () => Promise<void>
@@ -63,10 +62,9 @@ beforeEach(() => {
   lane = createParkedVisitLane({
     parked: () => parked,
     isParked: (key) => parked.includes(key),
-    visit: async (key, month, mayContinue) => {
+    visit: (key, month, mayContinue) => {
       visits.push({ key, month, at: Date.now() })
-      const outcome = await onVisit(key, mayContinue)
-      return typeof outcome === 'boolean' ? { reported: outcome, settled: outcome } : outcome
+      return onVisit(key, mayContinue)
     },
     recordClockWork: () => {
       asked.push(Date.now() - START.getTime())
@@ -178,6 +176,41 @@ describe('the visit lane', () => {
     answer()
   })
 
+  it('asks once when the limit passes during the last question, and stop waits for it', async () => {
+    parked = ['ws_a']
+    onVisit = async () => {
+      await new Promise((resolve) => setTimeout(resolve, VISIT_LIMIT_MS - 1_000))
+      return true
+    }
+    let answer!: () => void
+    onAsk = () => new Promise((resolve) => (answer = resolve))
+    await runFor(VISIT_LIMIT_MS + MINUTE)
+    expect(asked).toEqual([VISIT_LIMIT_MS - 1_000])
+    let stopped = false
+    const stopping = lane.stop().then(() => (stopped = true))
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(stopped).toBe(false)
+    answer()
+    await stopping
+  })
+
+  it('stop waits for the question asked at the limit when the visit then fails', async () => {
+    parked = ['ws_a']
+    let fail!: (err: Error) => void
+    onVisit = () => new Promise((_, reject) => (fail = reject))
+    let answer!: () => void
+    onAsk = () => new Promise((resolve) => (answer = resolve))
+    await runFor(VISIT_LIMIT_MS + MINUTE)
+    let stopped = false
+    const stopping = lane.stop().then(() => (stopped = true))
+    fail(new Error('the connection went away'))
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(stopped).toBe(false)
+    answer()
+    await stopping
+    expect(asked).toHaveLength(1)
+  })
+
   it('waits for one to end when too many visits are left behind', async () => {
     parked = ['ws_a', 'ws_b', 'ws_c', 'ws_d']
     const release: Array<(settled: boolean) => void> = []
@@ -233,24 +266,19 @@ describe('the visit lane', () => {
     expect(visits.map((v) => v.month)).toEqual(['2026-09', '2026-10'])
   })
 
-  it('retries for the month it owes, then visits for the month that began since', async () => {
+  it('visits for a new month at once, while a retry is not due yet', async () => {
     parked = ['ws_a']
     onVisit = async () => false
+    // Four visits in, the next retry is eight hours off.
+    await runFor(7 * VISIT_RETRY_MIN_MS + 10 * MINUTE)
+    expect(visits).toHaveLength(4)
+    vi.setSystemTime(new Date('2026-10-31T23:55:00Z'))
     await runFor(MINUTE)
-    vi.setSystemTime(new Date('2026-11-01T00:00:30Z'))
-    await runFor(MINUTE)
-    onVisit = async () => true
-    await runFor(3 * VISIT_RETRY_MIN_MS)
-    expect(visits.map((v) => v.month)).toEqual(['2026-09', '2026-09', '2026-09', '2026-10'])
-  })
-
-  it('does not hold up the new month for other upkeep of the last', async () => {
-    parked = ['ws_a']
-    onVisit = async () => ({ reported: true, settled: false })
-    await runFor(MINUTE)
-    vi.setSystemTime(new Date('2026-11-01T00:00:30Z'))
-    await runFor(MINUTE)
-    expect(visits.map((v) => v.month)).toEqual(['2026-09', '2026-10'])
+    expect(visits).toHaveLength(5)
+    await runFor(3 * MINUTE)
+    expect(visits).toHaveLength(5)
+    await runFor(3 * MINUTE)
+    expect(visits.slice(4).map((v) => v.month)).toEqual(['2026-09', '2026-10'])
   })
 
   it.each([

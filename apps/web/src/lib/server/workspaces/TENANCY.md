@@ -594,16 +594,17 @@ Idle is not the same as nothing to do. Before parking, the worker asks the
 workspace's own database two questions it already knows how to answer —
 `earliestPendingJobAt()` (a delayed hook retry, a scheduled publish) and
 `earliestWorkspaceDeadline()` (a snooze, an SLA due-at, a Jira webhook refresh).
-Work due within one refresh pass (60 s) keeps the loop awake. Later work parks
-the workspace, and the worker records when that work falls due and wakes the
-workspace on the refresh pass before it, so a refresh days away costs nothing
+The worker looks at every workspace once a minute, and work due within the next
+four minutes (the wake lead, `jobs/deadlines.ts`) keeps the loop awake. Later work
+parks the workspace, and the worker records when that work falls due and wakes the
+workspace on a refresh pass inside that lead, so a refresh days away costs nothing
 while the workspace is idle. That exception is shared with the fleet passes in
 the same process. A workspace with no stamp at all is treated as active;
 `WORKSPACE_DORMANT_AFTER_HOURS=0` switches the policy off.
 
 A parked workspace still gets its monthly usage report, the background work of an
-upgrade and its page-view partitions: the worker visits it for them without
-starting its loop (`jobs/JOBS.md` §7).
+upgrade and its page-view partition maintenance (new days created, expired ones
+dropped): the worker visits it for them without starting its loop (`jobs/JOBS.md` §7).
 
 ### 5.2b Uptime checks keep their state in the registry database
 
