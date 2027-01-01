@@ -21,6 +21,7 @@ import {
   workflows,
   macros,
   type ConversationTag,
+  type Transaction,
 } from '@/lib/server/db'
 import type { ConversationTagId, ConversationId } from '@quackback/ids'
 import { ValidationError, NotFoundError, withRefusalValues } from '@/lib/shared/errors'
@@ -356,9 +357,10 @@ export async function hardDeleteConversationTag(id: ConversationTagId): Promise<
 
 /** Tags applied to one conversation (non-deleted), ordered by name. */
 export async function listTagsForConversation(
-  conversationId: ConversationId
+  conversationId: ConversationId,
+  tx?: Transaction
 ): Promise<ConversationTagDTO[]> {
-  const rows = await db
+  const rows = await (tx ?? db)
     .select({ id: conversationTags.id, name: conversationTags.name, color: conversationTags.color })
     .from(conversationTagAssignments)
     .innerJoin(
@@ -378,21 +380,23 @@ export async function listTagsForConversation(
 /** Attach a tag to a conversation (idempotent). Returns the updated tag list. */
 export async function attachTag(
   conversationId: ConversationId,
-  conversationTagId: ConversationTagId
+  conversationTagId: ConversationTagId,
+  tx?: Transaction
 ): Promise<ConversationTagDTO[]> {
-  await db
+  await (tx ?? db)
     .insert(conversationTagAssignments)
     .values({ conversationId, conversationTagId })
     .onConflictDoNothing()
-  return listTagsForConversation(conversationId)
+  return listTagsForConversation(conversationId, tx)
 }
 
 /** Detach a tag from a conversation. Returns the updated tag list. */
 export async function detachTag(
   conversationId: ConversationId,
-  conversationTagId: ConversationTagId
+  conversationTagId: ConversationTagId,
+  tx?: Transaction
 ): Promise<ConversationTagDTO[]> {
-  await db
+  await (tx ?? db)
     .delete(conversationTagAssignments)
     .where(
       and(
@@ -400,5 +404,5 @@ export async function detachTag(
         eq(conversationTagAssignments.conversationTagId, conversationTagId)
       )
     )
-  return listTagsForConversation(conversationId)
+  return listTagsForConversation(conversationId, tx)
 }

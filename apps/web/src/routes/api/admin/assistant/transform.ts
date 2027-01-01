@@ -37,6 +37,7 @@ import {
 } from '@/lib/server/domains/assistant/agui'
 import { withAssistantItemRef } from '@/lib/server/domains/assistant/item-ref.schema'
 import { errorResponse } from '@/lib/server/domains/api/responses'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import {
   TRANSFORM_KINDS,
@@ -97,7 +98,7 @@ export async function handleTransform({ request }: { request: Request }): Promis
           }),
         buildFinalPayload: (result): TransformFinalPayload => ({ text: result.text }),
         mapError: (err) => {
-          log.error({ err }, 'copilot transform failed')
+          log.error({ ai_error: safeAiError(err) }, 'copilot transform failed')
           return { code: 'TRANSFORM_FAILED', message: 'Transform failed' }
         },
       })

@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import type { PrincipalId } from '@quackback/ids'
 
 /**
@@ -37,7 +38,7 @@ export function extractMentionExcerpts(
   const out = new Map<PrincipalId, string>()
   if (!content?.content) return out
   for (const block of content.content) {
-    const blockText = collectText(block).trim().slice(0, maxLen)
+    const blockText = firstCharacters(collectText(block).trim(), maxLen)
     const ids = new Set<PrincipalId>()
     walk(block, ids)
     for (const id of ids) {

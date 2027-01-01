@@ -239,6 +239,23 @@ describe.skipIf(!fixture.available)('ses tenants (real DB, rolled back)', () => 
       expect((await getSesTenantState(NAME))?.fromDomains).toContain('mail.acme.test')
     })
 
+    it('omits bound values from reconciliation failures', async () => {
+      const status = await import('../ses-tenant-status')
+      const write = vi
+        .spyOn(status, 'recordSesTenantStatus')
+        .mockRejectedValueOnce(new Error('Failed query: select $1\nparams: private-9fb4'))
+      try {
+        await reconcileSesTenant(deps)
+      } finally {
+        write.mockRestore()
+      }
+      const [stored] = await testDb
+        .select()
+        .from(emailSesTenants)
+        .where(eq(emailSesTenants.tenantName, NAME))
+      expect(stored.lastError).toBe('Failed query: select $1')
+    })
+
     it('leaves the tenant unready after a partial failure and completes on retry', async () => {
       failAssociate.add(arnOf('identity', 'platform.test'))
       const first = await reconcileSesTenant(deps)

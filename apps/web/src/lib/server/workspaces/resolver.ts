@@ -24,6 +24,7 @@
  * nobody claims. Those registry reads are narrowed to this fleet, and skipped
  * while the control database is failing.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { config } from '@/lib/server/config'
 import { SCHEMA_FLOOR_REFUSAL_CODE } from '@/lib/server/fleet/schema-floor'
 import { logger } from '@/lib/server/logger'
@@ -285,7 +286,7 @@ export async function acquireWorkspaceScope(
     const code =
       (err as { code?: string }).code ??
       (isDatabaseUnavailableError(err) ? DATABASE_UNAVAILABLE_CODE : 'pool_unavailable')
-    const detail = err instanceof Error ? err.message : String(err)
+    const detail = errorMessageForLog(err)
     // A workspace below the compatibility floor is the expected state during a
     // rollout, not an incident: it is transient, it is that workspace's alone, and
     // it resolves itself when the migrator reaches it. Logging it at `error`

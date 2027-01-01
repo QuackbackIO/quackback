@@ -118,6 +118,17 @@ async function claimTicketSlaMarker(
   )
 }
 
+/** Keep the tickets_sla_unsettled_idx predicate explicit for both the scan and the wake probe. */
+function ticketSlaClockConditions() {
+  return and(
+    isNotNull(tickets.slaApplied),
+    notTestTicket(tickets.id),
+    isNull(tickets.deletedAt),
+    sql`(${tickets.slaApplied} ->> 'pausedAt') IS NULL`,
+    sql`(${tickets.slaApplied} ->> 'resolvedAt') IS NULL`
+  )
+}
+
 /**
  * The scan skeleton shared by the three ticket sweep passes below: fetch
  * every non-deleted ticket with an active (non-paused) SLA whose stamp
@@ -163,16 +174,8 @@ async function scanTicketSlaCandidates(
     .from(tickets)
     .where(
       and(
-        isNotNull(tickets.slaApplied),
-        notTestTicket(tickets.id),
+        ticketSlaClockConditions(),
         ticketIds ? inArray(tickets.id, ticketIds) : undefined,
-        isNull(tickets.deletedAt),
-        sql`(${tickets.slaApplied} ->> 'pausedAt') IS NULL`,
-        // Redundant given isNotNull + buildWindowSql's own settled-field arm —
-        // repeated VERBATIM as its own top-level clause, matching
-        // tickets_sla_unsettled_idx's predicate (migration 0212), so the
-        // planner proves the partial index applies via a literal match.
-        sql`${tickets.slaApplied} IS NOT NULL AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL`,
         buildWindowSql(nowIso)
       )
     )
@@ -343,6 +346,13 @@ export async function claimTicketSlaTimerTriggerMarker(
   )
 }
 
+function ticketSlaWarningDueAt(nowIso: string) {
+  return sql`CASE WHEN (${tickets.slaApplied} ->> 'timeToResolveDueAt') > ${nowIso}
+        AND (${tickets.slaApplied} ->> 'resolutionBreachedAt') IS NULL
+        AND (${tickets.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL
+       THEN ${tickets.slaApplied} ->> 'timeToResolveDueAt' END`
+}
+
 /**
  * Scan for tickets whose unsettled TTR clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
@@ -362,13 +372,7 @@ export async function sweepApproachingTicketSlaBreaches(
   const candidates: TicketSlaTimerTriggerCandidate[] = []
   await scanTicketSlaCandidates(
     at,
-    (nowIso) => sql`(
-          (${tickets.slaApplied} ->> 'timeToResolveDueAt') > ${nowIso}
-          AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') <= ${horizon}
-          AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionBreachedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL
-        )`,
+    (nowIso) => sql`${ticketSlaWarningDueAt(nowIso)} <= ${horizon}`,
     (applied, dueAt) => {
       if (applied.resolvedAt || applied.resolutionBreachedAt) return false
       if (applied.resolutionWarningFiredAt) return false
@@ -399,6 +403,23 @@ export async function sweepApproachingTicketSlaBreaches(
   return candidates
 }
 
+function ticketSlaBreachWindow(nowIso: string, floorIso: string | ReturnType<typeof sql>) {
+  return sql`(
+    (${tickets.slaApplied} ->> 'timeToResolveDueAt') < ${nowIso}
+    AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') >= ${floorIso}
+    AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
+    AND (${tickets.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL
+  )`
+}
+
+export function nextTicketSlaTriggerClock(nowIso: string, floorIso: ReturnType<typeof sql>) {
+  return sql`(
+    SELECT min(CASE WHEN ${ticketSlaBreachWindow(nowIso, floorIso)} THEN ${nowIso}
+                    ELSE ${ticketSlaWarningDueAt(nowIso)} END)
+    FROM ${tickets} WHERE ${ticketSlaClockConditions()}
+  )`
+}
+
 /**
  * Scan for tickets whose unsettled TTR clock has passed its due date and
  * return each as an unclaimed candidate. The caller commits the marker
@@ -422,12 +443,7 @@ export async function sweepTicketSlaBreachTriggers(
   const floorIso = breachTriggerFloor(at, notBefore).toISOString()
   await scanTicketSlaCandidates(
     at,
-    (nowIso) => sql`(
-          (${tickets.slaApplied} ->> 'timeToResolveDueAt') < ${nowIso}
-          AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') >= ${floorIso}
-          AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL
-        )`,
+    (nowIso) => ticketSlaBreachWindow(nowIso, floorIso),
     (applied, dueAt) => {
       if (applied.resolvedAt) return false
       if (applied.resolutionBreachTriggerFiredAt) return false

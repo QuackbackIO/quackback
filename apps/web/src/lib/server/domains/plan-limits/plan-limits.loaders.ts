@@ -12,12 +12,10 @@ import {
   inArray,
   integrations,
   isNull,
-  lt,
   max,
   principal,
   principalRoleAssignments,
   roles,
-  session,
   sql,
   statusComponentGroups,
   statusComponents,
@@ -27,6 +25,7 @@ import {
   boards,
   posts,
 } from '@/lib/server/db'
+import { memberSignIn } from '@/lib/server/domains/principals/member-sign-in'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { permissionsForPrincipals } from '@/lib/server/policy/permissions'
 import { PERMISSIONS, SYSTEM_ROLES } from '@/lib/shared/permissions'
@@ -223,17 +222,7 @@ export async function loadMemberChoices(
   activeBefore: Date | null = null,
   includeSso = true
 ): Promise<MemberChoice[]> {
-  const lastSession = db
-    .select({ userId: session.userId, lastSignInAt: max(session.createdAt).as('last_sign_in_at') })
-    .from(session)
-    .where(activeBefore ? lt(session.createdAt, activeBefore) : undefined)
-    .groupBy(session.userId)
-    .as('last_session')
-  // SSO activity can outlive its session. Apply the same strict grace cutoff
-  // to both sources before choosing the more recent timestamp.
-  const lastSso = activeBefore
-    ? sql`case when ${lt(principal.lastSsoSignInAt, activeBefore)} then ${principal.lastSsoSignInAt} end`
-    : principal.lastSsoSignInAt
+  const { lastSession, lastSignInAt } = memberSignIn(activeBefore, includeSso)
   const people = await db
     .select({
       id: principal.id,
@@ -241,9 +230,7 @@ export async function loadMemberChoices(
       createdAt: principal.createdAt,
       name: user.name,
       email: user.email,
-      lastSignInAt: includeSso
-        ? sql<Date | string | null>`greatest(${lastSession.lastSignInAt}, ${lastSso})`
-        : lastSession.lastSignInAt,
+      lastSignInAt,
     })
     .from(principal)
     .leftJoin(user, eq(principal.userId, user.id))

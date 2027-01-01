@@ -66,5 +66,6 @@ describe('generatePostEmbedding merge-check failure logging', () => {
     await generatePostEmbedding('post_1' as PostId, 't', 'c')
     await flush()
     expect(h.log.error).toHaveBeenCalledTimes(1)
+    expect(h.log.error.mock.calls[0][0]).not.toHaveProperty('err')
   })
 })

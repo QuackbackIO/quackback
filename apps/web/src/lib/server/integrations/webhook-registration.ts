@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'crypto'
 import { config } from '@/lib/server/config'
-import { db, integrations, eq, sql } from '@/lib/server/db'
+import { db, integrations, eq, sql, type Transaction, type Database } from '@/lib/server/db'
 import type { IntegrationId } from '@quackback/ids'
 
 /**
@@ -65,16 +65,20 @@ export async function storeWebhookConfig(
 /** Persist a delivery/registration error so IntegrationHealthPanel can show it. */
 export async function recordIntegrationLastError(
   integrationId: IntegrationId,
-  message: string
+  message: string,
+  executor: Database | Transaction = db
 ): Promise<void> {
-  await db
+  await executor
     .update(integrations)
     .set({ lastError: message.slice(0, 1000), lastErrorAt: new Date(), updatedAt: new Date() })
     .where(eq(integrations.id, integrationId))
 }
 
-export async function clearIntegrationLastError(integrationId: IntegrationId): Promise<void> {
-  await db
+export async function clearIntegrationLastError(
+  integrationId: IntegrationId,
+  executor: Database | Transaction = db
+): Promise<void> {
+  await executor
     .update(integrations)
     .set({ lastError: null, lastErrorAt: null, updatedAt: new Date() })
     .where(eq(integrations.id, integrationId))
@@ -88,12 +92,13 @@ export async function clearIntegrationLastError(integrationId: IntegrationId): P
 export async function storeWebhookIds(
   integrationId: IntegrationId,
   webhookSecret: string,
-  externalWebhookId?: string
+  externalWebhookId?: string,
+  executor: Database | Transaction = db
 ): Promise<void> {
   // GitHub inbox setup can race administrator edits. Merge the hook IDs on
   // the database side without restoring an older status configuration.
   const fields = { webhookSecret, ...(externalWebhookId ? { externalWebhookId } : {}) }
-  await db
+  await executor
     .update(integrations)
     .set({
       config: sql`coalesce(${integrations.config}, '{}'::jsonb) || ${JSON.stringify(fields)}::jsonb`,
