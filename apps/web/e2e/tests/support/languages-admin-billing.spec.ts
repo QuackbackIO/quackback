@@ -124,6 +124,9 @@ test.describe('plan and billing in the teammate language', () => {
           chosen: locale,
           roleKey: 'owner',
         })
+        // Plan billing also loads our own help widget from the live site. Keep the
+        // test off it: when that site is slow the page never goes quiet in time.
+        await context.route('https://feedback.quackback.io/**', (route) => route.abort())
         // Board names on the limits page are the workspace's.
         const boards = await supportDb()<{ name: string }[]>`
           SELECT name FROM boards WHERE deleted_at IS NULL`
