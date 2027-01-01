@@ -120,13 +120,20 @@ export function isMissingJobQueue(err: unknown): boolean {
  * so a paused job never wakes a parked workspace or an idle loop.
  */
 function notPausedClause(): SQL {
-  const paused = pausedQueues()
-  if (paused.length === 0) return sql``
-  // ARRAY[...] with one parameter each: drizzle spreads a JS array into a list.
-  return sql` AND queue <> ALL(ARRAY[${sql.join(
-    paused.map((queue) => sql`${queue}`),
+  return notInClause(pausedQueues())
+}
+
+function notInClause(queues: readonly string[]): SQL {
+  if (queues.length === 0) return sql``
+  return sql` AND queue <> ALL(${textArray(queues)})`
+}
+
+/** ARRAY[...] with one parameter each: drizzle spreads a JS array into a list. */
+function textArray(values: readonly string[]): SQL {
+  return sql`ARRAY[${sql.join(
+    values.map((value) => sql`${value}`),
     sql`, `
-  )}]::text[])`
+  )}]::text[]`
 }
 
 /**
@@ -144,10 +151,15 @@ function notPausedClause(): SQL {
  * as a past timestamp rather than as null, and the caller treats that as "wake
  * immediately" — the fail-safe direction, since the alternative is a due job
  * that nobody is coming back for.
+ *
+ * `exceptQueues` leaves out queues whose rows the caller comes back for itself.
  */
-export async function earliestPendingJobAt(): Promise<Date | null> {
+export async function earliestPendingJobAt(
+  exceptQueues: readonly string[] = []
+): Promise<Date | null> {
   const result = await db.execute(sql`
-    SELECT min(run_at) AS run_at FROM job_queue WHERE status = 'pending'${notPausedClause()}
+    SELECT min(run_at) AS run_at FROM job_queue
+    WHERE status = 'pending'${notInClause([...pausedQueues(), ...exceptQueues])}
   `)
   const rows = getExecuteRows<{ run_at: Date | string | null }>(result)
   const value = rows[0]?.run_at ?? null
@@ -172,6 +184,18 @@ export async function nextPendingJobAt(): Promise<Date | null> {
   const rows = getExecuteRows<{ run_at: Date | string | null }>(result)
   const value = rows[0]?.run_at ?? null
   return value === null ? null : asDate(value)
+}
+
+/** Does any of `queues` hold a row that has not finished? Paused queues do not count. */
+export async function hasUnfinishedJobs(queues: readonly string[]): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM job_queue
+      WHERE status IN ('pending', 'running')
+        AND queue = ANY(${textArray(queues)})${notPausedClause()}
+    ) AS unfinished
+  `)
+  return getExecuteRows<{ unfinished: boolean }>(result)[0]?.unfinished === true
 }
 
 export interface EnqueueJobInput {

@@ -94,7 +94,7 @@ export function upgradeJob(handler: JobHandler): JobHandler {
 
 /**
  * What startup runs for each workspace, after its own one-time backfills have
- * committed: enqueue the startup backfills and the background index builds,
+ * committed, and what a visit runs for a parked one (`jobs/parked-visits.ts`): enqueue the startup backfills and the background index builds,
  * then say whether the upgrade work is already done. Walks and builds run as
  * jobs; nothing here waits for them.
  */

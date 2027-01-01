@@ -299,6 +299,38 @@ would become the tick interval times the workspace count.
 A workspace whose database has not yet run the job-queue migration is
 **skipped with a warning**, not crash-looped.
 
+### A parked workspace is visited, not woken, for its upkeep
+
+A pooled worker parks a workspace nobody has used for a while: it has no loop, so
+nothing ticks its schedules. Some upkeep is owed all the same: last month's usage
+report (when hosted billing is configured), the background work of an upgrade
+(startup backfills and background indexes) and the page-view partition window.
+It falls due for every parked workspace at the same moment, and a loop started
+for it would start every schedule the workspace has.
+
+So the worker **visits** (`parked-visits.ts`). A visit reclaims expired leases,
+queues the upkeep under its usual dedupe keys, runs what is due on a pool of its
+own, and leaves the workspace parked. Claims, leases, `concurrency` and
+`fleetConcurrency` are those of a loop, so a visit racing a loop is safe.
+
+- **One at a time.** Each worker process has one visit in flight. The next one
+  starts after the longer of 30 seconds and four times the last visit, so a slow
+  database slows the lane. The refresh pass never waits for a visit.
+- **Once per reported month and process.** A visit that fails, or leaves upkeep
+  unfinished, is made again after an hour at the earliest; workspaces not yet
+  visited go first. Whether the report is done is read from its job row. A report
+  that failed for good is queued afresh by the next visit.
+- **No wake for its own rows.** What the visit queues does not ring the
+  scheduler (`withWorkSignalHeld`). What a handler enqueues does, and wakes the
+  workspace as it always would, including the delayed follow-up of a backfill.
+- **The clock is asked again.** A job can create a deadline (the report checks
+  plan limits), so the visit ends by recording when the workspace is next due.
+  Upkeep left pending does not count: the lane comes back for it.
+- **A wake wins.** A workspace that wakes before its visit is skipped. One that
+  wakes during it gets its loop at once, and the visit claims nothing more.
+- **Stopping waits.** `stopJobWorker()` starts no further visit and waits for the
+  one in flight, as it does for running jobs.
+
 ## 8. Configuration
 
 Read from `process.env` directly rather than through the zod config, matching
