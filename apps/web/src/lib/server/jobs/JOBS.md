@@ -189,7 +189,9 @@ restart does not replay one of everything. A job that sets `runOnFirstPass` runs
 that slot instead, and the dedupe key makes it a no-op when the slot already ran.
 `page-view-partitions` sets it: a parked workspace has no loop, so its partition
 window can run out while it sleeps, and the loop that wakes it must not wait for
-the next 02:30.
+the next 02:30. So does `workflow-sweep`, which sends the warning that a deadline
+is near: a workspace wakes a few minutes before one, and the next five-minute slot
+can come after it.
 
 The runner then sleeps to the next slot rather than re-asking every second — the
 schedule is deterministic, and a tick that finds nothing is pure traffic against
@@ -299,6 +301,25 @@ would become the tick interval times the workspace count.
 A workspace whose database has not yet run the job-queue migration is
 **skipped with a warning**, not crash-looped.
 
+### A worker that starts parks idle workspaces unopened
+
+When a worker starts, no workspace has a loop. It starts the loops of the
+workspaces in use and parks the idle ones as they are, without opening their
+databases. The **clock lane** (`clock-lane.ts`) then asks each parked one whether
+it has a delayed job or a deadline, and the workspace is woken in time for it.
+
+It asks one workspace at a time, in random order, with a rest of twice the last
+question, between half a second and 30 seconds, so a start does not open every
+idle database at once and a slow database slows the lane. A workspace that cannot
+answer, or takes longer than a minute, is woken. A slow answer never replaces a
+later one.
+
+The price is that work in an idle workspace that falls due before its turn waits
+for that turn, whether it was overdue at the start or came due since. With
+questions of half a second a turn is a second and a half, so 400 idle workspaces
+take about ten minutes, and longer when the database is slow. A job-wake still starts a parked loop at once, and a
+request that counts as use starts it on the next refresh pass.
+
 ### A parked workspace is visited, not woken, for its upkeep
 
 A pooled worker parks a workspace nobody has used for a while: it has no loop, so
@@ -350,8 +371,8 @@ own, and leaves the workspace parked.
   plan limits) or leave other work pending. So when a visit is left behind, and
   again when it ends, the worker asks when the workspace is next due. Work a
   hanging job commits after the first of these waits for the second.
-  Upkeep left pending does not count, there or when a starting worker decides
-  which idle workspaces to park: the lane comes back for it.
+  Upkeep left pending does not count, there or when the clock lane asks: the
+  visit lane comes back for it.
 - **A wake wins.** A workspace that wakes before its visit is skipped. One that
   wakes during it gets its loop at once, and the visit claims nothing more.
 - **Stopping waits.** `stopJobWorker()` starts no further visit and waits for
