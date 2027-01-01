@@ -1,3 +1,11 @@
+/**
+ * A background index build checks that its direct connection reached the
+ * workspace's own database, and builds on the session it checked.
+ *
+ * Real Postgres, on a database of this suite's own: `CREATE INDEX CONCURRENTLY`
+ * waits for every older transaction in its database, so on the shared test
+ * database it would wait on whatever other suites hold open.
+ */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import {
@@ -6,6 +14,11 @@ import {
   workspaceUuidFor,
 } from '@/lib/server/__tests__/workspace-scope'
 import { resetConfig } from '@/lib/server/config'
+import {
+  OWN_DATABASE_TIMEOUT_MS,
+  createOwnDatabase,
+  dropOwnDatabase,
+} from '@/lib/server/jobs/__tests__/own-database'
 import { claimById, enqueueJob } from '@/lib/server/jobs/job-queue'
 import { runJob } from '@/lib/server/jobs/runner'
 import {
@@ -21,9 +34,14 @@ import {
 } from '@/lib/server/workspaces/workspace-context'
 import { __setDeferredIndexSpecsForTests, buildDeferredIndex } from '../deferred-indexes'
 
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('@/lib/server/jobs/__tests__/own-database')
+  return claimOwnDatabase('index_connection')
+})
+
 // Two search paths give each endpoint its own settings row and index catalogue
-// entries on the same test database.
-const source = new URL(process.env.DATABASE_URL!)
+// entries in one database.
+const source = new URL(own.url)
 const sql = postgres(source.toString(), { max: 1, onnotice: () => {} })
 const owner = `idx_${process.pid}_${Date.now()}`
 const other = `${owner}_other`
@@ -71,6 +89,7 @@ async function expectClosed() {
 }
 
 beforeAll(async () => {
+  await createOwnDatabase(own)
   vi.stubEnv('BASE_URL', 'http://localhost:3000')
   vi.stubEnv('SECRET_KEY', 'test-secret-key-for-deferred-index-build-0123456789')
   vi.stubEnv('QUACKBACK_TENANCY', 'pooled')
@@ -90,16 +109,16 @@ beforeAll(async () => {
   }
   await sql.unsafe(`CREATE TABLE ${owner}.job_queue (LIKE public.job_queue INCLUDING ALL);
     CREATE TABLE ${owner}.kv_store (LIKE public.kv_store INCLUDING ALL)`)
-})
+}, OWN_DATABASE_TIMEOUT_MS)
 
 afterAll(async () => {
   await closeAllWorkspacePools()
-  for (const key of [owner, other]) await sql.unsafe(`DROP SCHEMA IF EXISTS ${key} CASCADE`)
   await sql.end()
   __setDeferredIndexSpecsForTests(null)
   vi.unstubAllEnvs()
   resetConfig()
-})
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 describe('a background index on a direct workspace connection', () => {
   it('refuses another workspace before creating its index and closes the connection', async () => {
@@ -150,7 +169,7 @@ describe('a background index on a direct workspace connection', () => {
   })
 
   it('does not replace a lost session during a build', async () => {
-    const pool = await openWorkspaceDirectPool(descriptor(owner), { indexBuild: true })
+    const pool = await openWorkspaceDirectPool(descriptor(owner))
     try {
       expect(pool.sql.options).toMatchObject({
         max: 1,

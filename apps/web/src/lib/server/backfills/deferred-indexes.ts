@@ -208,7 +208,7 @@ export async function deferredIndexBuildDue(): Promise<boolean> {
 
 async function openIndexBuildConnection() {
   if (isPooledTenancy()) {
-    return openWorkspaceDirectPool(requireWorkspaceScope().workspace, { indexBuild: true })
+    return openWorkspaceDirectPool(requireWorkspaceScope().workspace)
   }
   const direct = postgres(config.databaseUrl, { max: 1, connect_timeout: 15, onnotice: () => {} })
   return { sql: direct, close: () => direct.end({ timeout: 5 }).catch(() => {}) }
@@ -222,6 +222,8 @@ async function openIndexBuildConnection() {
 export async function buildDeferredIndex(spec: ConcurrentIndexSpec): Promise<void> {
   const { sql: direct, close } = await openIndexBuildConnection()
   try {
+    // A concurrent build can wait minutes for older snapshots to finish.
+    if (isPooledTenancy()) await direct`SET statement_timeout = 0`
     await ensureConcurrentIndexes(direct, [spec], (event) => {
       if (event.phase === 'start') {
         log.info(

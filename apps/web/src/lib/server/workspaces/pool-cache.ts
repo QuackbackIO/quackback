@@ -476,23 +476,17 @@ async function enforceCap(keepWorkspaceKey: string): Promise<void> {
 }
 
 /**
- * A workspace's own **direct** (session-mode) pool, outside this cache.
+ * One verified connection to a workspace's **direct** (session-mode) endpoint,
+ * for work that cannot go through a transaction pooler, such as a `CREATE INDEX
+ * CONCURRENTLY` that can take minutes.
  *
- * The job worker needs three things this cache cannot give it: the *direct*
- * endpoint (a transaction pooler accepts a `LISTEN` and delivers nothing), a
- * connection that is never evicted by request-traffic LRU pressure, and a
- * lifetime it controls. So it opens its own — but through this module, because
- * this is the layer that builds `Database` handles and, more importantly,
- * because the §3 assertion must be the *same* assertion. A second copy of a
- * fail-closed identity check is a second copy that can drift open.
+ * It opens through this module so that its identity check is the *same* check
+ * the request pool makes: a second copy of a fail-closed check can drift open.
  *
- * Deliberately NOT registered in `pools`: this handle is not a request pool, it
- * must not be handed to a request, and it must not be counted in the eviction
- * metric that measures whether idle workspaces can suspend.
+ * Deliberately NOT registered in `pools`: it must not be handed to a request or
+ * evicted by request traffic, and its caller closes it.
  *
- * Throws on refusal, exactly as `acquireWorkspacePool` does. The caller decides
- * what a refused workspace costs; for the job worker it costs that workspace its
- * loop and nothing else.
+ * Throws on refusal, exactly as `acquireWorkspacePool` does.
  */
 export interface DirectWorkspacePool {
   sql: postgres.Sql
@@ -502,23 +496,18 @@ export interface DirectWorkspacePool {
 }
 
 export async function openWorkspaceDirectPool(
-  workspace: WorkspaceDescriptor,
-  opts: { max?: number } | { indexBuild: true } = {}
+  workspace: WorkspaceDescriptor
 ): Promise<DirectWorkspacePool> {
   assertFleetDatabaseHost(workspace)
-  const build = 'indexBuild' in opts
   const sql: postgres.Sql = postgres(workspace.database.directUrl, {
-    max: build ? 1 : (opts.max ?? 1),
-    // A build stays on the verified session. If it disconnects, the job
-    // retries from verification instead of continuing on a replacement.
-    ...(build && {
-      max_lifetime: 0,
-      query_timeout: 0,
-      onclose: () => void close(),
-    }),
-    // An always-warm tier: letting the connection lapse would pay a reconnect on
-    // every wake, and the whole point of the doorbell is that work starts now.
+    // The work runs on the session that was verified: nothing rotates or times
+    // it out, and a lost one ends the handle, so the caller's work fails rather
+    // than carrying on over a replacement nobody checked.
+    max: 1,
     idle_timeout: 0,
+    max_lifetime: 0,
+    query_timeout: 0,
+    onclose: () => void close(),
     connect_timeout: 15,
     prepare: true,
     // As for the request pool: no runtime type lookup on a second connection.
@@ -531,8 +520,6 @@ export async function openWorkspaceDirectPool(
   }
   try {
     const secrets = await verifyWorkspaceDatabase(workspace, sql)
-    // A concurrent build can wait minutes for older snapshots to finish.
-    if (build) await sql`SET statement_timeout = 0`
     return {
       sql,
       db: createDbFromSql(sql, { logger: countingQueryLogger }),
