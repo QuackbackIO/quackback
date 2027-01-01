@@ -38,6 +38,7 @@ import {
   concurrencyFor,
   fleetConcurrencyFor,
   findJobDefinition,
+  isScheduled,
   isTerminalJobError,
   jobDefinitions,
   leaseMsFor,
@@ -409,10 +410,23 @@ export interface JobPool {
    * can start a second job on a concurrency-1 queue while that claim is in flight.
    */
   claimChain: Promise<void>
+  /** This pool's turn for scheduled work, while it has one (`takeTurn`). */
+  turn: Turn | null
+  /** The loop has stopped: it takes no turn and waits for none. */
+  closed: boolean
+  /** Called when a turn this pool was refused may be free. */
+  readonly onTurn?: () => void
 }
 
-export function createJobPool(): JobPool {
-  return { inFlight: new Map(), active: new Set(), claimChain: Promise.resolve() }
+export function createJobPool(opts: { onTurn?: () => void } = {}): JobPool {
+  return {
+    inFlight: new Map(),
+    active: new Set(),
+    claimChain: Promise.resolve(),
+    turn: null,
+    closed: false,
+    onTurn: opts.onTurn,
+  }
 }
 
 async function withClaimLock<T>(pool: JobPool, work: () => Promise<T>): Promise<T> {
@@ -468,6 +482,123 @@ function fleetFree(def: JobDefinition): number {
   return fleetConcurrencyFor(def) - (fleetInFlight.get(def.name) ?? 0)
 }
 
+/**
+ * Turns: how many workspaces may run scheduled work at once in this process.
+ *
+ * `fleetConcurrency` bounds one queue. Nothing in it bounds the sum, and a
+ * process that serves many workspaces finds every schedule of every one of them
+ * due after a pause in its database, each claim opening connections of its own.
+ * So a pool takes a turn before it claims from a scheduled queue and keeps it
+ * until the last job it started from one has settled. A workspace counts once
+ * however many of its jobs run, because its connection pool bounds what they can
+ * open.
+ *
+ * Only queues with a schedule need a turn. Every other queue is claimed whether
+ * or not one is free, so a reply or a webhook never waits behind a sweep.
+ *
+ * **A turn ends after `TURN_MAX_MS` even if its jobs still run.** A walk over a
+ * large table or a handler that hangs would otherwise hold back the per-minute
+ * sweeps of every other workspace. The pool needs a new turn for anything more it
+ * claims. So the limit is on starting work, not on work that runs long: a heavy
+ * queue sets its own `fleetConcurrency` for that.
+ *
+ * A refused pool waits in line and is called as turns free up. A call is a hint:
+ * a called pool may have stopped, fail its pass or find nothing to claim, so the
+ * line is called again shortly while turns stay free.
+ */
+interface Turn {
+  /** Claims and jobs that keep this turn. */
+  holds: number
+  expiry: ReturnType<typeof setTimeout>
+}
+
+const turns = new Set<Turn>()
+const turnLine = new Set<JobPool>()
+const DEFAULT_SCHEDULED_WORKSPACES = 16
+export const TURN_MAX_MS = 2 * 60_000
+const TURN_RECALL_MS = 250
+const TURN_LOG_INTERVAL_MS = 60_000
+let turnLoggedAt = Number.NEGATIVE_INFINITY
+let recall: ReturnType<typeof setTimeout> | null = null
+
+function scheduledWorkspaceLimit(): number {
+  return envInt('JOB_MAX_SCHEDULED_WORKSPACES', DEFAULT_SCHEDULED_WORKSPACES, 1, 10_000)
+}
+
+/** Keep this pool's turn for one more claim or job, or take one. Null, and a place in line, when none is free. */
+function takeTurn(pool: JobPool): Turn | null {
+  if (pool.closed) return null
+  if (pool.turn) {
+    pool.turn.holds += 1
+    return pool.turn
+  }
+  const limit = scheduledWorkspaceLimit()
+  if (turns.size >= limit) {
+    turnLine.add(pool)
+    const now = Date.now()
+    if (now - turnLoggedAt >= TURN_LOG_INTERVAL_MS) {
+      turnLoggedAt = now
+      log.info(
+        { event: 'job.scheduled_work_waiting', waiting: turnLine.size, limit },
+        'scheduled work is waiting for other workspaces to finish theirs'
+      )
+    }
+    return null
+  }
+  return openTurn(pool)
+}
+
+function openTurn(pool: JobPool): Turn {
+  turnLine.delete(pool)
+  const turn: Turn = { holds: 1, expiry: setTimeout(() => endTurn(pool, turn), TURN_MAX_MS) }
+  turn.expiry.unref?.()
+  turns.add(turn)
+  pool.turn = turn
+  return turn
+}
+
+function releaseTurn(pool: JobPool, turn: Turn): void {
+  turn.holds -= 1
+  if (turn.holds <= 0) endTurn(pool, turn)
+}
+
+/** Idempotent: a turn that expired ends again when its last job settles. */
+function endTurn(pool: JobPool, turn: Turn): void {
+  if (!turns.delete(turn)) return
+  clearTimeout(turn.expiry)
+  if (pool.turn === turn) pool.turn = null
+  callLine()
+}
+
+/** Call one waiting pool per free turn, and look again soon in case a call went unused. */
+function callLine(): void {
+  const limit = scheduledWorkspaceLimit()
+  let free = limit - turns.size
+  for (const next of turnLine) {
+    if (free-- <= 0) break
+    turnLine.delete(next)
+    next.onTurn?.()
+  }
+  // With every turn taken, the next one to end calls the line.
+  if (turnLine.size === 0 || turns.size >= limit || recall) return
+  recall = setTimeout(() => {
+    recall = null
+    callLine()
+  }, TURN_RECALL_MS)
+  recall.unref?.()
+}
+
+/** The pool's loop has stopped: leave the line and take no more turns. */
+export function closeJobPool(pool: JobPool): void {
+  pool.closed = true
+  turnLine.delete(pool)
+}
+
+function needsTurn(queue: string): boolean {
+  const def = findJobDefinition(queue)
+  return def !== undefined && isScheduled(def)
+}
+
 export function poolSize(pool: JobPool): number {
   let n = 0
   for (const count of pool.inFlight.values()) n += count
@@ -488,9 +619,14 @@ function queueSlots(pool: JobPool, def: JobDefinition) {
  * Candidate limits, not reservations against the overall worker cap. Empty
  * queues cost no slots. The database caps the rows actually claimed. A
  * paused queue (`QUACKBACK_DISABLED_JOBS`) asks for none, so its rows stay
- * `pending` with no attempt spent.
+ * `pending` with no attempt spent. `scheduled: false` leaves out the queues
+ * with a schedule, for a pool with no turn.
  */
-export function claimSpecsFor(pool: JobPool, config: RunnerConfig): QueueClaimSpec[] {
+export function claimSpecsFor(
+  pool: JobPool,
+  config: RunnerConfig,
+  opts: { scheduled: boolean } = { scheduled: true }
+): QueueClaimSpec[] {
   const budget = config.maxConcurrency - poolSize(pool)
   if (budget <= 0) return []
   const specs: QueueClaimSpec[] = []
@@ -500,6 +636,7 @@ export function claimSpecsFor(pool: JobPool, config: RunnerConfig): QueueClaimSp
   const start = queues.findIndex((def) => def.name === pool.lastQueueServed) + 1
   for (let i = 0; i < queues.length; i++) {
     const def = queues[(start + i) % queues.length]!
+    if (!opts.scheduled && isScheduled(def)) continue
     const slots = queueSlots(pool, def)
     const limit = Math.min(config.batchSize, budget, fleetFree(def))
     if (slots.workflowOnly && limit >= 1) {
@@ -536,44 +673,60 @@ export async function dispatchPass(opts: {
 }): Promise<DispatchResult> {
   const { pool } = opts
   return withClaimLock(pool, async () => {
-    const specs = claimSpecsFor(pool, opts.config)
-    if (specs.length === 0) return { claimed: 0, saturated: true }
-
-    const free = opts.config.maxConcurrency - poolSize(pool)
-    const capped = specs.reduce((sum, spec) => sum + spec.limit, 0) > free
-    for (const spec of specs) adjustFleet(spec.queue, spec.limit)
-    let jobs: ClaimedJob[] = []
+    // Nothing scheduled to ask for needs no turn.
+    const wanted = claimSpecsFor(pool, opts.config)
+    const turn = wanted.some((spec) => needsTurn(spec.queue)) ? takeTurn(pool) : null
     try {
-      jobs = await claimJobs({ specs, totalLimit: capped ? free : undefined })
+      return await claimAndStart(opts, turn)
     } finally {
-      // Return unfilled fleet reservations, all of them if the claim threw.
-      // Returned rows are ordered by id. Reconstruct the last turn from
-      // the largest count and the queue order, including a partial round.
-      const counts = new Map<string, number>()
-      for (const job of jobs) counts.set(job.queue, (counts.get(job.queue) ?? 0) + 1)
-      let round = 0
-      for (const spec of specs) {
-        const filled = counts.get(spec.queue) ?? 0
-        adjustFleet(spec.queue, filled - spec.limit)
-        if (capped && jobs.length === free && filled > 0 && filled >= round) {
-          pool.lastQueueServed = spec.queue
-          round = filled
-        }
+      // After the jobs it started took their own hold, so the turn is not lost between.
+      if (turn) releaseTurn(pool, turn)
+    }
+  })
+}
+
+async function claimAndStart(
+  opts: Parameters<typeof dispatchPass>[0],
+  turn: Turn | null
+): Promise<DispatchResult> {
+  const { pool } = opts
+  const specs = claimSpecsFor(pool, opts.config, { scheduled: turn !== null })
+  if (specs.length === 0) return { claimed: 0, saturated: true }
+
+  const free = opts.config.maxConcurrency - poolSize(pool)
+  const capped = specs.reduce((sum, spec) => sum + spec.limit, 0) > free
+  for (const spec of specs) adjustFleet(spec.queue, spec.limit)
+  let jobs: ClaimedJob[] = []
+  try {
+    jobs = await claimJobs({ specs, totalLimit: capped ? free : undefined })
+  } finally {
+    // Return unfilled fleet reservations, all of them if the claim threw.
+    // Returned rows are ordered by id. Reconstruct the last turn from
+    // the largest count and the queue order, including a partial round.
+    const counts = new Map<string, number>()
+    for (const job of jobs) counts.set(job.queue, (counts.get(job.queue) ?? 0) + 1)
+    let round = 0
+    for (const spec of specs) {
+      const filled = counts.get(spec.queue) ?? 0
+      adjustFleet(spec.queue, filled - spec.limit)
+      if (capped && jobs.length === free && filled > 0 && filled >= round) {
+        pool.lastQueueServed = spec.queue
+        round = filled
       }
     }
-    const workflowOnly = specs.some((spec) => spec.workflowOnly)
-    for (const job of jobs) {
-      startClaimedJob({
-        pool,
-        job,
-        run: opts.run,
-        onSettled: opts.onSettled,
-        fleetHeld: true,
-        workflowSlot: job.queue === 'events' && workflowOnly,
-      })
-    }
-    return { claimed: jobs.length, saturated: false }
-  })
+  }
+  const workflowOnly = specs.some((spec) => spec.workflowOnly)
+  for (const job of jobs) {
+    startClaimedJob({
+      pool,
+      job,
+      run: opts.run,
+      onSettled: opts.onSettled,
+      fleetHeld: true,
+      workflowSlot: job.queue === 'events' && workflowOnly,
+    })
+  }
+  return { claimed: jobs.length, saturated: false }
 }
 
 /**
@@ -597,6 +750,14 @@ export function startClaimedJob(opts: {
   if (opts.workflowSlot) pool.workflowSlotInUse = true
   if (!opts.counted) pool.inFlight.set(job.queue, (pool.inFlight.get(job.queue) ?? 0) + 1)
   if (!opts.fleetHeld) adjustFleet(job.queue, 1)
+  // The claim that brought a scheduled job here holds the turn; the job extends it.
+  // A claim can outlive its turn when the database stalls. Its jobs start anyway,
+  // so they are counted, over the limit if need be, and the rest wait for them.
+  let turn: Turn | null = null
+  if (needsTurn(job.queue)) {
+    if (pool.turn) pool.turn.holds += 1
+    turn = pool.turn ?? openTurn(pool)
+  }
   const promise = opts
     .run(job)
     .catch((err): 'failed' => {
@@ -611,6 +772,7 @@ export function startClaimedJob(opts: {
       releaseReservation(pool, job.queue)
       adjustFleet(job.queue, -1)
       pool.active.delete(promise)
+      if (turn) releaseTurn(pool, turn)
       opts.onSettled?.(job.queue, outcome)
     })
   pool.active.add(promise)
@@ -642,6 +804,8 @@ export async function startJobsById(opts: {
         fleetFree(def)
       )
       if (free < 1) continue
+      const turn = isScheduled(def) ? takeTurn(opts.pool) : null
+      if (isScheduled(def) && !turn) continue
       opts.pool.inFlight.set(peek.queue, (opts.pool.inFlight.get(peek.queue) ?? 0) + 1)
       adjustFleet(peek.queue, 1)
       let job: ClaimedJob | null = null
@@ -651,6 +815,7 @@ export async function startJobsById(opts: {
         if (!job) {
           releaseReservation(opts.pool, peek.queue)
           adjustFleet(peek.queue, -1)
+          if (turn) releaseTurn(opts.pool, turn)
         }
       }
       if (!job) continue
@@ -662,6 +827,7 @@ export async function startJobsById(opts: {
         counted: true,
         fleetHeld: true,
       })
+      if (turn) releaseTurn(opts.pool, turn)
       claimed += 1
     }
     return claimed
