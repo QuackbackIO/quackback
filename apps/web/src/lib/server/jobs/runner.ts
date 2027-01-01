@@ -594,6 +594,11 @@ export function closeJobPool(pool: JobPool): void {
   turnLine.delete(pool)
 }
 
+/** Was this pool refused a turn, and has it not been called since? */
+export function isWaitingForTurn(pool: JobPool): boolean {
+  return turnLine.has(pool)
+}
+
 function needsTurn(queue: string): boolean {
   const def = findJobDefinition(queue)
   return def !== undefined && isScheduled(def)
@@ -620,12 +625,12 @@ function queueSlots(pool: JobPool, def: JobDefinition) {
  * queues cost no slots. The database caps the rows actually claimed. A
  * paused queue (`QUACKBACK_DISABLED_JOBS`) asks for none, so its rows stay
  * `pending` with no attempt spent. `scheduled: false` leaves out the queues
- * with a schedule, for a pool with no turn.
+ * with a schedule, for a pool with no turn. `queues` leaves out every other queue.
  */
 export function claimSpecsFor(
   pool: JobPool,
   config: RunnerConfig,
-  opts: { scheduled: boolean } = { scheduled: true }
+  opts: { scheduled?: boolean; queues?: readonly string[] } = {}
 ): QueueClaimSpec[] {
   const budget = config.maxConcurrency - poolSize(pool)
   if (budget <= 0) return []
@@ -636,7 +641,8 @@ export function claimSpecsFor(
   const start = queues.findIndex((def) => def.name === pool.lastQueueServed) + 1
   for (let i = 0; i < queues.length; i++) {
     const def = queues[(start + i) % queues.length]!
-    if (!opts.scheduled && isScheduled(def)) continue
+    if (opts.scheduled === false && isScheduled(def)) continue
+    if (opts.queues && !opts.queues.includes(def.name)) continue
     const slots = queueSlots(pool, def)
     const limit = Math.min(config.batchSize, budget, fleetFree(def))
     if (slots.workflowOnly && limit >= 1) {
@@ -666,6 +672,8 @@ export interface DispatchResult {
 export async function dispatchPass(opts: {
   pool: JobPool
   config: RunnerConfig
+  /** Claim from these queues only. Absent: from every queue. */
+  queues?: readonly string[]
   /** Runs one job, in whatever workspace scope the caller owns. */
   run: (job: ClaimedJob) => Promise<'succeeded' | 'failed' | 'retrying'>
   /** Called as each job settles, so the loop can claim the freed slot at once. */
@@ -674,7 +682,7 @@ export async function dispatchPass(opts: {
   const { pool } = opts
   return withClaimLock(pool, async () => {
     // Nothing scheduled to ask for needs no turn.
-    const wanted = claimSpecsFor(pool, opts.config)
+    const wanted = claimSpecsFor(pool, opts.config, { queues: opts.queues })
     const turn = wanted.some((spec) => needsTurn(spec.queue)) ? takeTurn(pool) : null
     try {
       return await claimAndStart(opts, turn)
@@ -690,7 +698,10 @@ async function claimAndStart(
   turn: Turn | null
 ): Promise<DispatchResult> {
   const { pool } = opts
-  const specs = claimSpecsFor(pool, opts.config, { scheduled: turn !== null })
+  const specs = claimSpecsFor(pool, opts.config, {
+    scheduled: turn !== null,
+    queues: opts.queues,
+  })
   if (specs.length === 0) return { claimed: 0, saturated: true }
 
   const free = opts.config.maxConcurrency - poolSize(pool)
