@@ -486,7 +486,8 @@ async function enforceCap(keepWorkspaceKey: string): Promise<void> {
  * Deliberately NOT registered in `pools`: it must not be handed to a request or
  * evicted by request traffic, and its caller closes it.
  *
- * Throws on refusal, exactly as `acquireWorkspacePool` does.
+ * Throws on refusal, exactly as `acquireWorkspacePool` does. Like a request
+ * pool, it checks the address once: a lost connection reconnects to the same one.
  */
 export interface DirectWorkspacePool {
   sql: postgres.Sql
@@ -499,15 +500,12 @@ export async function openWorkspaceDirectPool(
   workspace: WorkspaceDescriptor
 ): Promise<DirectWorkspacePool> {
   assertFleetDatabaseHost(workspace)
-  const sql: postgres.Sql = postgres(workspace.database.directUrl, {
-    // The work runs on the session that was verified: nothing rotates or times
-    // it out, and a lost one ends the handle, so the caller's work fails rather
-    // than carrying on over a replacement nobody checked.
+  const sql = postgres(workspace.database.directUrl, {
+    // One session, which nothing rotates or times out while long work runs.
     max: 1,
     idle_timeout: 0,
     max_lifetime: 0,
     query_timeout: 0,
-    onclose: () => void close(),
     connect_timeout: 15,
     prepare: true,
     // As for the request pool: no runtime type lookup on a second connection.

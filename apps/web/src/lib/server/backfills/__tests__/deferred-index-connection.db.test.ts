@@ -3,8 +3,8 @@
  * workspace's own database, and builds on the session it checked.
  *
  * Real Postgres, on a database of this suite's own: `CREATE INDEX CONCURRENTLY`
- * waits for every older transaction in its database, so on the shared test
- * database it would wait on whatever other suites hold open.
+ * can wait for older snapshots in its database, so on the shared test database
+ * it would wait on whatever other suites hold open.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
@@ -21,11 +21,7 @@ import {
 } from '@/lib/server/jobs/__tests__/own-database'
 import { claimById, enqueueJob } from '@/lib/server/jobs/job-queue'
 import { runJob } from '@/lib/server/jobs/runner'
-import {
-  acquireWorkspacePool,
-  closeAllWorkspacePools,
-  openWorkspaceDirectPool,
-} from '@/lib/server/workspaces/pool-cache'
+import { acquireWorkspacePool, closeAllWorkspacePools } from '@/lib/server/workspaces/pool-cache'
 import { sealSecretKeyCanary } from '@/lib/server/workspaces/vendor/fleet-secrets'
 import { workspaceAppSecretVariable } from '@/lib/server/workspaces/vendor/workspace-secret-resolution'
 import {
@@ -166,25 +162,6 @@ describe('a background index on a direct workspace connection', () => {
     const [row] =
       await sql`SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(${`${owner}.${spec.name}`})`
     expect(row?.indisvalid).toBe(true)
-  })
-
-  it('does not replace a lost session during a build', async () => {
-    const pool = await openWorkspaceDirectPool(descriptor(owner))
-    try {
-      expect(pool.sql.options).toMatchObject({
-        max: 1,
-        prepare: true,
-        idle_timeout: 0,
-        query_timeout: 0,
-        max_lifetime: 0,
-      })
-      // Driver close() drops the socket but normally leaves the pool reusable.
-      await pool.sql.close()
-      await expectClosed()
-      await expect(pool.sql`SELECT 1`).rejects.toMatchObject({ code: 'CONNECTION_ENDED' })
-    } finally {
-      await pool.close()
-    }
   })
 
   it('closes the verified connection when the DDL fails', async () => {
