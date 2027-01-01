@@ -691,6 +691,7 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
   let parked = 0
   let woke = 0
   for (const workspace of workspaces) {
+    if (!running) break
     const key = workspace.workspaceKey
     const idle = isPastDormancyThreshold(workspace.lastActiveAt ?? null, now)
 
@@ -832,8 +833,11 @@ export async function startJobWorker(): Promise<void> {
   })
   visitLane = createParkedVisitLane({
     // Not before the clock lane has its answer: a visit can move it, and the later
-    // answer must be the one that is kept.
-    parked: () => listDormantWorkspaces().filter((key) => !clockLane?.isWaiting(key)),
+    // answer must be the one that is kept. Nor one about to wake: its loop does the upkeep.
+    parked: () =>
+      listDormantWorkspaces().filter(
+        (key) => !clockLane?.isWaiting(key) && !clockWakeDue(key, Date.now())
+      ),
     isParked,
     visit: async (workspaceKey, month, mayContinue) => {
       const { settled } = await visitParkedWorkspace({

@@ -198,14 +198,14 @@ it('runs the work waiting in each idle workspace once, in its own database, acro
     () => {
       for (const key of [ACTIVE, 'ws_overdue', 'ws_soon']) expect(runsOf(key)).toHaveLength(1)
       expect(new Set(opened)).toEqual(new Set(ALL))
+      // The snooze ended while no worker ran, so its workspace is awake.
+      expect(getJobWorkerStatus().workspaces.map((w) => w.workspaceKey)).toContain('ws_snooze')
     },
     { timeout: 20_000, interval: 50 }
   )
   expect(runsOf('ws_soon')[0]!.at).toBeGreaterThanOrEqual(soon.getTime() - 50)
 
-  // The snooze ended while no worker ran. Its workspace is awake, and its next minute reopens it.
-  expect(getJobWorkerStatus().workspaces.map((w) => w.workspaceKey)).toContain('ws_snooze')
-  // Only the clock is moved, a minute on, so the test does not wait for it.
+  // Its next minute reopens the conversation. Only the clock is moved, a minute on, so the test does not wait for it.
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 })
   await vi.waitFor(async () => expect(await conversationStatus('ws_snooze')).toEqual(['open']), {
     timeout: 10_000,
