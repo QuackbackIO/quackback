@@ -572,13 +572,15 @@ function endTurn(pool: JobPool, turn: Turn): void {
 
 /** Call one waiting pool per free turn, and look again soon in case a call went unused. */
 function callLine(): void {
-  let free = scheduledWorkspaceLimit() - turns.size
+  const limit = scheduledWorkspaceLimit()
+  let free = limit - turns.size
   for (const next of turnLine) {
     if (free-- <= 0) break
     turnLine.delete(next)
     next.onTurn?.()
   }
-  if (turnLine.size === 0 || recall) return
+  // With every turn taken, the next one to end calls the line.
+  if (turnLine.size === 0 || turns.size >= limit || recall) return
   recall = setTimeout(() => {
     recall = null
     callLine()
