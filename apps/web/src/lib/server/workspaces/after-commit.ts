@@ -72,9 +72,9 @@ const holds = new AsyncLocalStorage<SignalHold>()
 /**
  * Run `fn` without ringing the scheduler for the durable work it writes.
  *
- * For a caller that runs the rows itself as soon as `fn` returns: a visit to a
- * parked workspace (`jobs/parked-visits.ts`), where the signal would start the
- * job loop the visit exists to avoid. The rows are ordinary rows, so a loop
+ * For a caller that comes back for the rows itself: a visit to a parked
+ * workspace (`jobs/parked-visits.ts`), where the signal would start the job loop
+ * the visit exists to avoid. The rows are ordinary rows, so a loop
  * that starts anyway finds them on its poll.
  *
  * The hold ends when `fn` settles. Work that `fn` started and did not wait for

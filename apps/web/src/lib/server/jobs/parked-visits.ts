@@ -16,15 +16,20 @@
  * ## The lane
  *
  * Visits happen one at a time per process, beside the refresh pass rather than
- * inside it. The next one starts after a rest of {@link VISIT_REST_MIN_MS} or
- * {@link VISIT_REST_FACTOR} times the last visit, whichever is longer, so a
- * slow database slows the lane down.
+ * inside it. The next one starts after a rest of {@link VISIT_REST_FACTOR} times
+ * the last visit, between {@link VISIT_REST_MIN_MS} and {@link VISIT_REST_MAX_MS},
+ * so a slow database slows the lane down. A visit that runs longer than
+ * {@link VISIT_LIMIT_MS} claims nothing more and the lane stops waiting for it, so
+ * a job that hangs holds up no other workspace. Only then is a second visit in
+ * flight, and never to the same workspace.
  *
  * Each parked workspace is visited once per reported month by each worker
  * process: the month is what makes a new report due, and the build, which
  * decides the upgrade work, is fixed for a process. A visit that fails, or that
- * leaves upkeep unfinished, is made again {@link VISIT_RETRY_MS} later at the
- * earliest. Workspaces not yet visited go first, so retries never hold them up.
+ * leaves upkeep unfinished, is made again {@link VISIT_RETRY_MIN_MS} later at the
+ * earliest, and the wait doubles each time up to {@link VISIT_RETRY_MAX_MS}.
+ * Workspaces not yet visited go first, in random order so that two processes do
+ * not follow each other through the fleet.
  */
 import {
   enqueueUsageReport,
@@ -39,30 +44,53 @@ import { withWorkSignalHeld } from '@/lib/server/workspaces/after-commit'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
 import { latestSlotAtOrBefore, parseCron, slotKey } from './cron'
 import { maxAttemptsFor, runnableJobDefinitions } from './definitions'
-import { enqueueJob, findJobByDedupeKey, hasUnfinishedJobs, reapExpiredLeases } from './job-queue'
-import { awaitPool, createJobPool, dispatchPass, runJob, type RunnerConfig } from './runner'
+import {
+  enqueueJob,
+  findJobByDedupeKey,
+  hasUnfinishedJobs,
+  reapExpiredLeases,
+  type ClaimedJob,
+} from './job-queue'
+import {
+  awaitPool,
+  closeJobPool,
+  createJobPool,
+  dispatchPass,
+  isWaitingForTurn,
+  runJob,
+  type RunnerConfig,
+} from './runner'
 
 const log = logger.child({ component: 'parked-visits' })
 
-/** The shortest rest between two visits. */
-export const VISIT_REST_MIN_MS = 30_000
-/** A visit is followed by a rest at least this many times as long as it took. */
+/** A visit is followed by a rest this many times as long as it took, within the two bounds. */
 export const VISIT_REST_FACTOR = 4
-/** How long a workspace whose visit did not settle waits for the next one. */
-export const VISIT_RETRY_MS = 60 * 60_000
+export const VISIT_REST_MIN_MS = 30_000
+export const VISIT_REST_MAX_MS = 10 * 60_000
+/** How long the lane waits for one visit, and how long that visit may claim. */
+export const VISIT_LIMIT_MS = 10 * 60_000
+/** How long a workspace waits after a visit that did not settle. Doubles each time in a row. */
+export const VISIT_RETRY_MIN_MS = 60 * 60_000
+export const VISIT_RETRY_MAX_MS = 24 * 60 * 60_000
+/** How often a visit with no turn for scheduled work looks whether it was called. */
+const TURN_POLL_MS = 100
 /** The most claim rounds one visit makes. What is left waits for the next visit. */
 export const VISIT_MAX_ROUNDS = 50
 
+const BACKFILL_QUEUES = ['startup-backfill', 'ticket-frt-reconcile']
+const INDEX_QUEUE = 'deferred-index-build'
 const PARTITION_QUEUE = 'page-view-partitions'
 
+/** The background work of an upgrade: backfills, their follow-ups, and indexes. */
+const UPGRADE_QUEUES: readonly string[] = [...BACKFILL_QUEUES, INDEX_QUEUE]
+
 /**
- * The queues a visit enqueues into. A row left unfinished in one of these
- * brings the lane back; it does not wake the workspace.
+ * The queues a visit keeps up. A row left unfinished in one of these brings the
+ * lane back; it does not wake the workspace.
  */
 export const UPKEEP_QUEUES: readonly string[] = [
   USAGE_REPORT_QUEUE,
-  'startup-backfill',
-  'deferred-index-build',
+  ...UPGRADE_QUEUES,
   PARTITION_QUEUE,
 ]
 
@@ -70,60 +98,59 @@ export interface ParkedVisitLaneDeps {
   /** Workspaces that are parked. */
   parked: () => readonly string[]
   isParked: (workspaceKey: string) => boolean
-  /** Visit one workspace. True when its upkeep for `month` is settled. */
-  visit: (workspaceKey: string, month: string) => Promise<boolean>
+  /**
+   * Visit one workspace. True when its upkeep for `month` is settled.
+   * `mayContinue` turns false when the visit must claim nothing more.
+   */
+  visit: (workspaceKey: string, month: string, mayContinue: () => boolean) => Promise<boolean>
 }
 
 export interface ParkedVisitLane {
   /** The set of parked workspaces may have changed. `served` is the whole fleet. */
   notify(served: ReadonlySet<string>): void
-  /** Start no more visits, and wait for the one in flight. */
+  /** Start no more visits, and wait for those in flight. */
   stop(): Promise<void>
 }
 
 interface Visited {
   month: string
-  /** When to visit again. Absent once the month is settled. */
-  retryAt?: number
+  /** When to visit again, and the wait that led there. Absent once the month is settled. */
+  retry?: { at: number; waitMs: number }
 }
 
 export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLane {
   const visited = new Map<string, Visited>()
+  /** Visits not finished, including any the lane stopped waiting for. */
+  const inFlight = new Map<string, Promise<void>>()
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | null = null
-  let inFlight: Promise<void> | null = null
+  let waiting = false
   let restUntil = 0
 
   const nextWorkspace = (now: number, month: string): string | null => {
+    const fresh: string[] = []
     let retry: { key: string; at: number } | null = null
     for (const key of deps.parked()) {
-      if (!deps.isParked(key)) continue
+      if (inFlight.has(key) || !deps.isParked(key)) continue
       const prior = visited.get(key)
-      if (prior?.retryAt !== undefined) {
-        if (prior.retryAt <= now && (!retry || prior.retryAt < retry.at)) {
-          retry = { key, at: prior.retryAt }
-        }
+      if (prior?.retry) {
+        const { at } = prior.retry
+        if (at <= now && (!retry || at < retry.at)) retry = { key, at }
       } else if (prior?.month !== month) {
-        return key
+        fresh.push(key)
       }
     }
-    return retry?.key ?? null
+    return fresh[Math.floor(Math.random() * fresh.length)] ?? retry?.key ?? null
   }
 
-  const visitOne = async (workspaceKey: string, month: string): Promise<void> => {
-    const startedAt = Date.now()
-    let settled = false
-    try {
-      settled = await deps.visit(workspaceKey, month)
-    } catch (err) {
-      log.warn(
-        { err, workspace_key: workspaceKey, month },
-        'a visit to a parked workspace failed; trying again later'
-      )
+  const record = (workspaceKey: string, month: string, settled: boolean): void => {
+    if (settled) {
+      visited.set(workspaceKey, { month })
+      return
     }
-    const endedAt = Date.now()
-    visited.set(workspaceKey, settled ? { month } : { month, retryAt: endedAt + VISIT_RETRY_MS })
-    restUntil = endedAt + Math.max(VISIT_REST_MIN_MS, VISIT_REST_FACTOR * (endedAt - startedAt))
+    const last = visited.get(workspaceKey)?.retry?.waitMs
+    const waitMs = last ? Math.min(2 * last, VISIT_RETRY_MAX_MS) : VISIT_RETRY_MIN_MS
+    visited.set(workspaceKey, { month, retry: { at: Date.now() + waitMs, waitMs } })
   }
 
   /**
@@ -131,7 +158,7 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
    * nothing: the refresh pass notifies every minute, which is soon enough.
    */
   const arm = (): void => {
-    if (stopped || inFlight || timer) return
+    if (stopped || waiting || timer) return
     const now = Date.now()
     if (nextWorkspace(now, previousUtcMonth(new Date(now))) === null) return
     timer = setTimeout(start, Math.max(0, restUntil - now))
@@ -142,14 +169,48 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
     timer = null
     if (stopped) return
     // Chosen here and not when armed: the workspace may have woken meanwhile.
-    const now = Date.now()
-    const month = previousUtcMonth(new Date(now))
-    const workspaceKey = nextWorkspace(now, month)
+    const startedAt = Date.now()
+    const month = previousUtcMonth(new Date(startedAt))
+    const workspaceKey = nextWorkspace(startedAt, month)
     if (workspaceKey === null) return
-    inFlight = visitOne(workspaceKey, month).finally(() => {
-      inFlight = null
+
+    let mine = true
+    waiting = true
+    /** The lane stops waiting for this visit, because it ended or ran too long. */
+    const moveOn = (): void => {
+      if (!mine) return
+      mine = false
+      waiting = false
+      clearTimeout(limit)
+      const now = Date.now()
+      const rest = Math.max(VISIT_REST_MIN_MS, VISIT_REST_FACTOR * (now - startedAt))
+      restUntil = now + Math.min(rest, VISIT_REST_MAX_MS)
       arm()
-    })
+    }
+    const limit = setTimeout(() => {
+      log.warn(
+        { workspace_key: workspaceKey, month, limit_ms: VISIT_LIMIT_MS },
+        'a visit to a parked workspace is taking too long; visiting others meanwhile'
+      )
+      moveOn()
+    }, VISIT_LIMIT_MS)
+    limit.unref?.()
+
+    const visit = deps
+      .visit(workspaceKey, month, () => mine && !stopped)
+      .catch((err: unknown) => {
+        log.warn(
+          { err, workspace_key: workspaceKey, month },
+          'a visit to a parked workspace failed; trying again later'
+        )
+        return false
+      })
+      .then((settled) => {
+        record(workspaceKey, month, settled)
+        inFlight.delete(workspaceKey)
+        moveOn()
+      })
+    inFlight.set(workspaceKey, visit)
   }
 
   return {
@@ -161,7 +222,7 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
       stopped = true
       if (timer) clearTimeout(timer)
       timer = null
-      await inFlight
+      await Promise.all(inFlight.values())
     },
   }
 }
@@ -171,7 +232,7 @@ export interface ParkedVisit {
   /** The month whose usage report is due. */
   month: string
   config: RunnerConfig
-  /** False once the workspace has a loop, or the worker is stopping. */
+  /** False once the workspace has a loop, the visit ran too long, or the worker is stopping. */
   mayContinue: () => boolean
 }
 
@@ -186,6 +247,8 @@ export interface ParkedVisit {
 export async function visitParkedWorkspace(visit: ParkedVisit): Promise<{ settled: boolean }> {
   // Loaded before a workspace scope is open, so no module runs its top level in one.
   const { enqueueUpgradeWork } = await import('@/lib/server/backfills/upgrade-done')
+  const { backfillWorkDone } = await import('@/lib/server/backfills/batched')
+  const { pendingDeferredIndexes } = await import('@/lib/server/backfills/deferred-indexes')
   const { workspaceKey, month, config, mayContinue } = visit
   // As in a loop, the visit and each job in it get a request scope of their own,
   // so no job reads a setting another one memoized.
@@ -193,6 +256,14 @@ export async function visitParkedWorkspace(visit: ParkedVisit): Promise<{ settle
     runWithLogContext({ request_id: crypto.randomUUID(), route, workspace_key: workspaceKey }, () =>
       withWorkspaceScopeById(workspaceKey, 'queue', body)
     )
+
+  // An upgrade job enqueues its follow-up, which the lane comes back for, so it
+  // does not ring the scheduler either. Any other row it writes is found by the
+  // caller, which asks what the workspace has pending once the visit ends.
+  const run = (job: ClaimedJob) => {
+    const runInOwnScope = () => inOwnScope(`jobs:${job.queue}`, () => runJob(job))
+    return UPGRADE_QUEUES.includes(job.queue) ? withWorkSignalHeld(runInOwnScope) : runInOwnScope()
+  }
 
   return inOwnScope('jobs:parked-visit', async () => {
     if (!mayContinue()) return { settled: false }
@@ -214,26 +285,37 @@ export async function visitParkedWorkspace(visit: ParkedVisit): Promise<{ settle
       }
     })
 
-    const pool = createJobPool()
+    let called = false
+    const pool = createJobPool({ onTurn: () => void (called = true) })
     let claimed = 0
     let settled = false
     try {
       for (let round = 0; round < VISIT_MAX_ROUNDS && mayContinue(); round++) {
-        const pass = await dispatchPass({
-          pool,
-          config,
-          run: (job) => inOwnScope(`jobs:${job.queue}`, () => runJob(job)),
-        })
-        if (pass.claimed === 0) break
+        called = false
+        const pass = await dispatchPass({ pool, config, run })
         claimed += pass.claimed
         await awaitPool(pool)
+        if (pass.claimed > 0) continue
+        // Nothing is due, unless other workspaces have every turn for scheduled work.
+        if (!called && !isWaitingForTurn(pool)) break
+        while (!called && mayContinue()) {
+          await new Promise((resolve) => setTimeout(resolve, TURN_POLL_MS))
+        }
       }
+      // The upgrade work is asked about itself, not only its rows: a backfill whose
+      // migration is missing has no row, and one that failed for good has a spent one.
       settled =
-        queuedAll && (await usageReportSettled(month)) && !(await hasUnfinishedJobs(UPKEEP_QUEUES))
+        queuedAll &&
+        (await usageReportSettled(month)) &&
+        !(await hasUnfinishedJobs(UPKEEP_QUEUES)) &&
+        (!BACKFILL_QUEUES.every(isRunnable) || (await backfillWorkDone())) &&
+        (!isRunnable(INDEX_QUEUE) || (await pendingDeferredIndexes()).length === 0)
     } catch (err) {
       // Once jobs have run, the caller still has to ask what they left behind.
       if (claimed === 0) throw err
       log.warn({ err, month }, 'a visit to a parked workspace stopped early; trying again later')
+    } finally {
+      closeJobPool(pool)
     }
     log.info(
       {
@@ -288,5 +370,6 @@ async function queuePartitionUpkeep(): Promise<void> {
     dedupeKey: slotKey(def.name, slot),
     payload: { scheduledFor: slot.toISOString() },
     maxAttempts: maxAttemptsFor(def),
+    skipWhileSlotWaits: true,
   })
 }

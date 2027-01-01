@@ -599,6 +599,11 @@ export function closeJobPool(pool: JobPool): void {
   turnLine.delete(pool)
 }
 
+/** Was this pool refused a turn, and has it not been called since? */
+export function isWaitingForTurn(pool: JobPool): boolean {
+  return turnLine.has(pool)
+}
+
 function needsTurn(queue: string): boolean {
   const def = findJobDefinition(queue)
   return def !== undefined && isScheduled(def)

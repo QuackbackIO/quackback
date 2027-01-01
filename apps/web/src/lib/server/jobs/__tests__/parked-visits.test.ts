@@ -10,9 +10,12 @@ import { JOB_DEFINITIONS } from '../definitions'
 import {
   createParkedVisitLane,
   UPKEEP_QUEUES,
+  VISIT_LIMIT_MS,
   VISIT_REST_FACTOR,
+  VISIT_REST_MAX_MS,
   VISIT_REST_MIN_MS,
-  VISIT_RETRY_MS,
+  VISIT_RETRY_MAX_MS,
+  VISIT_RETRY_MIN_MS,
   type ParkedVisitLane,
 } from '../parked-visits'
 
@@ -29,7 +32,7 @@ let lane: ParkedVisitLane
 let parked: string[]
 let visits: Visit[]
 /** What each visit does; settles at once unless a test says otherwise. */
-let onVisit: (key: string) => Promise<boolean>
+let onVisit: (key: string, mayContinue: () => boolean) => Promise<boolean>
 
 const keys = () => visits.map((v) => v.key)
 const since = (visit: Visit) => visit.at - START.getTime()
@@ -45,21 +48,24 @@ async function runFor(ms: number, served = parked) {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(START)
+  // Always the first workspace not yet visited, so a test can name the order.
+  vi.spyOn(Math, 'random').mockReturnValue(0)
   parked = ['ws_a', 'ws_b', 'ws_c']
   visits = []
   onVisit = async () => true
   lane = createParkedVisitLane({
     parked: () => parked,
     isParked: (key) => parked.includes(key),
-    visit: (key, month) => {
+    visit: (key, month, mayContinue) => {
       visits.push({ key, month, at: Date.now() })
-      return onVisit(key)
+      return onVisit(key, mayContinue)
     },
   })
 })
 
 afterEach(async () => {
   await lane.stop()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -103,6 +109,76 @@ describe('the visit lane', () => {
     expect(peak).toBe(1)
   })
 
+  it('rests no longer than the cap after a long visit', async () => {
+    const long = 8 * MINUTE
+    onVisit = async () => {
+      await new Promise((resolve) => setTimeout(resolve, long))
+      return true
+    }
+    await runFor(30 * MINUTE)
+    expect(visits.map(since)).toEqual([0, long + VISIT_REST_MAX_MS])
+  })
+
+  it('leaves a visit that hangs behind, tells it to stop claiming, and waits for it on stop', async () => {
+    let release!: (settled: boolean) => void
+    let mayContinue!: () => boolean
+    onVisit = (key, may) => {
+      if (key !== 'ws_a') return Promise.resolve(true)
+      mayContinue = may
+      return new Promise((resolve) => (release = resolve))
+    }
+    await runFor(VISIT_LIMIT_MS - MINUTE)
+    expect(keys()).toEqual(['ws_a'])
+    expect(mayContinue()).toBe(true)
+
+    // Never visited twice at once, however long it hangs.
+    await runFor(5 * VISIT_RETRY_MIN_MS)
+    expect(mayContinue()).toBe(false)
+    expect(keys()).toEqual(['ws_a', 'ws_b', 'ws_c'])
+    expect(since(visits[1]!)).toBe(VISIT_LIMIT_MS + VISIT_REST_MAX_MS)
+
+    let stopped = false
+    const stopping = lane.stop().then(() => (stopped = true))
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(stopped).toBe(false)
+    release(true)
+    await stopping
+  })
+
+  it('takes the result of a visit it left behind', async () => {
+    parked = ['ws_a']
+    onVisit = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2 * VISIT_LIMIT_MS))
+      return true
+    }
+    await runFor(5 * VISIT_RETRY_MIN_MS)
+    expect(keys()).toEqual(['ws_a'])
+  })
+
+  it('doubles the wait after each visit in a row that does not settle, up to a day', async () => {
+    parked = ['ws_a']
+    onVisit = async () => false
+    const hours = () =>
+      visits.slice(1).map((v, i) => Math.round((v.at - visits[i]!.at) / VISIT_RETRY_MIN_MS))
+    await runFor(82 * 60 * MINUTE)
+    expect(hours()).toEqual([1, 2, 4, 8, 16, VISIT_RETRY_MAX_MS / VISIT_RETRY_MIN_MS, 24])
+
+    // Settled once, then a new month's visit fails: back to the first wait.
+    onVisit = async () => true
+    await runFor(25 * 60 * MINUTE)
+    visits = []
+    onVisit = async () => false
+    vi.setSystemTime(new Date('2026-11-01T00:00:30Z'))
+    await runFor(4 * 60 * MINUTE)
+    expect(hours()).toEqual([1, 2])
+  })
+
+  it('does not visit in the order the workspaces were parked', async () => {
+    vi.mocked(Math.random).mockReturnValue(0.99)
+    await runFor(5 * MINUTE)
+    expect(keys()).toEqual(['ws_c', 'ws_b', 'ws_a'])
+  })
+
   it('visits again when a new month is due', async () => {
     parked = ['ws_a']
     await runFor(MINUTE)
@@ -116,18 +192,18 @@ describe('the visit lane', () => {
     ['does not settle', () => Promise.resolve(false)],
   ])('comes back an hour after a visit that %s, and visits the others', async (_, outcome) => {
     onVisit = (key) => (key === 'ws_a' && visits.length === 1 ? outcome() : Promise.resolve(true))
-    await runFor(VISIT_RETRY_MS - MINUTE)
+    await runFor(VISIT_RETRY_MIN_MS - MINUTE)
     expect(keys()).toEqual(['ws_a', 'ws_b', 'ws_c'])
     await runFor(3 * MINUTE)
     expect(keys()).toEqual(['ws_a', 'ws_b', 'ws_c', 'ws_a'])
-    await runFor(3 * VISIT_RETRY_MS)
+    await runFor(3 * VISIT_RETRY_MIN_MS)
     expect(visits).toHaveLength(4)
   })
 
   it('visits a workspace for the first time before it retries another', async () => {
     parked = ['ws_a']
     onVisit = async () => false
-    await runFor(VISIT_RETRY_MS)
+    await runFor(VISIT_RETRY_MIN_MS)
     expect(keys()).toEqual(['ws_a'])
     parked = ['ws_a', 'ws_new']
     await runFor(2 * MINUTE)

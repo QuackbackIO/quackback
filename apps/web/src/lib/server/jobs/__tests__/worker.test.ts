@@ -265,6 +265,7 @@ afterEach(async () => {
     await handle.stop()
     handle = null
   }
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -784,6 +785,8 @@ describe('pooled job worker', () => {
 
       it('keeps refreshing, and wakes other workspaces, while a visit hangs', async () => {
         vi.useFakeTimers()
+        // The first workspace is the one visited.
+        vi.spyOn(Math, 'random').mockReturnValue(0)
         const dormancy = parkedFleet(3)
         let release!: () => void
         const hang = new Promise<void>((resolve) => (release = resolve))

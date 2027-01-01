@@ -40,6 +40,27 @@ vi.mock('@/lib/server/config', async (importOriginal) => {
     }),
   }
 })
+const ledger = vi.hoisted(() => ({ missing: new Set<string>() }))
+vi.mock('@/lib/server/fleet/schema-floor', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/server/fleet/schema-floor')>()
+  return {
+    ...real,
+    migrationAppliedIn: async (...args: Parameters<typeof real.migrationAppliedIn>) =>
+      !ledger.missing.has(args[1]) && real.migrationAppliedIn(...args),
+  }
+})
+const pools = vi.hoisted(() => [] as JobPool[])
+vi.mock('../runner', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../runner')>()
+  return {
+    ...real,
+    createJobPool: (...args: Parameters<typeof real.createJobPool>) => {
+      const pool = real.createJobPool(...args)
+      pools.push(pool)
+      return pool
+    },
+  }
+})
 vi.mock('@/lib/server/workspaces/resolver', () => ({
   listServedWorkspaces: async () => ({
     workspaces: [{ ...workspace(), lastActiveAt: new Date(0) }],
@@ -75,6 +96,7 @@ import {
   makeWorkspaceDescriptor,
   makeWorkspaceSecrets,
 } from '@/lib/server/__tests__/workspace-scope'
+import { BATCHED_BACKFILLS } from '@/lib/server/backfills/registry'
 import { __setBackfillsForTests } from '@/lib/server/backfills/batched'
 import { __setDeferredIndexSpecsForTests } from '@/lib/server/backfills/deferred-indexes'
 import {
@@ -88,9 +110,15 @@ import {
   runWithWorkspaceScope,
 } from '@/lib/server/workspaces/workspace-context'
 import { JOB_DEFINITIONS, __setJobDefinitionsForTests } from '../definitions'
-import { enqueueJob } from '../job-queue'
+import { enqueueJob, type ClaimedJob } from '../job-queue'
 import { UPKEEP_QUEUES, visitParkedWorkspace } from '../parked-visits'
-import { runnerConfig } from '../runner'
+import {
+  createJobPool,
+  isWaitingForTurn,
+  runnerConfig,
+  startClaimedJob,
+  type JobPool,
+} from '../runner'
 import { getJobWorkerStatus, startJobWorker, stopJobWorker } from '../worker'
 
 const MONTH = previousUtcMonth()
@@ -98,8 +126,45 @@ const MAIL = 'visit-mail'
 const mailed: string[] = []
 
 function workspace() {
-  return makeWorkspaceDescriptor(KEY)
+  const descriptor = makeWorkspaceDescriptor(KEY)
+  // Nothing listens there, so an index build, which opens a connection of its own, fails.
+  return {
+    ...descriptor,
+    database: { ...descriptor.database, directUrl: 'postgres://127.0.0.1:1/x' },
+  }
 }
+
+const MIGRATION = '0377_team_invite_sends'
+
+/** A backfill over a scratch table of its own. `onStep` runs in each batch. */
+async function oneBackfill(
+  name: string,
+  opts: { followUp?: false; onStep?: () => Promise<void> } = {}
+) {
+  const table = `parked_visit_${name}`
+  await createScratchTable(table)
+  await testSql().unsafe(`INSERT INTO ${table} (title) VALUES ('${name}-1')`)
+  const entry = sampleBackfill(name, {
+    requiresMigration: MIGRATION,
+    table,
+    followUp: opts.followUp,
+    walk: { onStep: opts.onStep },
+  })
+  __setBackfillsForTests([entry])
+  return entry
+}
+
+/** The upkeep jobs, each failing for good on its first error. */
+function oneAttemptEach() {
+  __setJobDefinitionsForTests(
+    JOB_DEFINITIONS.filter((d) => UPKEEP_QUEUES.includes(d.name)).map((d) => ({
+      ...d,
+      maxAttempts: 1,
+    }))
+  )
+}
+
+const settleTime = () => new Promise((resolve) => setTimeout(resolve, 300))
 
 const visit = (mayContinue = () => true) =>
   visitParkedWorkspace({ workspaceKey: KEY, month: MONTH, config: runnerConfig(), mayContinue })
@@ -119,6 +184,8 @@ beforeEach(async () => {
   report.months.length = 0
   report.onReport = null
   mailed.length = 0
+  ledger.missing.clear()
+  pools.length = 0
   __setBackfillsForTests([])
   __setDeferredIndexSpecsForTests([])
   __setJobDefinitionsForTests([
@@ -129,6 +196,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await stopJobWorker()
+  delete process.env.QUACKBACK_DISABLED_JOBS
+  delete process.env.JOB_MAX_SCHEDULED_WORKSPACES
   __setBackfillsForTests(null)
   __setDeferredIndexSpecsForTests(null)
   __setJobDefinitionsForTests(null)
@@ -224,4 +293,127 @@ describe('a visit to a parked workspace', () => {
     expect(mailed).toEqual([])
     expect((await rowsFor(MAIL)).map((r) => r.status)).toEqual(['pending'])
   })
+
+  it('parks a workspace with upkeep left pending when the worker starts', async () => {
+    report.onReport = () => Promise.reject(new Error('billing is away'))
+    await visit()
+    await testSql()`UPDATE job_queue SET run_at = now() - interval '1 hour' WHERE status = 'pending'`
+
+    await startJobWorker()
+    expect(getJobWorkerStatus()).toMatchObject({ workspaces: [], dormant: 1 })
+    await vi.waitFor(async () => expect((await reportRow())?.attempts).toBe(2))
+    await settleTime()
+    expect(getJobWorkerStatus()).toMatchObject({ workspaces: [], dormant: 1 })
+  })
+
+  it('leaves the follow-up of a backfill to a later visit, with the workspace parked', async () => {
+    await oneBackfill('followed')
+    await startJobWorker()
+    await vi.waitFor(async () =>
+      expect((await rowsFor('ticket-frt-reconcile')).map((r) => r.status)).toEqual(['pending'])
+    )
+    await settleTime()
+    expect(getJobWorkerStatus()).toMatchObject({ workspaces: [], dormant: 1 })
+
+    expect(await visit()).toEqual({ settled: false })
+    await testSql()`UPDATE job_queue SET run_at = now() WHERE status = 'pending'`
+    expect(await visit()).toEqual({ settled: true })
+  })
+
+  it('wakes the workspace for other work an upgrade job leaves pending', async () => {
+    const entry = await oneBackfill('mailing', { followUp: false })
+    __setBackfillsForTests([
+      {
+        ...entry,
+        step: async (tx) => {
+          const runAt = new Date(Date.now() + 60_000)
+          await enqueueJob({ queue: MAIL, runAt, executor: tx })
+        },
+      },
+    ])
+    await startJobWorker()
+    await vi.waitFor(() =>
+      expect(getJobWorkerStatus().workspaces.map((w) => w.workspaceKey)).toEqual([KEY])
+    )
+  })
+
+  it('is not settled while a backfill waits for its migration', async () => {
+    await oneBackfill('migrating', { followUp: false })
+    ledger.missing.add(MIGRATION)
+    expect(await visit()).toEqual({ settled: false })
+    expect(await rowsFor('startup-backfill')).toEqual([])
+    ledger.missing.clear()
+    expect(await visit()).toEqual({ settled: true })
+  })
+
+  it('is not settled by a backfill that failed for good, unless backfills are paused', async () => {
+    oneAttemptEach()
+    await oneBackfill('failing', {
+      followUp: false,
+      onStep: () => Promise.reject(new Error('the step failed')),
+    })
+    expect(await visit()).toEqual({ settled: false })
+    expect((await rowsFor('startup-backfill')).map((r) => r.status)).toEqual(['failed'])
+    process.env.QUACKBACK_DISABLED_JOBS = 'startup-backfill'
+    expect(await visit()).toEqual({ settled: true })
+  })
+
+  it('is not settled by an index build that failed for good, unless builds are paused', async () => {
+    oneAttemptEach()
+    __setDeferredIndexSpecsForTests([
+      {
+        name: 'parked_visit_idx',
+        concurrent: true,
+        ddl: 'CREATE INDEX CONCURRENTLY parked_visit_idx ON posts (id)',
+      },
+    ])
+    expect(await visit()).toEqual({ settled: false })
+    expect((await rowsFor('deferred-index-build')).map((r) => r.status)).toEqual(['failed'])
+    process.env.QUACKBACK_DISABLED_JOBS = 'deferred-index-build'
+    expect(await visit()).toEqual({ settled: true })
+  })
+
+  describe('with every turn for scheduled work taken', () => {
+    /** Another workspace's job, holding the only turn until it is released. */
+    function takeTheTurn(): () => void {
+      process.env.JOB_MAX_SCHEDULED_WORKSPACES = '1'
+      let release!: () => void
+      startClaimedJob({
+        pool: createJobPool(),
+        job: { queue: 'usage-report', jobId: 'job_elsewhere' } as ClaimedJob,
+        run: () => new Promise((resolve) => (release = () => resolve('succeeded'))),
+      })
+      pools.length = 0
+      return () => release()
+    }
+
+    it('waits for a turn and then runs the upkeep', async () => {
+      const release = takeTheTurn()
+      let done = false
+      const visiting = visit().finally(() => (done = true))
+      await settleTime()
+      expect(done).toBe(false)
+      expect(report.months).toEqual([])
+      release()
+      expect(await visiting).toEqual({ settled: true })
+      expect(report.months).toEqual([MONTH])
+    })
+
+    it('stops waiting, and leaves the line, when it may not continue', async () => {
+      const release = takeTheTurn()
+      let may = true
+      const visiting = visit(() => may)
+      await vi.waitFor(() => expect(pools.some(isWaitingForTurn)).toBe(true))
+      may = false
+      expect(await visiting).toEqual({ settled: false })
+      expect(pools.some(isWaitingForTurn)).toBe(false)
+      release()
+    })
+  })
+})
+
+it('a visit keeps up the follow-up queue of every backfill', () => {
+  const queues = BATCHED_BACKFILLS.flatMap((b) => (b.followUp ? [b.followUp.queue] : []))
+  expect(queues.length).toBeGreaterThan(0)
+  expect(UPKEEP_QUEUES).toEqual(expect.arrayContaining(queues))
 })

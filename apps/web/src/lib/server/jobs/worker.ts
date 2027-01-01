@@ -586,13 +586,14 @@ function isParked(workspaceKey: string): boolean {
 async function visitAndRecord(
   workspaceKey: string,
   month: string,
-  cfg: RunnerConfig
+  cfg: RunnerConfig,
+  mayContinue: () => boolean
 ): Promise<boolean> {
   const { settled } = await visitParkedWorkspace({
     workspaceKey,
     month,
     config: cfg,
-    mayContinue: () => running && isParked(workspaceKey),
+    mayContinue: () => mayContinue() && running && isParked(workspaceKey),
   })
   if (!running || !isParked(workspaceKey)) return settled
   const clock = await probeClockWork(workspaceKey, Date.now(), UPKEEP_QUEUES)
@@ -684,7 +685,10 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       continue
     }
 
-    const clock = await probeClockWork(key, now)
+    // With no loop there is nothing to keep running for upkeep left pending: the
+    // lane comes back for it once the workspace is parked. Counting it would start
+    // every such loop in one pass when a worker starts.
+    const clock = await probeClockWork(key, now, loops.has(key) ? [] : UPKEEP_QUEUES)
     let didPark = false
     await withLoopSet(() => {
       const existing = loops.get(key)
@@ -781,7 +785,8 @@ export async function startJobWorker(): Promise<void> {
   visitLane = createParkedVisitLane({
     parked: listDormantWorkspaces,
     isParked,
-    visit: (workspaceKey, month) => visitAndRecord(workspaceKey, month, cfg),
+    visit: (workspaceKey, month, mayContinue) =>
+      visitAndRecord(workspaceKey, month, cfg, mayContinue),
   })
   await refreshWorkspaceLoops(cfg)
   scheduleWorkspaceRefresh(cfg)
