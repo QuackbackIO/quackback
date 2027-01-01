@@ -29,6 +29,7 @@ import {
   ticketStatuses,
   conversationMessages,
   ticketConversations,
+  ticketSubscriptions,
   principal,
   teams,
   type Ticket,
@@ -57,7 +58,7 @@ import type { PermissionKey } from '@/lib/shared/permissions'
 import { assertInboxAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getTeam } from '@/lib/server/domains/teams'
-import { NotFoundError, ForbiddenError } from '@/lib/shared/errors'
+import { NotFoundError, ValidationError, ForbiddenError } from '@/lib/shared/errors'
 import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import { logger } from '@/lib/server/logger'
 import { priorityRankSql } from '@/lib/server/utils/priority-rank'
@@ -70,7 +71,12 @@ import {
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { ticketSlaDueAt } from '@/lib/shared/inbox/items'
 import { getStageLabels } from '../settings/settings.tickets'
-import { emitTicketStatusChanged, emitTicketAssigned } from './ticket.webhooks'
+import {
+  emitTicketStatusChanged,
+  emitTicketAssigned,
+  emitTicketUpdated,
+  emitTicketPriorityChanged,
+} from './ticket.webhooks'
 import { buildTicketContext, ticketToDTO, ticketRowToDTO } from './ticket.dto'
 import { recordTicketActivity, statusMovedSince } from './ticket-activity.service'
 import { safeSubscribeToTicket } from './ticket-subscription.service'
@@ -427,6 +433,17 @@ export async function listTickets(
           ? eq(tickets.requesterPrincipalId, filter.requesterPrincipalId)
           : undefined,
         filter.companyId ? eq(tickets.companyId, filter.companyId) : undefined,
+        // Watching: a subscription row, muted or not, on
+        // ticket_subscriptions_principal_idx.
+        filter.watcherPrincipalId
+          ? inArray(
+              tickets.id,
+              db
+                .select({ id: ticketSubscriptions.ticketId })
+                .from(ticketSubscriptions)
+                .where(eq(ticketSubscriptions.principalId, filter.watcherPrincipalId))
+            )
+          : undefined,
         searchCondition,
         // In mention order the joined table already is this set.
         mentioned && !mentionTimes ? ticketsMentioningSql(mentioned) : undefined,
@@ -1070,7 +1087,8 @@ export async function setTicketPriority(
   const now = new Date()
   const patch: Partial<Ticket> = { priority, updatedAt: now }
   const [updated] = await db.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
-  // Durable timeline record (fire-and-forget); a no-op re-set records nothing.
+  // Durable timeline record and webhook (fire-and-forget); a no-op re-set
+  // records and fires nothing.
   if (existing.priority !== priority) {
     recordTicketActivity({
       ticketId: id,
@@ -1078,7 +1096,50 @@ export async function setTicketPriority(
       type: 'priority.changed',
       metadata: { from: existing.priority, to: priority },
     })
+    void emitTicketPriorityChanged(actor, updated, existing.priority)
   }
+  // Realtime signal (unified inbox §3.2, M3).
+  return publishTicketUpdated(updated)
+}
+
+/** The longest ticket title, matching createTicketSchema's title bound. */
+export const TICKET_TITLE_MAX_LENGTH = 300
+
+/**
+ * Rename a ticket. Gated like priority (TICKET_SET_STATUS: the ticket's
+ * triage properties share one permission). The title is trimmed; an empty
+ * or over-long title is refused. A rename to the same title is a no-op that
+ * records no activity and fires no event, but still returns the DTO.
+ */
+export async function setTicketTitle(
+  id: TicketId,
+  title: string,
+  actor: Actor
+): Promise<TicketDTO> {
+  assertCan(actor, PERMISSIONS.TICKET_SET_STATUS, 'rename this ticket')
+  const next = title.trim()
+  if (!next) throw new ValidationError('VALIDATION_ERROR', 'A ticket needs a title')
+  if (next.length > TICKET_TITLE_MAX_LENGTH) {
+    throw new ValidationError(
+      'VALIDATION_ERROR',
+      `A ticket title can be at most ${TICKET_TITLE_MAX_LENGTH} characters`
+    )
+  }
+  const existing = await assertTicketVisible(id, actor)
+  if (existing.title === next) return ticketRowToDTO(existing)
+
+  const [updated] = await db
+    .update(tickets)
+    .set({ title: next, updatedAt: new Date() })
+    .where(eq(tickets.id, id))
+    .returning()
+  recordTicketActivity({
+    ticketId: id,
+    principalId: actor.principalId,
+    type: 'title.changed',
+    metadata: { from: existing.title, to: next },
+  })
+  void emitTicketUpdated(actor, updated, existing.title)
   // Realtime signal (unified inbox §3.2, M3).
   return publishTicketUpdated(updated)
 }

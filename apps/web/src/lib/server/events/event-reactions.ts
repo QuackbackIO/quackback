@@ -58,6 +58,8 @@ export const EVENT_REACTIONS = {
     'ticket-first-response': ['message.created', 'message.deleted'],
     // Reconcile the assistant's score and resolution against the original survey.
     'assistant-csat-confirm': ['conversation.csat_submitted', 'conversation.csat_changed'],
+    // A ticket opened from a GitHub issue closes or reopens that issue.
+    'github-issue-state': ['ticket.status_changed'],
   },
   [EVENT_SUMMARIES_QUEUE]: {
     // Summarize a closed conversation for future assistant grounding.
@@ -107,7 +109,8 @@ export function reactionQueuesFor(type: string): ReactionQueue[] {
  * that throws then fails the job, which retries the event's reactions on that
  * queue. They are idempotent against repeat delivery. SLA recording and CSAT
  * confirmation propagate errors to the worker for retry. Pair-ticket reopen,
- * ticket first-response recomputation and summaries log their own failures.
+ * ticket first-response recomputation, the GitHub issue state and summaries log
+ * their own failures.
  *
  * The reactions share a deadline (REACTION_DEADLINE_MS). Past it the job fails
  * and its signal aborts. A reaction that cannot be cancelled (a database call)
