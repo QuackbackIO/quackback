@@ -501,6 +501,18 @@ describe('emailHook', () => {
       expect(result.shouldRetry).toBe(false)
     })
 
+    it('omits bound values from the failed delivery', async () => {
+      mockNewCommentEmail.mockRejectedValueOnce(
+        new Error('Failed query: select $1\nparams: private-9fb4')
+      )
+      const result = await emailHook.run(commentCreatedEvent, baseTarget, {
+        ...baseConfig,
+        commenterName: 'X',
+        commentPreview: 'Y',
+      })
+      expect(result.error).toBe('Failed query: select $1')
+    })
+
     it('returns failure without retry for non-retryable errors', async () => {
       mockNewCommentEmail.mockRejectedValue(new Error('Invalid template'))
 

@@ -119,7 +119,7 @@ function bodyUnchanged(
  * events, so an edit shown there needs its own push: to the message's ticket,
  * or to the customer ticket paired with its conversation.
  */
-async function publishTicketThreadEdit(message: ConversationMessage): Promise<void> {
+export async function publishTicketThreadEdit(message: ConversationMessage): Promise<void> {
   let ticketId = message.ticketId
   if (!ticketId && message.conversationId) {
     const { resolvePairTicketIdForConversation } =

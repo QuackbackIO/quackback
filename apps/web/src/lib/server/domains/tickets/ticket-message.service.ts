@@ -493,6 +493,10 @@ export async function emitPairTicketReplied(
   const updatedAt = new Date(message.createdAt)
   await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticketId))
   const ticket = { ...(await loadTicketOr404(ticketId)), updatedAt }
+  if (actor.principalId && actor.principalId === ticket.requesterPrincipalId) {
+    await safeSubscribeToTicket(actor.principalId, ticketId, 'requester')
+  }
+  await publishTicketMessage(ticket, message, false)
   await emitTicketReplied(actor, ticket, message)
 }
 

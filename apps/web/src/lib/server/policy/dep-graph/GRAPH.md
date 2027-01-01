@@ -16,6 +16,7 @@ Nodes (7): apps/web, packages/cli, packages/db, packages/email, packages/ids, pa
 | apps/web | packages/ids | declared + imported |
 | apps/web | packages/logger | declared + imported |
 | packages/db | packages/ids | declared + imported |
+| packages/db | packages/logger | declared + imported |
 | packages/email | packages/logger | declared + imported |
 
 Hard rule (test-enforced, not just snapshotted): no package imports app code.
@@ -247,6 +248,7 @@ Edges (277):
 - plan-limits -> billing
 - plan-limits -> channel-accounts
 - plan-limits -> platform-credentials
+- plan-limits -> principals
 - plan-limits -> settings
 - posts -> activity
 - posts -> ai

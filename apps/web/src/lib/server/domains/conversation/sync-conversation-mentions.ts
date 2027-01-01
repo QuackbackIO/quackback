@@ -30,7 +30,7 @@
 import { db, conversationMessageMentions, principal, and, eq, inArray } from '@/lib/server/db'
 import { dispatchConversationNoteMentioned } from '@/lib/server/events/dispatch'
 import type { EventActor } from '@/lib/server/events/types'
-import { truncate } from '@/lib/shared/utils/string'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import type { TiptapContent } from '@/lib/shared/schemas/posts'
 import type { ConversationMessageId, ConversationId, PrincipalId } from '@quackback/ids'
@@ -126,9 +126,10 @@ export async function syncConversationMessageMentions(
       conversationMessageId,
       mentionedPrincipalIds: toNotify,
       authorName,
-      preview: truncate(
+      preview: firstCharacters(
         commentPlainText({ content: input.content, contentJson: input.contentJson }),
-        NOTE_PREVIEW_MAX
+        NOTE_PREVIEW_MAX,
+        '...'
       ),
     })
   } catch (err) {

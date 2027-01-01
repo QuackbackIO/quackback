@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
  * each dial of a streamed turn (whose AG-UI lifecycle the route owns), gets a
  * fresh id, which is what the 0.x engine minted on its own.
  */
-export function oneShotThreadId(): string {
-  return randomUUID()
+export function oneShotChatOptions() {
+  // TanStack's default logger prints raw provider errors and tool arguments.
+  return { threadId: randomUUID(), debug: false }
 }
