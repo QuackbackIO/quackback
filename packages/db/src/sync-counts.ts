@@ -6,6 +6,7 @@
  *
  * Usage: bun run db:sync-counts
  */
+import { databaseErrorForLog } from '@quackback/logger/errors'
 import { config } from 'dotenv'
 config({ path: '../../.env', quiet: true })
 
@@ -76,6 +77,6 @@ async function syncCommentCounts() {
 }
 
 syncCommentCounts().catch((error) => {
-  console.error('❌ Sync failed:', error)
+  console.error('❌ Sync failed:', databaseErrorForLog(error) ?? error)
   process.exitCode = 1
 })

@@ -3,6 +3,7 @@
  * detach it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ParkedVisit } from '../parked-visits'
 
 const POLL_MS = 50
 const REAP_MS = POLL_MS * 4
@@ -46,6 +47,7 @@ interface ClaimPlan {
   lookAheads?: number
   /** `Date.now()` at every dispatch pass, when provided. */
   passTimes?: number[]
+  scopeError?: Error
   /** Delays applied to successive workspace scope entries. */
   scopeDelaysMs?: number[]
   /** Run as a single-workspace install (no registry, no workspace scopes). */
@@ -56,6 +58,8 @@ interface ClaimPlan {
   jobsPerPass?: number
   /** Called inside every job the loop runs, in the context the job runs in. */
   onJob?: (jobId: string) => Promise<void>
+  /** The pools the loops made, each with the call it gets when a turn frees up. */
+  pools?: Array<{ onTurn?: () => void; closed?: boolean }>
 }
 
 interface DormancyPlan {
@@ -64,11 +68,15 @@ interface DormancyPlan {
   /** What the standing-work probe finds in the workspace database. */
   pendingJobAt: Date | null
   deadlineAt: Date | null
-  /** Hosted billing configured, and whether queueing last month's usage report inserts a job. */
-  hosted?: boolean
-  reportInserted?: boolean
-  /** Months queued by the dormant usage-report catch-up, per workspace. */
-  reportsQueued?: Array<[string, string]>
+  /** A pending row in a queue the visits own, which only the full probe sees. */
+  pendingUpkeepAt?: Date
+  /** Answers the deadline question instead of `deadlineAt`, when provided. */
+  onDeadline?: () => Promise<Date | null>
+  /** Every workspace asked for its deadline, in order, when provided. */
+  asked?: Array<{ workspaceKey: string; at: number }>
+  /** Every visit made, when provided, and what each one does. */
+  visits?: Array<{ workspaceKey: string; month: string; at: number }>
+  onVisit?: (visit: ParkedVisit) => Promise<{ settled: boolean }>
 }
 
 async function bootJobWorker(
@@ -120,10 +128,21 @@ async function bootJobWorker(
   }))
   vi.doMock('../deadlines', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../deadlines')>()),
-    earliestWorkspaceDeadline: async () => dormancy?.deadlineAt ?? null,
+    earliestWorkspaceDeadline: async () => {
+      if (dormancy?.asked) {
+        const { getLogContext } = await import('@/lib/server/log-context')
+        const scope = getLogContext() as { scope_workspace?: string } | undefined
+        dormancy.asked.push({ workspaceKey: scope?.scope_workspace ?? '', at: Date.now() })
+      }
+      if (dormancy?.onDeadline) return dormancy.onDeadline()
+      return dormancy?.deadlineAt ?? null
+    },
   }))
   vi.doMock('../job-queue', () => ({
-    earliestPendingJobAt: async () => dormancy?.pendingJobAt ?? null,
+    earliestPendingJobAt: async (exceptQueues: readonly string[] = []) =>
+      dormancy?.pendingJobAt ??
+      (exceptQueues.includes('usage-report') ? null : dormancy?.pendingUpkeepAt) ??
+      null,
     nextPendingJobAt: async () => {
       plan.lookAheads = (plan.lookAheads ?? 0) + 1
       // Mirrors the query: only a job not yet due.
@@ -133,29 +152,27 @@ async function bootJobWorker(
     },
     isMissingJobQueue: () => false,
   }))
-  vi.doMock('@/lib/server/domains/billing/usage-report', () => ({
-    isHostedBillingConfigured: () => Boolean(dormancy?.hosted),
-    previousUtcMonth: () => '2026-08',
-    enqueueUsageReport: async ({ month }: { month: string }) => ({
-      inserted: Boolean(dormancy?.reportInserted),
-      month,
-    }),
+  vi.doMock('../parked-visits', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../parked-visits')>()),
+    visitParkedWorkspace: async (visit: ParkedVisit) => {
+      const { workspaceKey, month } = visit
+      dormancy?.visits?.push({ workspaceKey, month, at: Date.now() })
+      return (await dormancy?.onVisit?.(visit)) ?? { settled: true }
+    },
   }))
   vi.doMock('@/lib/server/workspaces/fleet', () => ({
     withWorkspaceScopeById: async (id: string, _origin: string, body: () => Promise<unknown>) => {
+      if (plan.scopeError) throw plan.scopeError
       const delay = plan.scopeDelaysMs?.shift()
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       // As the real scope does: a child of the active context that copies its
       // fields (a request memo included) forward and carries the workspace.
       const { getLogContext, runWithLogContext } = await import('@/lib/server/log-context')
       const parent = getLogContext()
-      const out = (await runWithLogContext(
+      return runWithLogContext(
         { ...(parent ?? { request_id: 'scope' }), scope_workspace: id },
         body
-      )) as { month?: string } | undefined
-      if (out && typeof out === 'object' && 'month' in out && out.month)
-        dormancy?.reportsQueued?.push([id, out.month])
-      return out
+      )
     },
   }))
   vi.doMock('@/lib/server/events/event-dispatch-queue', () => ({
@@ -172,7 +189,14 @@ async function bootJobWorker(
       retentionMs: 7 * 24 * 60 * 60 * 1000,
       maxConcurrency: 4,
     }),
-    createJobPool: () => ({}),
+    createJobPool: (poolOpts: { onTurn?: () => void } = {}) => {
+      const pool = { ...poolOpts }
+      plan.pools?.push(pool)
+      return pool
+    },
+    closeJobPool: (pool: { closed?: boolean }) => {
+      pool.closed = true
+    },
     poolSize: () => 0,
     createScheduleState: (opts?: unknown) => {
       plan.scheduleStates?.push(opts)
@@ -255,7 +279,18 @@ afterEach(async () => {
     await handle.stop()
     handle = null
   }
+  vi.restoreAllMocks()
   vi.useRealTimers()
+})
+
+it('omits bound values from the quarantined workspace detail', async () => {
+  vi.useFakeTimers()
+  handle = await bootJobWorker({
+    claimed: 0,
+    scopeError: new Error('Failed query: select $1\nparams: private-9fb4'),
+  })
+  const { listQuarantinedWorkspaces } = await import('@/lib/server/workspaces/quarantine')
+  expect(listQuarantinedWorkspaces()[0].detail).toBe('Failed query: select $1')
 })
 
 /**
@@ -498,6 +533,23 @@ describe('pooled job worker', () => {
       expect(plan.ticks).toBe(2)
     })
 
+    it('wakes when a turn for scheduled work frees up, and closes its pool when it stops', async () => {
+      idleAt(T0)
+      const plan: ClaimPlan = { claimed: 0, pollMs: 60_000, passTimes: [], pools: [] }
+      handle = await bootJobWorker(plan)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(plan.passTimes).toHaveLength(1)
+
+      plan.pools![0]!.onTurn!()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(plan.passTimes![1]).toBe(T0 + 5_000)
+
+      expect(plan.pools![0]!.closed).toBeUndefined()
+      await handle.stop()
+      handle = null
+      expect(plan.pools![0]!.closed).toBe(true)
+    })
+
     it('never sleeps past the poll interval', async () => {
       idleAt(T0)
       const plan: ClaimPlan = { claimed: 0, pollMs: 1_000, slotEveryMs: 60_000, passTimes: [] }
@@ -601,6 +653,159 @@ describe('pooled job worker', () => {
       expect(handle.dormant()).toBe(1)
     })
 
+    it('starts the loops in use before it opens any idle workspace, then asks those at a pace', async () => {
+      vi.useFakeTimers()
+      const startedAt = Date.now()
+      const dormancy: DormancyPlan = {
+        workspaces: [
+          ...Array.from({ length: 20 }, (_, i) => idle(`ws_idle_${i}`)),
+          live(WORKSPACE_KEY),
+        ],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+        // A visit asks as well once it ends. This one does not end during the test.
+        onVisit: () =>
+          new Promise((resolve) => setTimeout(() => resolve({ settled: true }), 30_000)),
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      expect(handle.loops()).toEqual([WORKSPACE_KEY])
+      expect(handle.dormant()).toBe(20)
+      expect(dormancy.asked!.length).toBeLessThanOrEqual(1)
+
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(new Set(dormancy.asked!.map((a) => a.workspaceKey)).size).toBe(20)
+      const gaps = dormancy.asked!.slice(1).map((a, i) => a.at - dormancy.asked![i]!.at)
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(500)
+      expect(dormancy.asked![0]!.at - startedAt).toBeLessThan(1_000)
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    it('visits no workspace that has not been asked yet', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_idle_0'), idle('ws_idle_1')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        visits: [],
+      }
+      // The first question is answered after two seconds, the second from six to 56 seconds.
+      handle = await bootJobWorker({ claimed: 0, scopeDelaysMs: [2_000, 0, 50_000] }, dormancy)
+      await vi.advanceTimersByTimeAsync(50_000)
+      expect(dormancy.visits!.map((v) => v.workspaceKey)).toEqual(['ws_idle_0'])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(dormancy.visits!.map((v) => v.workspaceKey)).toEqual(['ws_idle_0', 'ws_idle_1'])
+    })
+
+    it('drops a slow answer from before the workspace was parked anew', async () => {
+      vi.useFakeTimers()
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+      }
+      // The first question takes 50 seconds, and finds nothing due.
+      let first = true
+      dormancy.onDeadline = async () => {
+        if (!first) return dormancy.deadlineAt
+        first = false
+        await new Promise((resolve) => setTimeout(resolve, 50_000))
+        return null
+      }
+      // No visit asks again in this test.
+      let endVisit = (_: { settled: boolean }) => {}
+      dormancy.onVisit = () => new Promise((resolve) => (endVisit = resolve))
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      const { __testing } = await import('../worker')
+      // Another question is asked meanwhile, and its answer is the later one.
+      dormancy.deadlineAt = new Date(Date.now() + 10 * 60_000)
+      await __testing.recordClockWork('ws_idle')
+      await vi.advanceTimersByTimeAsync(55_000)
+      expect(handle.loops()).toEqual([])
+      await vi.advanceTimersByTimeAsync(6 * 60_000)
+      expect(handle.loops()).toEqual(['ws_idle'])
+      endVisit({ settled: true })
+    })
+
+    it('wakes a workspace that does not answer, and goes on to the others', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs'), idle('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+      }
+      let hang = true
+      dormancy.onDeadline = () => {
+        const never = hang
+        hang = false
+        return never ? new Promise(() => {}) : Promise.resolve(null)
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(handle.loops()).toEqual(['ws_hangs'])
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(dormancy.asked!.map((a) => a.workspaceKey)).toContain('ws_idle')
+    })
+
+    it('does not ask again while an unanswered question still waits', async () => {
+      vi.useFakeTimers()
+      let end = () => {}
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+        onDeadline: () => new Promise((resolve) => (end = () => resolve(null))),
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(30 * 60_000)
+      expect(dormancy.asked).toHaveLength(1)
+      expect(handle.loops()).toEqual(['ws_hangs'])
+      // Once it ends the workspace is asked again, and parked.
+      dormancy.onDeadline = undefined
+      end()
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(dormancy.asked!.length).toBeGreaterThan(1)
+      expect(handle.loops()).toEqual([])
+    })
+
+    it('stops at once while a workspace does not answer', async () => {
+      vi.useFakeTimers()
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        onDeadline: () => new Promise(() => {}),
+      }
+      const booted = await bootJobWorker({ claimed: 0 }, dormancy)
+      await booted.stop()
+    })
+
+    it('wakes for an upkeep retry its loop left, once the month has been visited', async () => {
+      vi.useFakeTimers()
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        visits: [],
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(dormancy.visits).toHaveLength(1)
+
+      await handle.wake('ws_idle')
+      dormancy.pendingUpkeepAt = new Date(Date.now() + 15 * 60_000)
+      await handle.refresh()
+      await handle.refresh()
+      expect(handle.loops()).toEqual([])
+      await vi.advanceTimersByTimeAsync(12 * 60_000)
+      expect(handle.loops()).toEqual(['ws_idle'])
+      expect(dormancy.visits).toHaveLength(1)
+    })
+
     it('keeps an idle workspace awake while work falls due within a refresh pass', async () => {
       vi.useFakeTimers()
       const dormancy: DormancyPlan = {
@@ -676,44 +881,171 @@ describe('pooled job worker', () => {
       expect(Date.now()).toBeLessThan(deadline.getTime())
     })
 
-    it("wakes a parked workspace that has not sent last month's usage report, once", async () => {
-      vi.useFakeTimers()
-      const dormancy: DormancyPlan = {
-        workspaces: [idle('ws_idle')],
+    describe('visits to parked workspaces', () => {
+      const parkedFleet = (count: number): DormancyPlan => ({
+        workspaces: Array.from({ length: count }, (_, i) => idle(`ws_idle_${i}`)),
         pendingJobAt: null,
         deadlineAt: null,
-        hosted: true,
-        reportInserted: true,
-        reportsQueued: [],
-      }
-      handle = await bootJobWorker({ claimed: 0 }, dormancy)
-      // Parked by the refresh, then woken by the catch-up to run the report.
-      expect(dormancy.reportsQueued).toEqual([['ws_idle', '2026-08']])
-      expect(handle.loops()).toEqual(['ws_idle'])
-      expect(handle.dormant()).toBe(0)
+        visits: [],
+      })
 
-      // The report ran; the next refreshes park it and do not ask again.
-      dormancy.reportInserted = false
-      await handle.refresh()
-      await handle.refresh()
-      expect(handle.loops()).toEqual([])
-      expect(dormancy.reportsQueued).toEqual([['ws_idle', '2026-08']])
-    })
+      it('visits a parked fleet one workspace at a time and starts no loop', async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date('2026-10-01T00:00:10Z'))
+        const dormancy = parkedFleet(20)
+        let inFlight = 0
+        let peak = 0
+        dormancy.onVisit = async () => {
+          inFlight += 1
+          peak = Math.max(peak, inFlight)
+          await new Promise((resolve) => setTimeout(resolve, 2_000))
+          inFlight -= 1
+          return { settled: true }
+        }
+        const plan: ClaimPlan = { claimed: 0 }
+        handle = await bootJobWorker(plan, dormancy)
+        for (let i = 0; i < 15; i++) {
+          await handle.refresh()
+          expect(handle.loops()).toEqual([])
+          expect(handle.dormant()).toBe(20)
+        }
+        expect(peak).toBe(1)
+        expect(plan.ticks ?? 0).toBe(0)
+        expect(dormancy.visits!.map((v) => v.month)).toEqual(Array(20).fill('2026-09'))
+        expect(new Set(dormancy.visits!.map((v) => v.workspaceKey)).size).toBe(20)
+        const gaps = dormancy.visits!.slice(1).map((v, i) => v.at - dormancy.visits![i]!.at)
+        expect(Math.min(...gaps)).toBeGreaterThanOrEqual(32_000)
+      })
 
-    it('leaves a parked workspace parked when last month is already reported', async () => {
-      vi.useFakeTimers()
-      const dormancy: DormancyPlan = {
-        workspaces: [idle('ws_idle')],
-        pendingJobAt: null,
-        deadlineAt: null,
-        hosted: true,
-        reportInserted: false,
-        reportsQueued: [],
-      }
-      handle = await bootJobWorker({ claimed: 0 }, dormancy)
-      expect(dormancy.reportsQueued).toEqual([['ws_idle', '2026-08']])
-      expect(handle.loops()).toEqual([])
-      expect(handle.dormant()).toBe(1)
+      it('wakes the workspace in time for a deadline the visit created', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(1)
+        const deadline = Date.now() + 10 * 60_000
+        dormancy.onVisit = async () => {
+          dormancy.deadlineAt = new Date(deadline)
+          return { settled: true }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        await handle.refresh()
+        expect(handle.loops()).toEqual([])
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+        expect(handle.loops()).toEqual(['ws_idle_0'])
+        expect(Date.now()).toBeLessThan(deadline)
+      })
+
+      it('wakes the workspace at once when that deadline is already close', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(1)
+        dormancy.onVisit = async () => {
+          dormancy.deadlineAt = new Date(Date.now() + 30_000)
+          return { settled: true }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        expect(handle.loops()).toEqual(['ws_idle_0'])
+        expect(handle.dormant()).toBe(0)
+      })
+
+      it('does not wake the workspace for upkeep the visit left pending', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(1)
+        dormancy.onVisit = async () => {
+          dormancy.pendingUpkeepAt = new Date(Date.now() + 60_000)
+          return { settled: false }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        for (let i = 0; i < 30; i++) await handle.refresh()
+        expect(handle.loops()).toEqual([])
+        expect(dormancy.visits).toHaveLength(1)
+        for (let i = 0; i < 31; i++) await handle.refresh()
+        expect(dormancy.visits).toHaveLength(2)
+      })
+
+      it('keeps refreshing, and wakes other workspaces, while a visit hangs', async () => {
+        vi.useFakeTimers()
+        // The first workspace is the one visited.
+        vi.spyOn(Math, 'random').mockReturnValue(0)
+        const dormancy = parkedFleet(3)
+        let release!: () => void
+        const hang = new Promise<void>((resolve) => (release = resolve))
+        let mayContinue!: () => boolean
+        dormancy.onVisit = async (visit) => {
+          mayContinue = visit.mayContinue
+          await hang
+          return { settled: true }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        expect(dormancy.visits).toHaveLength(1)
+        try {
+          // Two passes go by, each telling the lane about the fleet.
+          await handle.refresh()
+          await handle.refresh()
+          // A request reaches one workspace, a job wake another.
+          dormancy.workspaces[1] = live('ws_idle_1')
+          await handle.refresh()
+          expect(handle.loops()).toEqual(['ws_idle_1'])
+          await handle.wake('ws_idle_2')
+          expect(handle.loops()).toEqual(['ws_idle_1', 'ws_idle_2'])
+
+          // The workspace being visited wakes too, and the visit is told.
+          expect(mayContinue()).toBe(true)
+          await handle.wake('ws_idle_0')
+          expect(handle.loops()).toEqual(['ws_idle_0', 'ws_idle_1', 'ws_idle_2'])
+          expect(mayContinue()).toBe(false)
+        } finally {
+          release()
+        }
+      })
+
+      it('wakes the workspace for work that a hanging visit committed', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(1)
+        let release!: () => void
+        const hang = new Promise<void>((resolve) => (release = resolve))
+        dormancy.onVisit = async () => {
+          dormancy.pendingJobAt = new Date()
+          await hang
+          return { settled: true }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        try {
+          await vi.advanceTimersByTimeAsync(9 * 60_000)
+          expect(handle.loops()).toEqual([])
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(handle.loops()).toEqual(['ws_idle_0'])
+        } finally {
+          release()
+        }
+      })
+
+      it('waits for the visit in flight when it stops', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(2)
+        let release!: () => void
+        const hang = new Promise<void>((resolve) => (release = resolve))
+        dormancy.onVisit = async () => {
+          await hang
+          return { settled: true }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        let stopped = false
+        const stopping = handle.stop().then(() => (stopped = true))
+        handle = null
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(stopped).toBe(false)
+        release()
+        await stopping
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        expect(dormancy.visits).toHaveLength(1)
+      })
+
+      it('makes no visit on a single-workspace install', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(1)
+        handle = await bootJobWorker({ claimed: 0, single: true }, dormancy)
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+        expect(handle.loops()).toEqual(['__single__'])
+        expect(dormancy.visits).toEqual([])
+      })
     })
 
     it('wakes a parked workspace when a request stamps it', async () => {
@@ -775,12 +1107,45 @@ describe('pooled job worker', () => {
         await Promise.resolve()
         expect(plan.dispatchCalls).toBe(dispatchesAtPark)
 
-        await handle.wake('ws_idle', ['job_01h00000000000000000000000'])
+        let returned = false
+        const wake = handle.wake('ws_idle', ['job_01h00000000000000000000000']).then(() => {
+          returned = true
+        })
+        await vi.advanceTimersByTimeAsync(POLL_MS * 4)
         expect(handle.loops()).toEqual(['ws_idle'])
         expect(handle.dormant()).toBe(0)
+        expect(returned).toBe(false)
+        releaseStop()
+        await wake
         expect(plan.startByIdCalls).toBe(1)
       } finally {
         releaseStop()
+      }
+    })
+
+    it('wakes for work left by a drain after the parking probe', async () => {
+      vi.useFakeTimers()
+      const drain = Promise.withResolvers<void>()
+      const visit = Promise.withResolvers<{ settled: boolean }>()
+      const dormancy: DormancyPlan = {
+        workspaces: [live('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        onVisit: () => visit.promise,
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy, { hangStop: drain.promise })
+      try {
+        dormancy.workspaces = [idle('ws_idle')]
+        await handle.refresh()
+        expect(handle.dormant()).toBe(1)
+        dormancy.pendingJobAt = new Date()
+        drain.resolve()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(handle.dormant()).toBe(0)
+        expect(handle.loops()).toEqual(['ws_idle'])
+      } finally {
+        drain.resolve()
+        visit.resolve({ settled: true })
       }
     })
 

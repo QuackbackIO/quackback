@@ -3,6 +3,7 @@
  * Sends email notifications to subscribers when events occur.
  */
 
+import { errorMessageForLog } from '@quackback/logger/errors'
 import {
   sendStatusChangeEmail,
   sendNewCommentEmail,
@@ -557,7 +558,7 @@ async function deliverEmail(
     log.info({ event_type: event.type }, 'email sent')
     return { success: true }
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : 'Unknown error'
+    const errorMsg = errorMessageForLog(error, 'Unknown error')
     const shouldRetry = isRetryableError(error)
     // A retryable failure with attempts left (a throttled send in a bulk
     // announcement, most often) is a warning: the queue sends it again. The

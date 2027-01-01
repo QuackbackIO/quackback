@@ -54,8 +54,9 @@ import {
   type TriggeringClose,
 } from './close-summary'
 import { createId, type TicketId } from '@quackback/ids'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const log = logger.child({ component: 'ticket-summary' })
 
@@ -128,7 +129,7 @@ export async function summarizeTicketOnClose(
     // chip's 'copilot_summary' (analytics/copilot-usage.ts counts only the
     // latter), matching how the conversation on-close path stays off that report.
     const object = await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       adapter: openaiCompatibleText(model, {
         baseURL: config.openaiBaseUrl!,
         apiKey: config.openaiApiKey!,
@@ -194,6 +195,9 @@ export async function summarizeTicketOnClose(
     )
     if (written) log.info({ ticket_id: ticketId }, 'ticket summary generated')
   } catch (err) {
-    log.error({ err, ticket_id: ticketId }, 'ticket summary generation failed')
+    log.error(
+      { ai_error: safeAiError(err), ticket_id: ticketId },
+      'ticket summary generation failed'
+    )
   }
 }

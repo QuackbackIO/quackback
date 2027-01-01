@@ -30,6 +30,7 @@ import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { actorFromAuth } from '@/lib/server/audit/log'
 import { updateAuthConfigSchema } from '@/lib/shared/schemas/sign-in'
 import { assertAnyPermission, requireAuth } from './auth-helpers'
+import { memberSignIn } from '@/lib/server/domains/principals/member-sign-in'
 import { teamMemberWhere } from '@/lib/server/domains/principals/principal.service'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { getSession } from '@/lib/server/auth/session'
@@ -148,19 +149,7 @@ export const fetchTeamMembersAndInvitations = createServerFn({ method: 'GET' }).
     log.debug('fetch team members and invitations')
     await requireAuth({ permission: PERMISSIONS.MEMBER_VIEW })
 
-    // Subquery: latest session timestamp per user. Left-joined so
-    // a team member with no sessions still appears (lastSignInAt
-    // = null) — useful for spotting stale accounts.
-    const { session, max, sql: sqlOp } = await import('@/lib/server/db')
-    const lastSession = db
-      .select({
-        userId: session.userId,
-        lastSignInAt: max(session.createdAt).as('last_sign_in_at'),
-      })
-      .from(session)
-      .groupBy(session.userId)
-      .as('last_session')
-
+    const { lastSession, lastSignInAt } = memberSignIn()
     const membersRaw = await db
       .select({
         id: principal.id,
@@ -172,7 +161,7 @@ export const fetchTeamMembersAndInvitations = createServerFn({ method: 'GET' }).
         userImageKey: user.imageKey,
         userName: user.name,
         userEmail: user.email,
-        lastSignInAt: sqlOp<Date | null>`${lastSession.lastSignInAt}`,
+        lastSignInAt,
       })
       .from(principal)
       .innerJoin(user, eq(principal.userId, user.id))
