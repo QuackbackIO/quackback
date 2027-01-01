@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   __resetAfterCommitForTests,
   afterCommit,
@@ -6,6 +6,7 @@ import {
   noteDurableWork,
   onDurableWorkCommitted,
   runInAfterCommitFrame,
+  withWorkSignalHeld,
   wrapDbTransaction,
 } from '../after-commit'
 
@@ -245,5 +246,70 @@ describe('after-commit signaling', () => {
         })
       ).resolves.toBe('ok')
     })
+  })
+})
+
+describe('withWorkSignalHeld', () => {
+  const seen: string[] = []
+  const note = (key: string) => noteDurableWork(key, { jobId: `job_${key}` })
+
+  beforeEach(() => {
+    seen.length = 0
+    onDurableWorkCommitted((work) => seen.push(work.workspaceKey))
+  })
+  afterEach(() => {
+    __resetAfterCommitForTests()
+  })
+
+  it('holds the signal of work written inside it, in a transaction or not', async () => {
+    const result = await withWorkSignalHeld(async () => {
+      note('plain')
+      await runInAfterCommitFrame(async () => note('in_transaction'))
+      return 'done'
+    })
+    expect(result).toBe('done')
+    expect(seen).toEqual([])
+  })
+
+  it('does not hold work written beside it or after it', async () => {
+    let finish!: () => void
+    const held = withWorkSignalHeld(async () => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      note('held')
+    })
+    note('beside')
+    finish()
+    await held
+    note('after')
+    expect(seen).toEqual(['beside', 'after'])
+  })
+
+  it('does not hold work that outlives it, even in a transaction it opened', async () => {
+    let finish!: () => void
+    const gate = new Promise<void>((resolve) => (finish = resolve))
+    let plain!: Promise<void>
+    let transaction!: Promise<void>
+    await withWorkSignalHeld(async () => {
+      plain = gate.then(() => note('plain'))
+      transaction = runInAfterCommitFrame(async () => {
+        await gate
+        note('in_transaction')
+      })
+    })
+    finish()
+    await Promise.all([plain, transaction])
+    expect(seen.sort()).toEqual(['in_transaction', 'plain'])
+  })
+
+  it('ends when the code inside it throws', async () => {
+    let later!: Promise<void>
+    await expect(
+      withWorkSignalHeld(async () => {
+        later = new Promise<void>((resolve) => setTimeout(resolve, 5)).then(() => note('later'))
+        throw new Error('no')
+      })
+    ).rejects.toThrow('no')
+    await later
+    expect(seen).toEqual(['later'])
   })
 })

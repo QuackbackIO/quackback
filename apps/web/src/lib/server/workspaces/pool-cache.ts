@@ -50,10 +50,8 @@ import {
 } from './fingerprint'
 import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
-import { isPooledTenancy } from './mode'
 import { fleetDatabaseHostRefusal, fleetId } from './fleet-id'
 import { directoryActive, directoryFetchedAt, directoryWorkspace } from './directory'
-import { getWorkspaceScope } from './workspace-context'
 import { clearWorkspaceSecretsCache, resolveWorkspaceSecrets } from './workspace-secrets'
 import { parseSecretRef, redactRef, withPassword } from './vendor/secret-ref'
 import type { ResolvedWorkspaceSecrets } from './vendor/workspace-secret-resolution'
@@ -291,32 +289,6 @@ export async function resolveWorkspacePassword(workspace: WorkspaceDescriptor): 
   return resolvePassword(workspace)
 }
 
-/**
- * The direct DSN for the active workspace, for a connection that must not go
- * through a transaction-mode pooler: a `LISTEN`, or a `CREATE INDEX
- * CONCURRENTLY` that can take minutes.
- *
- * Single-workspace installs use `DATABASE_URL`, which for a self-hosted
- * deployment already is a direct session-mode connection. Pooled installs must
- * reach for the registry's `directUrl`: the pooled URL would register a LISTEN
- * and deliver nothing.
- */
-export async function directConnection(): Promise<{
-  url: string
-  password?: () => Promise<string>
-}> {
-  if (!isPooledTenancy()) return { url: config.databaseUrl }
-  const scope = getWorkspaceScope()
-  if (!scope) {
-    throw new Error(
-      'a direct connection requires a workspace scope under QUACKBACK_TENANCY=pooled: ' +
-        "it is built from this workspace's direct DSN."
-    )
-  }
-  const workspace = scope.workspace
-  return { url: workspace.database.directUrl, password: () => resolveWorkspacePassword(workspace) }
-}
-
 /** The code a refusal by {@link assertFleetDatabaseHost} carries. */
 export const FLEET_DATABASE_HOST_REFUSAL_CODE = 'database_host_not_in_fleet'
 
@@ -504,23 +476,18 @@ async function enforceCap(keepWorkspaceKey: string): Promise<void> {
 }
 
 /**
- * A workspace's own **direct** (session-mode) pool, outside this cache.
+ * One verified connection to a workspace's **direct** (session-mode) endpoint,
+ * for work that cannot go through a transaction pooler, such as a `CREATE INDEX
+ * CONCURRENTLY` that can take minutes.
  *
- * The job worker needs three things this cache cannot give it: the *direct*
- * endpoint (a transaction pooler accepts a `LISTEN` and delivers nothing), a
- * connection that is never evicted by request-traffic LRU pressure, and a
- * lifetime it controls. So it opens its own — but through this module, because
- * this is the layer that builds `Database` handles and, more importantly,
- * because the §3 assertion must be the *same* assertion. A second copy of a
- * fail-closed identity check is a second copy that can drift open.
+ * It opens through this module so that its identity check is the *same* check
+ * the request pool makes: a second copy of a fail-closed check can drift open.
  *
- * Deliberately NOT registered in `pools`: this handle is not a request pool, it
- * must not be handed to a request, and it must not be counted in the eviction
- * metric that measures whether idle workspaces can suspend.
+ * Deliberately NOT registered in `pools`: it must not be handed to a request or
+ * evicted by request traffic, and its caller closes it.
  *
- * Throws on refusal, exactly as `acquireWorkspacePool` does. The caller decides
- * what a refused workspace costs; for the job worker it costs that workspace its
- * loop and nothing else.
+ * Throws on refusal, exactly as `acquireWorkspacePool` does. Like a request
+ * pool, it checks the address once: a lost connection reconnects to the same one.
  */
 export interface DirectWorkspacePool {
   sql: postgres.Sql
@@ -530,15 +497,15 @@ export interface DirectWorkspacePool {
 }
 
 export async function openWorkspaceDirectPool(
-  workspace: WorkspaceDescriptor,
-  opts: { max?: number } = {}
+  workspace: WorkspaceDescriptor
 ): Promise<DirectWorkspacePool> {
   assertFleetDatabaseHost(workspace)
   const sql = postgres(workspace.database.directUrl, {
-    max: opts.max ?? 1,
-    // An always-warm tier: letting the connection lapse would pay a reconnect on
-    // every wake, and the whole point of the doorbell is that work starts now.
+    // One session, which nothing rotates or times out while long work runs.
+    max: 1,
     idle_timeout: 0,
+    max_lifetime: 0,
+    query_timeout: 0,
     connect_timeout: 15,
     prepare: true,
     // As for the request pool: no runtime type lookup on a second connection.
@@ -546,20 +513,19 @@ export async function openWorkspaceDirectPool(
     password: () => resolvePassword(workspace),
     onnotice: () => {},
   })
+  function close(): Promise<void> {
+    return sql.end({ timeout: 5 }).catch(() => {})
+  }
   try {
     const secrets = await verifyWorkspaceDatabase(workspace, sql)
     return {
       sql,
       db: createDbFromSql(sql, { logger: countingQueryLogger }),
       secrets,
-      close: () =>
-        sql
-          .end({ timeout: 5 })
-          .then(() => undefined)
-          .catch(() => undefined),
+      close,
     }
   } catch (err) {
-    await sql.end({ timeout: 5 }).catch(() => {})
+    await close()
     throw err
   }
 }
