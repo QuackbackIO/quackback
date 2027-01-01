@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Prijavi incident",
   "admin.status.reportIncidentDialog.logAPastIncident": "Zabilježi prošli incident",
   "admin.status.reportIncidentDialog.reportAnIncident": "Prijavi incident",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Dodaje riješeni incident u povijest incidenata. Ne mijenja dostupnost ni status usluga, a pretplatnicima se ne šalje e-pošta.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Dodaje riješeni incident u povijest incidenata. Ne mijenja status usluga, a pretplatnicima se ne šalje e-pošta.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Objavljuje se na vašoj stranici statusa.",
   "admin.status.reportIncidentDialog.title": "Naslov",
   "admin.status.reportIncidentDialog.startFromTemplate": "Započni od predloška",

@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Báo cáo sự cố",
   "admin.status.reportIncidentDialog.logAPastIncident": "Ghi lại sự cố đã qua",
   "admin.status.reportIncidentDialog.reportAnIncident": "Báo cáo sự cố",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Thêm một sự cố đã giải quyết vào lịch sử sự cố. Việc này không thay đổi thời gian hoạt động hay trạng thái dịch vụ, và người đăng ký nhận tin không được gửi email.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Thêm một sự cố đã giải quyết vào lịch sử sự cố. Việc này không thay đổi trạng thái dịch vụ, và người đăng ký nhận tin không được gửi email.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Xuất bản lên trang trạng thái.",
   "admin.status.reportIncidentDialog.title": "Tiêu đề",
   "admin.status.reportIncidentDialog.startFromTemplate": "Bắt đầu từ mẫu",

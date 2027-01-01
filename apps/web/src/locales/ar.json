@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "الإبلاغ عن حادثة",
   "admin.status.reportIncidentDialog.logAPastIncident": "تسجيل حادثة سابقة",
   "admin.status.reportIncidentDialog.reportAnIncident": "الإبلاغ عن حادثة",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "يضيف حادثة محلولة إلى سجل الحوادث. لا يغيّر التوفر أو حالة الخدمات، ولا يُرسل بريد للمشتركين.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "يضيف حادثة محلولة إلى سجل الحوادث. لا يغيّر حالة الخدمات، ولا يُرسل بريد للمشتركين.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "تُنشر في صفحة الحالة.",
   "admin.status.reportIncidentDialog.title": "العنوان",
   "admin.status.reportIncidentDialog.startFromTemplate": "البدء من قالب",

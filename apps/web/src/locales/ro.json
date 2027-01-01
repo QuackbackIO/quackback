@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Raportați incidentul",
   "admin.status.reportIncidentDialog.logAPastIncident": "Înregistrați un incident trecut",
   "admin.status.reportIncidentDialog.reportAnIncident": "Raportați un incident",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Adaugă un incident rezolvat în istoricul incidentelor. Nu modifică disponibilitatea sau starea serviciilor, iar abonații nu primesc e-mail.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Adaugă un incident rezolvat în istoricul incidentelor. Nu modifică starea serviciilor, iar abonații nu primesc e-mail.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Se publică pe pagina de status.",
   "admin.status.reportIncidentDialog.title": "Titlu",
   "admin.status.reportIncidentDialog.startFromTemplate": "Porniți de la un șablon",

@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Olay bildir",
   "admin.status.reportIncidentDialog.logAPastIncident": "Geçmiş bir olayı kaydet",
   "admin.status.reportIncidentDialog.reportAnIncident": "Olay bildir",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Olay geçmişinize çözülmüş bir olay ekler. Çalışma süresini veya hizmet durumunu değiştirmez ve abonelere e-posta gönderilmez.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Olay geçmişinize çözülmüş bir olay ekler. Hizmet durumunu değiştirmez ve abonelere e-posta gönderilmez.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Durum sayfanızda yayınlanır.",
   "admin.status.reportIncidentDialog.title": "Başlık",
   "admin.status.reportIncidentDialog.startFromTemplate": "Şablondan başla",

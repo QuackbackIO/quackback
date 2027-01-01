@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Доголдол мэдээлэх",
   "admin.status.reportIncidentDialog.logAPastIncident": "Өнгөрсөн доголдол бүртгэх",
   "admin.status.reportIncidentDialog.reportAnIncident": "Доголдол мэдээлэх",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Таны доголдлын түүхэнд шийдвэрлэсэн доголдол нэмнэ. Энэ нь ажиллагаа болон үйлчилгээний төлөвийг өөрчлөхгүй бөгөөд захиалагчдад имэйл илгээхгүй.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Таны доголдлын түүхэнд шийдвэрлэсэн доголдол нэмнэ. Энэ нь үйлчилгээний төлөвийг өөрчлөхгүй бөгөөд захиалагчдад имэйл илгээхгүй.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Таны төлөвийн хуудсанд нийтэлнэ.",
   "admin.status.reportIncidentDialog.title": "Гарчиг",
   "admin.status.reportIncidentDialog.startFromTemplate": "Загвараас эхлэх",

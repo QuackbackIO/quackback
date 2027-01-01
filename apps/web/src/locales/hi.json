@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "इंसिडेंट रिपोर्ट करें",
   "admin.status.reportIncidentDialog.logAPastIncident": "पिछला इंसिडेंट दर्ज करें",
   "admin.status.reportIncidentDialog.reportAnIncident": "इंसिडेंट रिपोर्ट करें",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "आपके इंसिडेंट इतिहास में एक हल हो चुका इंसिडेंट जोड़ता है। इससे अपटाइम या सेवा की स्थिति नहीं बदलती, और सब्सक्राइबर को ईमेल नहीं भेजा जाता।",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "आपके इंसिडेंट इतिहास में एक हल हो चुका इंसिडेंट जोड़ता है। इससे सेवा की स्थिति नहीं बदलती, और सब्सक्राइबर को ईमेल नहीं भेजा जाता।",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "आपके स्टेटस पेज पर प्रकाशित करता है।",
   "admin.status.reportIncidentDialog.title": "शीर्षक",
   "admin.status.reportIncidentDialog.startFromTemplate": "टेम्पलेट से शुरू करें",

@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "واقعہ رپورٹ کریں",
   "admin.status.reportIncidentDialog.logAPastIncident": "گزشتہ واقعہ درج کریں",
   "admin.status.reportIncidentDialog.reportAnIncident": "واقعہ رپورٹ کریں",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "آپ کے واقعات کے تاریخچے میں ایک حل شدہ واقعہ شامل کرتا ہے۔ اس سے اپ ٹائم یا سروس کا اسٹیٹس نہیں بدلتا، اور سبسکرائبرز کو ای میل نہیں بھیجی جاتی۔",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "آپ کے واقعات کے تاریخچے میں ایک حل شدہ واقعہ شامل کرتا ہے۔ اس سے سروس کا اسٹیٹس نہیں بدلتا، اور سبسکرائبرز کو ای میل نہیں بھیجی جاتی۔",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "آپ کے اسٹیٹس پیج پر شائع کرتا ہے۔",
   "admin.status.reportIncidentDialog.title": "عنوان",
   "admin.status.reportIncidentDialog.startFromTemplate": "ٹیمپلیٹ سے شروع کریں",

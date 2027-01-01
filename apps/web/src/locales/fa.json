@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "گزارش رخداد",
   "admin.status.reportIncidentDialog.logAPastIncident": "ثبت رخداد گذشته",
   "admin.status.reportIncidentDialog.reportAnIncident": "گزارش رخداد",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "یک رخداد حل‌شده به تاریخچه رخدادهای شما اضافه می‌کند. دسترس‌پذیری یا وضعیت سرویس‌ها را تغییر نمی‌دهد و به مشترکان ایمیل زده نمی‌شود.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "یک رخداد حل‌شده به تاریخچه رخدادهای شما اضافه می‌کند. وضعیت سرویس‌ها را تغییر نمی‌دهد و به مشترکان ایمیل زده نمی‌شود.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "در صفحه وضعیت شما منتشر می‌شود.",
   "admin.status.reportIncidentDialog.title": "عنوان",
   "admin.status.reportIncidentDialog.startFromTemplate": "شروع با قالب",

@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Störung melden",
   "admin.status.reportIncidentDialog.logAPastIncident": "Vergangene Störung nachtragen",
   "admin.status.reportIncidentDialog.reportAnIncident": "Eine Störung melden",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Fügt deinem Störungsverlauf eine behobene Störung hinzu. Verfügbarkeit und Dienststatus bleiben unverändert, und Abonnenten werden nicht benachrichtigt.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Fügt deinem Störungsverlauf eine behobene Störung hinzu. Der aktuelle Dienststatus bleibt unverändert, und Abonnenten werden nicht benachrichtigt.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Erscheint auf deiner Statusseite.",
   "admin.status.reportIncidentDialog.title": "Titel",
   "admin.status.reportIncidentDialog.startFromTemplate": "Mit Vorlage beginnen",

@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Üzemzavar bejelentése",
   "admin.status.reportIncidentDialog.logAPastIncident": "Korábbi üzemzavar rögzítése",
   "admin.status.reportIncidentDialog.reportAnIncident": "Üzemzavar bejelentése",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Egy megoldott üzemzavart ad hozzá az üzemzavarok előzményeihez. Nem változtat a rendelkezésre álláson és a szolgáltatások állapotán, és a feliratkozók nem kapnak e-mailt.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Egy megoldott üzemzavart ad hozzá az üzemzavarok előzményeihez. Nem változtat a szolgáltatások állapotán, és a feliratkozók nem kapnak e-mailt.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Közzéteszi az állapotoldaladon.",
   "admin.status.reportIncidentDialog.title": "Cím",
   "admin.status.reportIncidentDialog.startFromTemplate": "Kezdés sablonból",
