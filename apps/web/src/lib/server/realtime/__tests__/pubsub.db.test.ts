@@ -13,7 +13,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
-// `directConnection()` reads config.databaseUrl in single-workspace mode. The real
+// The listener reads config.databaseUrl in single-workspace mode. The real
 // config schema needs these to load at all; this is the same DSN vitest.config
 // already points every suite at.
 vi.stubEnv('DATABASE_URL', process.env.DATABASE_URL!)
