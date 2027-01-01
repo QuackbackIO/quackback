@@ -333,10 +333,10 @@ own, and leaves the workspace parked.
   unfinished, is made again after an hour, and the wait doubles each time in a row
   up to a day. Workspaces not yet visited go first, in random order.
 - **A report is owed until it is sent.** A new month is due at once, whatever
-  retry is waiting. Earlier months are read from the queue, so a restart forgets
-  none: a visit also queues a report that failed for good and any month missing
-  since the newest one with a row. That reaches back as far as the queue keeps
-  finished reports (45 days, or longer while no loop prunes them).
+  retry is waiting. A visit also queues again any report that failed for good,
+  whatever its month. It finds them in the queue, so a restart forgets none. An
+  earlier month with no row is not queued: a report carries the counts of the day
+  it is sent.
 - **Settled means done.** Every monthly report's job row has succeeded, every
   backfill and follow-up has its done marker, no background index is missing, and
   no row of these queues is waiting. A paused queue is not asked about, which hides

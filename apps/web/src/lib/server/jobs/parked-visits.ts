@@ -37,8 +37,8 @@
  * Workspaces not yet visited this month go first, in random order so that two
  * processes do not follow each other through the fleet.
  *
- * A report still owed for an earlier month is read from the workspace's own queue
- * ({@link queueUsageReports}), so a restart or a new month forgets none.
+ * A report that failed for good is read from the workspace's own queue, whatever
+ * its month ({@link queueUsageReports}), so a restart or a new month keeps it.
  */
 import {
   enqueueUsageReport,
@@ -47,6 +47,7 @@ import {
   USAGE_REPORT_QUEUE,
   usageReportDedupeKey,
 } from '@/lib/server/domains/billing/usage-report'
+import { db } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { runWithLogContext } from '@/lib/server/log-context'
 import { withWorkSignalHeld } from '@/lib/server/workspaces/after-commit'
@@ -375,25 +376,22 @@ async function reportStatuses(): Promise<Map<string, string>> {
 }
 
 /**
- * Queue every report owed up to `month`: that month, any month missing since the
- * newest one before it that has a row, and any that failed for good.
+ * Queue the month's report, and again any report that failed for good.
  *
  * Each goes under its own key, which a finished report still holds. So does a
  * failed one, which is therefore replaced: queueing beside it would write
  * nothing. The database decides whether it failed, as another worker may have
- * replaced it and sent the report since these rows were read.
+ * replaced it and sent the report since these rows were read. One transaction
+ * holds it all, because a failed row deleted and not replaced leaves no trace of
+ * the month it owed.
  */
 async function queueUsageReports(month: string): Promise<void> {
   if (!reportsUsage()) return
-  const statuses = await reportStatuses()
   const owed = new Set([month])
-  for (const [known, status] of statuses) if (status === 'failed') owed.add(known)
-  const newest = [...statuses.keys()]
-    .filter((known) => known < month)
-    .sort()
-    .at(-1)
-  for (let m = month; newest && m > newest; m = previousUtcMonth(new Date(`${m}-01`))) owed.add(m)
-  for (const m of owed) await enqueueUsageReport({ month: m, replace: 'failed' })
+  for (const [known, status] of await reportStatuses()) if (status === 'failed') owed.add(known)
+  await db.transaction(async (tx) => {
+    for (const m of owed) await enqueueUsageReport({ month: m, replace: 'failed', executor: tx })
+  })
 }
 
 async function usageReportsSettled(month: string): Promise<boolean> {

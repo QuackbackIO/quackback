@@ -338,17 +338,39 @@ describe('a visit to a parked workspace', () => {
     expect(await visit()).toEqual({ settled: false })
   })
 
-  it('sends the reports missing since the last one, and none from before it', async () => {
-    const months = [MONTH]
-    for (let i = 0; i < 3; i++) months.unshift(previousUtcMonth(new Date(`${months[0]}-01`)))
+  it('keeps a failed report when its replacement is interrupted', async () => {
+    await visit()
+    const earlier = previousUtcMonth(new Date(`${MONTH}-01`))
     await enqueueInWorkspace({
       queue: 'usage-report',
-      dedupeKey: usageReportDedupeKey(months[0]!),
-      payload: { month: months[0] },
+      dedupeKey: usageReportDedupeKey(earlier),
+      payload: { month: earlier },
+    })
+    await testSql()`UPDATE job_queue SET status = 'failed' WHERE queue = 'usage-report'`
+    report.months.length = 0
+    // The first report is replaced before the second one fails.
+    beforeCancel.run = async () => {
+      beforeCancel.run = () => Promise.reject(new Error('connection lost'))
+    }
+    expect(await visit()).toEqual({ settled: false })
+    beforeCancel.run = null
+    expect(report.months).toEqual([])
+    expect((await rowsFor('usage-report')).map((r) => r.status)).toEqual(['failed', 'failed'])
+
+    expect(await visit()).toEqual({ settled: true })
+    expect([...report.months].sort()).toEqual([earlier, MONTH])
+  })
+
+  it('leaves an earlier month that has no row', async () => {
+    const old = previousUtcMonth(new Date(`${previousUtcMonth(new Date(`${MONTH}-01`))}-01`))
+    await enqueueInWorkspace({
+      queue: 'usage-report',
+      dedupeKey: usageReportDedupeKey(old),
+      payload: { month: old },
     })
     await testSql()`UPDATE job_queue SET status = 'succeeded'`
     expect(await visit()).toEqual({ settled: true })
-    expect([...report.months].sort()).toEqual(months.slice(1))
+    expect(report.months).toEqual([MONTH])
   })
 
   it('queues no partition slot behind one that still waits', async () => {
