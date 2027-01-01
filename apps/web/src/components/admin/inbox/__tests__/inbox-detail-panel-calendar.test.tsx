@@ -96,7 +96,7 @@ afterEach(() => {
 })
 
 describe('InboxDetailPanel ticket date field', () => {
-  function panel(shared: boolean) {
+  function panel(shared: boolean, size?: string) {
     setRuntimeLocale('en-US', 'America/Los_Angeles')
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(ticketKeys.types(), [
@@ -124,6 +124,7 @@ describe('InboxDetailPanel ticket date field', () => {
             label: 'Size',
             type: 'select',
             options: ['Small', 'Large'],
+            optionAliases: { Big: 'Large' },
             required: true,
             visibleToCustomer: false,
             order: 3,
@@ -148,7 +149,7 @@ describe('InboxDetailPanel ticket date field', () => {
               shared
                 ? {
                     ...ticket,
-                    fieldValues: ticket.customAttributes,
+                    fieldValues: { ...ticket.customAttributes, ...(size && { size }) },
                     customAttributes: {
                       incident_day: { v: '2026-10-02', src: 'teammate' },
                       tier: 'legacy',
@@ -173,6 +174,12 @@ describe('InboxDetailPanel ticket date field', () => {
 
     return client
   }
+
+  it('shows the current name on a read-only ticket with a cached answer', () => {
+    context.permissions = ['ticket.view']
+    panel(true, 'Big')
+    expect(screen.getByText('Large')).toBeInTheDocument()
+  })
 
   it('lets teammates fill empty fields and uses the bare answer for a shared date', async () => {
     context.permissions = ['ticket.view', 'ticket.set_status']

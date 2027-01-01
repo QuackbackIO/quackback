@@ -29,7 +29,7 @@ export type ConversationAttributesEditorTarget =
 import { Badge } from '@/components/ui/badge'
 import { MENU_LABEL } from '@/components/ui/menu'
 import { useSetTicketFieldValue } from '@/lib/client/mutations/inbox'
-import type { TicketFormField } from '@/lib/shared/tickets'
+import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -263,6 +263,7 @@ export function TicketFieldEditor({
   const mutation = useSetTicketFieldValue()
   // A checkbox answer has three states: yes, no and unanswered.
   const checkbox = field.type === 'checkbox'
+  const answer = typeof value === 'string' ? ticketOptionName(field, value) : value
   const options = checkbox
     ? [true, false]
         .filter((v) => v || !field.required)
@@ -278,7 +279,7 @@ export function TicketFieldEditor({
         options,
         required: field.required,
       }}
-      raw={checkbox && typeof value === 'boolean' ? String(value) : value}
+      raw={checkbox && typeof answer === 'boolean' ? String(answer) : answer}
       onSet={(next) => {
         if (Array.isArray(next)) return
         mutation.mutate(

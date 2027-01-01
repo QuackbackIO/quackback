@@ -71,7 +71,7 @@ vi.mock('@/lib/client/queries/conversation-attributes', () => ({
 import { conversationKeys } from '@/lib/client/queries/conversation-keys'
 import { inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
 import { AttributeValueInput } from '../attribute-value-input'
-import { ConversationAttributesEditor } from '../conversation-attributes-editor'
+import { ConversationAttributesEditor, TicketFieldEditor } from '../conversation-attributes-editor'
 
 afterEach(cleanup)
 
@@ -224,4 +224,28 @@ it.each([
     />
   )
   expect.soft(container.querySelector('input')).toHaveValue(day)
+})
+
+it.each([
+  ['Old', 'New'],
+  ['Removed', 'Removed'],
+])('shows the ticket option for %s', (value, label) => {
+  renderWithClient(
+    <TicketFieldEditor
+      ticketId={'ticket_1' as TicketId}
+      field={{
+        key: 'tree',
+        type: 'select',
+        label: 'Tree',
+        options: ['New'],
+        optionAliases: { Old: 'New' },
+        order: 0,
+        required: false,
+        visibleToCustomer: false,
+      }}
+      value={value}
+      onChanged={() => {}}
+    />
+  )
+  expect(screen.getByLabelText('Tree')).toHaveTextContent(label)
 })

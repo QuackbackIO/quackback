@@ -240,8 +240,15 @@ describe('viewHasTicketRules', () => {
 
 describe('viewFiltersToInboxParams', () => {
   it('translates every saved rule field, collecting tags and retaining all attribute rules', () => {
+    const field = {
+      ticketTypeId: 'ticket_type_01j123456789abcdefghjkmnpq',
+      key: 'size',
+      operator: 'gt',
+      value: 4,
+    } as const
     const filters: ConversationViewFilters = {
       rules: [
+        { field: 'ticket_field', ...field },
         { field: 'kind', value: 'ticket' },
         { field: 'ticket_type', value: 'tracker' },
         { field: 'ticket_status_category', value: 'pending' },
@@ -259,7 +266,9 @@ describe('viewFiltersToInboxParams', () => {
       ],
     }
     const covered = new Set(filters.rules.map((rule) => rule.field))
-    expect(covered).toEqual(new Set([...CONVERSATION_VIEW_RULE_FIELDS, 'attribute']))
+    expect(covered).toEqual(
+      new Set([...CONVERSATION_VIEW_RULE_FIELDS, 'attribute', 'ticket_field'])
+    )
     expect(covered).toEqual(
       new Set(conversationViewRuleSchema.options.map((rule) => rule.shape.field.value))
     )
@@ -275,6 +284,7 @@ describe('viewFiltersToInboxParams', () => {
       tagIds: ['first', 'second'],
       source: 'email',
       waitingOnly: true,
+      ticketFieldFilters: [field],
       attributeFilters: [
         { key: 'size', operator: 'gt', value: 3 },
         { key: 'size', operator: 'is_set' },
@@ -392,4 +402,23 @@ describe('isConversationSort', () => {
     expect(isConversationSort(undefined)).toBe(false)
     expect(isConversationSort(3)).toBe(false)
   })
+})
+
+it('routes a ticket field alone to the unified list and rejects incomplete or multi-select rules', () => {
+  const rule = {
+    field: 'ticket_field',
+    ticketTypeId: 'ticket_type_01j123456789abcdefghjkmnpq',
+    key: 'browser',
+    operator: 'eq',
+    value: 'Oak',
+  } as const
+  expect(viewHasTicketRules({ rules: [rule] })).toBe(true)
+  expect(conversationViewRuleSchema.safeParse(rule).success).toBe(true)
+  for (const invalid of [
+    { operator: 'includes_any', value: ['Oak'] },
+    { operator: 'eq', value: undefined },
+    { operator: 'before', value: '2024-02-30' },
+  ]) {
+    expect.soft(conversationViewRuleSchema.safeParse({ ...rule, ...invalid }).success).toBe(false)
+  }
 })

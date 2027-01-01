@@ -44,8 +44,11 @@ import {
   type CsatInput,
   type ConversationIdInput,
 } from '@/lib/shared/schemas/conversation'
-import { CONVERSATION_SORTS } from '@/lib/shared/conversation/views'
-import { conversationAttributeFilterSchema } from '@/lib/shared/conversation/view-rules'
+import { CONVERSATION_SORTS, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
+import {
+  conversationAttributeFilterSchema,
+  ticketFieldFilterSchema,
+} from '@/lib/shared/conversation/view-rules'
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -143,6 +146,7 @@ const listConversationsSchema = z.object({
   // custom_attributes. The key isn't checked against the live registry here —
   // an unknown/archived key just matches nothing, same as any other filter on
   // an absent value; no server-side risk since every value is parameter-bound.
+  ticketFieldFilters: z.array(ticketFieldFilterSchema).min(1).max(MAX_VIEW_RULES).optional(),
   attributeFilters: z.array(conversationAttributeFilterSchema).optional(),
 })
 
@@ -1107,6 +1111,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
             : undefined,
         before: data.before,
         attributeFilters: data.attributeFilters,
+        ticketFieldFilters: data.ticketFieldFilters,
       },
       actor
     )

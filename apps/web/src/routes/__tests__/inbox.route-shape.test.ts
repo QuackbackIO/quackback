@@ -18,6 +18,23 @@ describe('inbox route shape', () => {
     expect(typeof options.loader).toBe('function')
   })
 
+  it('keeps typed ticket rules alongside workspace date chips in the URL', () => {
+    const dates = [
+      {
+        field: 'ticket_field',
+        ticketTypeId: generateId('ticket_type'),
+        key: 'tree',
+        operator: 'eq',
+        value: 'Oak',
+      },
+      { field: 'attribute', key: 'due', operator: 'before', value: 0 },
+    ]
+    expect(options.validateSearch?.({ dates }).dates).toEqual(dates)
+    expect(
+      options.validateSearch?.({ dates: [{ ...dates[0], ticketTypeId: 'bad' }] }).dates
+    ).toBeUndefined()
+  })
+
   it('normalizes the legacy ?c= alias to ?i= for loader and component alike', () => {
     const id = generateId('conversation')
     expect(options.validateSearch?.({ c: id }).i).toBe(id)

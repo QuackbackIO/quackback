@@ -53,7 +53,7 @@ resource('/inbox/counts', 'Inbox', {
   },
 })
 const dateRules =
-  'For workspace date attributes, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.'
+  'Use ticket_field with ticketTypeId and key for a ticket answer. Select rules take option names. For ticket and workspace dates, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.'
 
 resource('/inbox-views', 'Inbox', {
   get: {

@@ -57,6 +57,7 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
       source: data.source,
       waitingOnly: data.waitingOnly,
       attributeFilters: data.attributeFilters,
+      ticketFieldFilters: data.ticketFieldFilters,
       linkedPairsOnly: data.linkedPairsOnly,
       priority: data.priority,
       search: data.search,

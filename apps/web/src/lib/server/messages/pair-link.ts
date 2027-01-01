@@ -45,18 +45,24 @@ export type PairedTicketRules = Pick<
  * filter. The inbox nav's pair badge reads it through
  * `linkedCustomerTicketJoins` below, the same rule written as joins.
  */
-export function hasLinkedCustomerTicketSql(actor: Actor, rules?: PairedTicketRules) {
+export function hasLinkedCustomerTicketSql(
+  actor: Actor,
+  rules?: PairedTicketRules,
+  ticketFieldCondition?: SQL
+) {
   // Filtering on ticket properties requires access to the ticket itself.
-  const condition = rules
-    ? and(
-        ticketFilter(actor),
-        rules.ticketType ? eq(tickets.type, rules.ticketType) : undefined,
-        rules.ticketStage ? eq(ticketStatuses.publicStage, rules.ticketStage) : undefined,
-        rules.ticketStatusCategory
-          ? eq(ticketStatuses.category, rules.ticketStatusCategory)
-          : undefined
-      )
-    : listedTicket(actor)
+  const condition =
+    rules || ticketFieldCondition
+      ? and(
+          ticketFilter(actor),
+          ticketFieldCondition,
+          rules?.ticketType ? eq(tickets.type, rules.ticketType) : undefined,
+          rules?.ticketStage ? eq(ticketStatuses.publicStage, rules.ticketStage) : undefined,
+          rules?.ticketStatusCategory
+            ? eq(ticketStatuses.category, rules.ticketStatusCategory)
+            : undefined
+        )
+      : listedTicket(actor)
   return sql`EXISTS (
     SELECT 1 FROM ${ticketConversations} tc
     INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id

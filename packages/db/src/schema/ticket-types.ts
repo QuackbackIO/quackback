@@ -45,6 +45,7 @@ export interface TicketTypeField {
   visibleToCustomer: boolean
   order: number
   options?: string[]
+  optionAliases?: Record<string, string>
 }
 
 export const ticketTypes = pgTable(

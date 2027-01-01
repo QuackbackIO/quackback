@@ -2,6 +2,7 @@ import type { z } from 'zod'
 import type { ConversationAttributeId, ConversationId, TicketId } from '@quackback/ids'
 import { assertConversationVisible } from '../conversation/conversation-visibility'
 import { loadPairAttributes, ticketAttributeValues } from '../tickets/pair-attributes'
+import { getTicketType } from '../tickets/ticket-type.service'
 import { setTicketFieldValue } from '../tickets/ticket-field.service'
 import { assertTicketVisible } from '../tickets/ticket.service'
 import * as attributes from '../conversation-attributes/conversation-attribute.service'
@@ -57,8 +58,14 @@ async function values(
       ? await assertConversationVisible(target.conversationId, actor)
       : await assertTicketVisible(target.ticketId, actor)
   if (!input && 'type' in row) {
-    const shared = (await loadPairAttributes([row])).get(row.id)
-    return { id: row.id, ...ticketAttributeValues(row.customAttributes, shared) }
+    const [pairs, type] = await Promise.all([
+      loadPairAttributes([row]),
+      row.ticketTypeId ? getTicketType(row.ticketTypeId) : undefined,
+    ])
+    return {
+      id: row.id,
+      ...ticketAttributeValues(row.customAttributes, pairs.get(row.id), type?.fields),
+    }
   }
   const customAttributes = input
     ? await setConversationAttribute(target, input.key, input.value, 'teammate', actor)

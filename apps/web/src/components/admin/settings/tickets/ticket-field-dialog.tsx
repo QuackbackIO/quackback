@@ -21,7 +21,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { TICKET_FORM_FIELD_TYPES } from '@/lib/shared/tickets'
+import { applyTicketOptionRenames } from '@/lib/shared/ticket-form'
 import type { TicketFormField, TicketFormFieldType } from '@/lib/shared/tickets'
+import type { TicketFormFieldPatch } from '@/lib/shared/ticket-form'
 import { ticketFormFieldSchema, deriveFieldKey, uniqueFieldKey } from './form-field-schema'
 import { FIELD_TYPE_LABELS } from './ticket-words'
 
@@ -29,16 +31,18 @@ import { FIELD_TYPE_LABELS } from './ticket-words'
 interface FieldDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  field: TicketFormField | null
+  field: (TicketFormField & TicketFormFieldPatch) | null
+  originalField?: TicketFormField | null
   internal: boolean
   existingKeys: string[]
-  onSubmit: (field: TicketFormField) => void
+  onSubmit: (field: TicketFormFieldPatch) => void
 }
 
 export function FieldDialog({
   open,
   onOpenChange,
   field,
+  originalField = field,
   internal,
   existingKeys,
   onSubmit,
@@ -48,6 +52,7 @@ export function FieldDialog({
   const [fieldType, setFieldType] = useState<TicketFormFieldType>('text')
   const [required, setRequired] = useState(false)
   const [visibleToCustomer, setVisibleToCustomer] = useState(true)
+  const [optionNames, setOptionNames] = useState<string[]>([])
   const [optionsText, setOptionsText] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -59,12 +64,14 @@ export function FieldDialog({
       setFieldType(field.type)
       setRequired(field.required)
       setVisibleToCustomer(field.visibleToCustomer)
-      setOptionsText((field.options ?? []).join('\n'))
+      setOptionNames(field.options ?? [])
+      setOptionsText('')
     } else {
       setLabel('')
       setFieldType('text')
       setRequired(false)
       setVisibleToCustomer(!internal)
+      setOptionNames([])
       setOptionsText('')
     }
   }, [open, field, internal])
@@ -76,16 +83,26 @@ export function FieldDialog({
     e.stopPropagation()
     const options =
       fieldType === 'select'
-        ? optionsText
-            .split('\n')
-            .map((o) => o.trim())
-            .filter(Boolean)
+        ? [...optionNames, ...optionsText.split('\n')].map((o) => o.trim()).filter(Boolean)
         : undefined
 
     // Preserve an existing field's key; derive a fresh unique one otherwise.
     const key = field ? field.key : uniqueFieldKey(deriveFieldKey(label), existingKeys)
 
-    const draft: TicketFormField = {
+    // A field can be opened more than once before its type is saved.
+    // Track each row back to the name in the persisted form.
+    const optionRenames = options
+      ? optionNames.flatMap((name, i) => {
+          const current = field?.options?.[i]
+          const from = field?.optionRenames?.find((r) => r.to === current)?.from ?? current
+          const to = name.trim()
+          return from && originalField?.options?.includes(from) && to && to !== from
+            ? [{ from, to }]
+            : []
+        })
+      : []
+    const draft: TicketFormFieldPatch = {
+      ...(optionRenames.length ? { optionRenames } : {}),
       key,
       label: label.trim(),
       type: fieldType,
@@ -102,6 +119,19 @@ export function FieldDialog({
         intl.formatMessage({
           id: 'admin.settings.tickets.fields.needsOption',
           defaultMessage: 'A select field needs at least one option',
+        })
+      )
+      return
+    }
+    if (
+      options &&
+      (new Set(options).size !== options.length ||
+        !applyTicketOptionRenames(originalField ?? undefined, draft))
+    ) {
+      setError(
+        intl.formatMessage({
+          id: 'admin.shell.errorNotice.code.duplicateName',
+          defaultMessage: 'That name is already in use',
         })
       )
       return
@@ -190,6 +220,20 @@ export function FieldDialog({
                   defaultMessage="Options"
                 />
               </Label>
+              {optionNames.map((name, i) => (
+                <Input
+                  key={i}
+                  dir="auto"
+                  className="typed-field"
+                  aria-label={field?.options?.[i]}
+                  value={name}
+                  onChange={(e) =>
+                    setOptionNames(
+                      optionNames.map((v, index) => (i === index ? e.target.value : v))
+                    )
+                  }
+                />
+              ))}
               <Textarea
                 id="field-options"
                 dir="auto"

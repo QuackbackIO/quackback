@@ -49,6 +49,7 @@ import { conversationFilter, conversationOwnerJoin } from '@/lib/server/policy/c
 import {
   attributeFilterCondition,
   viewToday,
+  resolveTicketFieldCondition,
   conversationViewCondition,
   type ViewFilters,
 } from '@/lib/server/messages/view-filters'
@@ -337,6 +338,7 @@ export async function listTickets(
   actor: Actor
 ): Promise<TicketListPage> {
   const today = await viewToday(filter)
+  const ticketFieldCondition = await resolveTicketFieldCondition(filter, today)
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
 
@@ -425,6 +427,7 @@ export async function listTickets(
                 .where(and(conversationFilter(actor, { ownerJoined: true }), linked))
             )
           : undefined,
+        ticketFieldCondition,
         ...(filter.attributeFilters ?? []).map((f) =>
           attributeFilterCondition(tickets.customAttributes, f, today)
         ),

@@ -6,7 +6,7 @@ import type { Actor } from '@/lib/server/policy/types'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isPlainRecord } from '@/lib/shared/record'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { validateTicketIntakeValues } from '@/lib/shared/tickets'
+import { ticketOptionName, validateTicketIntakeValues } from '@/lib/shared/tickets'
 import { ticketRowToDTO } from './ticket.dto'
 import { publishTicketUpdated } from './ticket-intake.service'
 
@@ -45,7 +45,8 @@ export async function setTicketFieldValue(id: TicketId, key: string, value: unkn
     if (!isPlainRecord(stored)) {
       throw new ValidationError('VALIDATION_ERROR', 'Invalid stored ticket fields')
     }
-    const from = Object.hasOwn(stored, key) ? stored[key] : null
+    const raw = Object.hasOwn(stored, key) ? stored[key] : null
+    const from = typeof raw === 'string' ? ticketOptionName(field, raw) : raw
     const expected =
       field.type === 'checkbox' ? 'boolean' : field.type === 'number' ? 'number' : 'string'
     if (from !== null && typeof from !== expected) {
@@ -55,7 +56,7 @@ export async function setTicketFieldValue(id: TicketId, key: string, value: unkn
       )
     }
     const to = answer.values[key] ?? null
-    if (from === to) return { row: ticket, changed: false }
+    if (raw === to) return { row: ticket, changed: false }
 
     const [row] = await tx
       .update(tickets)
@@ -64,11 +65,12 @@ export async function setTicketFieldValue(id: TicketId, key: string, value: unkn
           to === null
             ? sql`${tickets.customAttributes} - ${key}::text`
             : sql`${tickets.customAttributes} || ${JSON.stringify(answer.values)}::jsonb`,
-        updatedAt: new Date(),
+        updatedAt: from === to ? ticket.updatedAt : new Date(),
       })
       .where(visible)
       .returning()
     if (!row) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    if (from === to) return { row, changed: false }
     await tx.insert(ticketActivity).values({
       ticketId: id,
       principalId: actor.principalId,

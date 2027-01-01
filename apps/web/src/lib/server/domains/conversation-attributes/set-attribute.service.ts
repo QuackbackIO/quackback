@@ -313,26 +313,31 @@ async function writeConversationAttribute(
           .where(and(match, scope))
           .for('no key update')
         if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-        if (!pair) {
-          if ((await attributePairs(tx, match)).length) return null
-          if (ticket.typeId) {
-            const type = await tx.query.ticketTypes.findFirst({
+        const type = ticket.typeId
+          ? await tx.query.ticketTypes.findFirst({
               columns: { fields: true },
               where: eq(ticketTypes.id, ticket.typeId),
             })
-            if (type?.fields.some((field) => field.key === key)) {
-              throw new ValidationError(
-                'VALIDATION_ERROR',
-                `A ticket field already uses the key '${key}'.`
-              )
-            }
+          : undefined
+        if (!pair) {
+          if ((await attributePairs(tx, match)).length) return null
+          if (type?.fields.some((field) => field.key === key)) {
+            throw new ValidationError(
+              'VALIDATION_ERROR',
+              `A ticket field already uses the key '${key}'.`
+            )
           }
-          return save(tx)
+          const saved = await save(tx)
+          return {
+            ...saved,
+            attributes: ticketAttributeValues(saved.attributes, undefined, type?.fields)
+              .customAttributes,
+          }
         }
         const saved = await save(tx, pair.conversationId)
         if (saved.written && src !== 'workflow') await emitChange(pair.conversationId, tx)
         const shared = sharedValues(saved.attributes, await attributeKeys(tx))
-        const { customAttributes } = ticketAttributeValues(ticket.attributes, shared)
+        const { customAttributes } = ticketAttributeValues(ticket.attributes, shared, type?.fields)
         return { ...saved, attributes: customAttributes }
       })
       if (result) return result

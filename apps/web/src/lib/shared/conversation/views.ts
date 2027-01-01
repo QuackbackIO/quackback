@@ -12,8 +12,9 @@
  */
 import type {
   ConversationAttributeOperator,
-  ConversationViewAttributeRule,
+  ConversationViewRule,
   ConversationViewFilters,
+  TicketFieldFilter,
 } from './view-rules'
 import type { ConversationViewId } from '@quackback/ids'
 import type { ConversationStatus, ConversationPriority } from './types'
@@ -102,6 +103,7 @@ export type {
   ConversationViewAttributeRule,
   ConversationViewFilters,
   ConversationViewRule,
+  TicketFieldFilter,
 } from './view-rules'
 
 export const MAX_VIEW_RULES = 15
@@ -161,7 +163,10 @@ export interface ConversationViewDTO {
  */
 /** One `conversation.attr.<key>` predicate the list query ANDs in. Mirrors
  *  `ConversationViewAttributeRule` minus the `field` discriminant. */
-export type ConversationAttributeFilterParam = Omit<ConversationViewAttributeRule, 'field'>
+export type ConversationAttributeFilterParam = Omit<
+  Extract<ConversationViewRule, { field: 'attribute' }>,
+  'field'
+>
 
 export interface ConversationViewListParams {
   status?: ConversationStatus
@@ -177,6 +182,7 @@ export interface ConversationViewListParams {
    *  the same key AND together — two constraints on one attribute (e.g. "is
    *  set" and "contains") is a deliberate narrowing, not a repeated choice. */
   attributeFilters?: ConversationAttributeFilterParam[]
+  ticketFieldFilters?: TicketFieldFilter[]
 }
 
 /**
@@ -199,6 +205,7 @@ function sharedViewParams(
   const params: ConversationViewListParams = {}
   const tagIds: string[] = []
   const attributeFilters: ConversationAttributeFilterParam[] = []
+  const ticketFieldFilters: TicketFieldFilter[] = []
   for (const rule of filters.rules) {
     switch (rule.field) {
       case 'status':
@@ -223,6 +230,14 @@ function sharedViewParams(
       case 'waiting':
         params.waitingOnly = true
         break
+      case 'ticket_field':
+        ticketFieldFilters.push({
+          ticketTypeId: rule.ticketTypeId,
+          key: rule.key,
+          operator: rule.operator,
+          value: rule.value,
+        })
+        break
       case 'attribute':
         attributeFilters.push({ key: rule.key, operator: rule.operator, value: rule.value })
         break
@@ -230,18 +245,22 @@ function sharedViewParams(
   }
   if (tagIds.length > 0) params.tagIds = tagIds
   if (attributeFilters.length > 0) params.attributeFilters = attributeFilters
+  if (ticketFieldFilters.length > 0) params.ticketFieldFilters = ticketFieldFilters
   return params
 }
 
 // ── Ticket rules → unified inbox params (unified inbox §2.8) ───────────────
 
 /** Whether any of `filters`' rules only make sense against tickets (`kind`,
- *  `ticket_type`, `ticket_status_category`, `ticket_stage`). A view carrying
+ *  `ticket_type`, `ticket_status_category`, `ticket_stage`, `ticket_field`). A view carrying
  *  one of these routes through the unified `inboxQueries.itemList` endpoint
  *  instead of the legacy conversation-only list — see
  *  `viewFiltersToInboxParams` for the translated params. */
 export function viewHasTicketRules(filters: ConversationViewFilters): boolean {
-  return filters.rules.some((r) => (TICKET_VIEW_RULE_FIELDS as readonly string[]).includes(r.field))
+  return filters.rules.some(
+    (r) =>
+      r.field === 'ticket_field' || (TICKET_VIEW_RULE_FIELDS as readonly string[]).includes(r.field)
+  )
 }
 
 export interface TicketViewRuleParams extends Omit<ConversationViewListParams, 'status'> {
@@ -318,6 +337,7 @@ export function viewFiltersToInboxParams(filters: ConversationViewFilters): Tick
   const facet: InboxTriageFacet = status ? CONVERSATION_STATUS_TO_FACET[status] : 'all'
   const params = { ...shared, facet, ticketStage, ticketStatusCategory: category }
   if (kind === 'conversation') return { ...params, kinds: ['conversation'], ticketType }
-  if (!kind && !ticketType && !category && !ticketStage) return { ...params, kinds: [] }
+  if (!kind && !ticketType && !category && !ticketStage && !shared.ticketFieldFilters)
+    return { ...params, kinds: [] }
   return { ...params, ...ticketListScope(ticketType) }
 }

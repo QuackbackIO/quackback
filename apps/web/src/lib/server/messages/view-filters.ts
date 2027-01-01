@@ -1,6 +1,10 @@
 import type { SQL, SQLWrapper } from 'drizzle-orm'
 import type { ConversationTagId } from '@quackback/ids'
-import type { ConversationAttributeFilterParam } from '@/lib/shared/conversation/views'
+import { coerceTicketTypeId, ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
+import type {
+  ConversationAttributeFilterParam,
+  TicketFieldFilter,
+} from '@/lib/shared/conversation/views'
 import {
   and,
   conversations,
@@ -21,7 +25,9 @@ import {
   ATTRIBUTE_DAY_PATTERN,
   dateTarget,
   isDateOperator,
+  type DateOperator,
 } from '@/lib/shared/conversation/date-rules'
+import { escapeLike } from '@/lib/server/db/like'
 import { workspaceDay } from '@/lib/shared/office-hours'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
 
@@ -34,6 +40,9 @@ export interface ViewFilters {
   waitingOnly?: boolean
   /** All predicates apply to the attributes shown on the row. */
   attributeFilters?: ConversationAttributeFilterParam[]
+  ticketFieldFilters?: TicketFieldFilter[]
+  /** Resolved once for both branches of the unified list. */
+  ticketFieldCondition?: SQL
 }
 
 /** Rules that always read the conversation, even when listing a linked ticket. */
@@ -62,13 +71,21 @@ export function conversationViewCondition(filter: ViewFilters) {
   )
 }
 
+// A bare value on a ticket belongs to its form if the type defines the key.
+function bareWorkspaceValue(column: SQLWrapper, key: string) {
+  return column !== tickets.customAttributes
+    ? sql`true`
+    : sql`NOT EXISTS (SELECT 1 FROM ${ticketTypes} WHERE ${ticketTypes.id} = ${tickets.ticketTypeId}
+            AND ${ticketTypes.fields} @> ${JSON.stringify([{ key }])}::jsonb)`
+}
+
 /** The jsonb value at `custom_attributes -> key`, envelope-unwrapped. */
 function attributeValueExpr(column: SQLWrapper, key: string) {
   return sql`(CASE
     WHEN jsonb_typeof(${column} -> ${key}) = 'object'
          AND (${column} -> ${key}) ? 'v'
     THEN ${column} -> ${key} -> 'v'
-    ELSE ${column} -> ${key}
+    WHEN ${bareWorkspaceValue(column, key)} THEN ${column} -> ${key}
   END)`
 }
 
@@ -78,10 +95,12 @@ function attributeIsSetExpr(v: SQL) {
   return sql`(${v} IS NOT NULL AND ${v} <> 'null'::jsonb AND ${v} <> '""'::jsonb AND ${v} <> '[]'::jsonb)`
 }
 
-export async function viewToday({ attributeFilters, today }: ViewFilters) {
+export async function viewToday({ attributeFilters, ticketFieldFilters, today }: ViewFilters) {
   if (
     today ||
-    !attributeFilters?.some((f) => isDateOperator(f.operator) && typeof f.value === 'number')
+    ![...(attributeFilters ?? []), ...(ticketFieldFilters ?? [])].some(
+      (f) => isDateOperator(f.operator) && typeof f.value === 'number'
+    )
   )
     return today
   return workspaceDay((await getOfficeHoursSchedule()).timezone, new Date())
@@ -105,26 +124,32 @@ export function attributeFilterCondition(
       ATTRIBUTE_SOURCES.map((src) => sql`${src}`),
       sql`, `
     )
-    const bare =
-      column === conversations.customAttributes
-        ? sql`true`
-        : sql`NOT EXISTS (SELECT 1 FROM ${ticketTypes} WHERE ${ticketTypes.id} = ${tickets.ticketTypeId}
-            AND ${ticketTypes.fields} @> ${JSON.stringify([{ key }])}::jsonb)`
     const day = sql`substring(CASE WHEN ${raw} ->> 'src' IN (${sources})
-      THEN ${raw} ->> 'v' WHEN ${bare} THEN ${raw} #>> '{}' END from ${ATTRIBUTE_DAY_PATTERN.source})`
+      THEN ${raw} ->> 'v' WHEN ${bareWorkspaceValue(column, key)} THEN ${raw} #>> '{}' END from ${ATTRIBUTE_DAY_PATTERN.source})`
     const dateField = sql`EXISTS (SELECT 1 FROM ${conversationAttributeDefinitions}
       WHERE key = ${key} AND field_type = 'date')`
-    switch (operator) {
-      case 'before':
-        return and(dateField, sql`${day} < ${target}`)
-      case 'after':
-        return and(dateField, sql`${day} > ${target}`)
-      case 'on':
-        return and(dateField, sql`${day} = ${target}`)
-      case 'in_next_days':
-        return and(dateField, sql`${day} >= ${today} AND ${day} < ${target}`)
-    }
+    return and(dateField, dateCondition(day, operator, target, today))
   }
+  return valueCondition(v, { operator, value })
+}
+
+function dateCondition(day: SQL, operator: DateOperator, target: string, today?: string) {
+  switch (operator) {
+    case 'before':
+      return sql`${day} < ${target}`
+    case 'after':
+      return sql`${day} > ${target}`
+    case 'on':
+      return sql`${day} = ${target}`
+    case 'in_next_days':
+      return sql`${day} >= ${today} AND ${day} < ${target}`
+  }
+}
+
+function valueCondition(
+  v: SQL,
+  { operator, value }: Pick<ConversationAttributeFilterParam, 'operator' | 'value'>
+) {
   switch (operator) {
     case 'is_set':
       return attributeIsSetExpr(v)
@@ -146,7 +171,7 @@ export function attributeFilterCondition(
       // consistent with `applyOp`'s contains/not_contains in
       // condition.evaluator.ts.
       const text = sql`(${v} #>> '{}')`
-      const matches = sql`(${text} IS NOT NULL AND ${text} ILIKE ${'%' + value + '%'})`
+      const matches = sql`(${text} IS NOT NULL AND ${text} ILIKE ${`%${escapeLike(value)}%`})`
       return operator === 'contains' ? matches : sql`NOT (${matches})`
     }
     case 'gt':
@@ -193,4 +218,71 @@ export function attributeFilterCondition(
     default:
       return sql`false`
   }
+}
+
+/** All rules must describe the same live type. Resolve its fields before
+ * building either branch, never once per ticket. */
+export async function resolveTicketFieldCondition(
+  { ticketFieldCondition, ticketFieldFilters: filters }: ViewFilters,
+  today?: string
+) {
+  if (ticketFieldCondition || !filters?.length) return ticketFieldCondition
+  const id = coerceTicketTypeId(filters[0]?.ticketTypeId)
+  if (!id || filters.some((f) => f.ticketTypeId !== id)) return sql`false`
+  const [type] = await db
+    .select({ fields: ticketTypes.fields })
+    .from(ticketTypes)
+    .where(and(eq(ticketTypes.id, id), isNull(ticketTypes.deletedAt)))
+  if (!type) return sql`false`
+  return and(
+    eq(tickets.ticketTypeId, id),
+    ...filters.map((filter) => {
+      const field = type.fields.find((f) => f.key === filter.key)
+      return (field && answerCondition(field, filter, today)) ?? sql`false`
+    })
+  )
+}
+
+function answerCondition(
+  field: TicketFormField,
+  { key, operator, value }: TicketFieldFilter,
+  today?: string
+) {
+  const raw = sql`(${tickets.customAttributes} -> ${key})`
+  const expected =
+    field.type === 'checkbox' ? 'boolean' : field.type === 'number' ? 'number' : 'string'
+  const answer = sql`(CASE WHEN jsonb_typeof(${raw}) = ${expected} THEN ${raw} END)`
+  if (operator === 'is_set' || operator === 'is_empty')
+    return valueCondition(answer, { operator, value })
+  if (isDateOperator(operator)) {
+    const target = dateTarget(operator, value, today)
+    if (field.type !== 'date' || !target) return
+    return dateCondition(
+      sql`substring(${answer} #>> '{}' from ${ATTRIBUTE_DAY_PATTERN.source})`,
+      operator,
+      target,
+      today
+    )
+  }
+  if (typeof value !== expected || field.type === 'date') return
+  if (operator === 'contains' || operator === 'not_contains') {
+    if (field.type !== 'text' && field.type !== 'long_text') return
+  } else if (
+    operator !== 'eq' &&
+    operator !== 'neq' &&
+    (field.type !== 'number' || !['gt', 'gte', 'lt', 'lte'].includes(operator))
+  )
+    return
+  if (field.type === 'select' && typeof value === 'string') {
+    const name = ticketOptionName(field, value)
+    const names = [
+      name,
+      ...Object.keys(field.optionAliases ?? {}).filter(
+        (alias) => ticketOptionName(field, alias) === name
+      ),
+    ]
+    const matches = sql`COALESCE(${JSON.stringify(names)}::jsonb ? (${answer} #>> '{}'),false)`
+    return operator === 'eq' ? matches : sql`NOT ${matches}`
+  }
+  return valueCondition(answer, { operator, value })
 }

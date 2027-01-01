@@ -1,8 +1,9 @@
 /** Validation of saved view rules. Kept apart from `views.ts`, which every admin page loads. */
 import { z } from 'zod'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
+import { ticketTypeIdSchema } from '@/lib/shared/schemas/ticket-settings'
 import { DATE_OPERATORS, isDateOperator, validDateTarget } from './date-rules'
-import { MAX_VIEW_RULES } from './views'
+import { MAX_VIEW_RULES, VALUELESS_ATTRIBUTE_OPERATORS } from './views'
 
 // ── Attribute rules (C2.7 / AI-ATTRIBUTES-PARITY-SPEC.md Phase 4) ──────────
 //
@@ -55,6 +56,23 @@ function validAttributeFilter({ operator, value }: z.infer<typeof attributeFilte
 
 export const conversationAttributeFilterSchema = attributeFilter.refine(validAttributeFilter)
 
+const ticketFieldFilter = z.object({
+  operator: attributeFilter.shape.operator.exclude(['includes_any', 'excludes_all']),
+  value: z.union([z.string().min(1).max(500), z.number(), z.boolean()]).optional(),
+  ticketTypeId: ticketTypeIdSchema,
+  key: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9_]+$/),
+})
+export const ticketFieldFilterSchema = ticketFieldFilter.refine(
+  (filter) =>
+    VALUELESS_ATTRIBUTE_OPERATORS.has(filter.operator) ||
+    (filter.value !== undefined && validAttributeFilter(filter))
+)
+export type TicketFieldFilter = z.infer<typeof ticketFieldFilterSchema>
+
 // A discriminated union keeps each rule's value shape honest. `assignee` is
 // 'me' | 'unassigned' | a teammate principal id; `team`/`tag` carry an id;
 // `waiting` is a presence flag (only "waiting" makes sense as a saved rule).
@@ -66,6 +84,7 @@ export const conversationAttributeFilterSchema = attributeFilter.refine(validAtt
 // `key`/`operator` alongside `value` instead of living in
 // CONVERSATION_VIEW_RULE_FIELDS.
 export const conversationViewRuleSchema = z.discriminatedUnion('field', [
+  ticketFieldFilterSchema.safeExtend({ field: z.literal('ticket_field') }),
   z.object({ field: z.literal('status'), value: z.enum(['open', 'snoozed', 'closed']) }),
   z.object({
     field: z.literal('priority'),
@@ -85,7 +104,10 @@ export const conversationViewRuleSchema = z.discriminatedUnion('field', [
     .refine(validAttributeFilter),
 ])
 export type ConversationViewRule = z.infer<typeof conversationViewRuleSchema>
-export type ConversationViewAttributeRule = Extract<ConversationViewRule, { field: 'attribute' }>
+export type ConversationViewAttributeRule = Extract<
+  ConversationViewRule,
+  { field: 'attribute' | 'ticket_field' }
+>
 
 export const conversationViewFiltersSchema = z.object({
   rules: z.array(conversationViewRuleSchema).max(MAX_VIEW_RULES),

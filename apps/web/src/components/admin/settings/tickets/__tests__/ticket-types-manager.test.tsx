@@ -52,11 +52,14 @@ vi.mock('@/lib/server/functions/tickets', () => ({
   getTicketStageLabelsFn: vi.fn(),
 }))
 
+import { ticketKeys } from '@/lib/client/queries/inbox'
 import { TicketTypesManager } from '../ticket-types-manager'
 import { createTicketTypeFn } from '@/lib/server/functions/ticket-types'
 
-function renderManager(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderManager(
+  ui: ReactElement,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) {
   return render(
     <QueryClientProvider client={client}>
       <Suspense fallback={null}>{ui}</Suspense>
@@ -77,6 +80,17 @@ describe('TicketTypesManager', () => {
     expect(screen.getAllByText('Back office')).toHaveLength(1)
     const bugRow = screen.getByText('Bug triage').closest('[data-slot="settings-list-row"]')!
     expect(within(bugRow as HTMLElement).getByText('Internal')).toBeTruthy()
+  })
+
+  it('refreshes the inbox field pickers when the type changes', async () => {
+    const client = new QueryClient()
+    client.setQueryData(ticketKeys.types(), TYPES)
+    const user = userEvent.setup()
+    renderManager(<TicketTypesManager creating={false} onCreatingChange={() => {}} />, client)
+    await user.click(await screen.findByRole('button', { name: 'Actions for Question' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+    await user.click(await screen.findByRole('button', { name: 'Save changes' }))
+    expect(client.getQueryState(ticketKeys.types())?.isInvalidated).toBe(true)
   })
 
   it('offers Edit and Archive from the row menu', async () => {
