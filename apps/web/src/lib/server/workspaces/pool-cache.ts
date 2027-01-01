@@ -47,6 +47,7 @@ import {
   evaluateWorkspaceIdentity,
   observeWorkspaceIdentity,
   WorkspaceFingerprintRefusal,
+  type WorkspaceIdentityObservation,
 } from './fingerprint'
 import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
@@ -374,67 +375,86 @@ async function verifyWorkspaceDatabase(
   // the one descriptor this function was handed.
   const secrets = await resolveWorkspaceSecrets(workspace)
 
+  const observed = await verifyWorkspaceIdentity(workspace, sql, secrets.secretKey)
+
+  // Identity first, then schema. A mint migrated by a lagging CP vendor
+  // snapshot is otherwise Ready and 500s on `settings` (explicit column
+  // lists, missing column). Catch up to this build, then the MIN_SCHEMA_VERSION
+  // floor — asking a database we have not identified what version it is at
+  // would be answering the second question before the first.
+  //
+  // Before either, the app floor: is this build too OLD for the database? A
+  // build below `min_app_version` must not migrate, seed or serve it, so the
+  // question comes ahead of the catch-up. One read on the connection this
+  // checkout already opened, once per pool; this is the whole of what a
+  // pooled replica does here, and it holds no lease in the workspace
+  // database, because a heartbeat would keep an idle workspace awake.
+  await assertAppFloor(sql)
+  await ensureWorkspaceSchemaCurrent({
+    workspaceKey: workspace.workspaceKey,
+    sql,
+    // A copy can carry the same stamp and key. Even without registry pins,
+    // the direct address must reach the catalog we just identified.
+    verifyIdentity: async (direct) => {
+      await verifyWorkspaceIdentity(workspace, direct, secrets.secretKey, {
+        ...workspace.physical,
+        catalogName: observed.physical.currentDatabase,
+        catalogOid: observed.physical.catalogOid,
+      })
+    },
+    directConnectionString: withPassword(workspace.database.directUrl, password),
+  })
+  await assertSchemaFloor(workspace.workspaceKey, sql)
+  // That this build has served this database: its first boot and the
+  // last-served version. A record, never a gate, so checkout does not wait
+  // for it: the pool is handed out while its two or three statements run
+  // behind the first request, and a failure is only logged.
+  void recordServedVersion(sql).catch((err) =>
+    log.warn(
+      { workspaceKey: workspace.workspaceKey, err },
+      'could not record the served app version'
+    )
+  )
+  log.info(
+    {
+      workspaceKey: workspace.workspaceKey,
+      selfReportedWorkspaceId: observed.selfReportedWorkspaceId,
+      stampSource: observed.stampSource,
+      catalogName: observed.physical.currentDatabase,
+      catalogOid: observed.physical.catalogOid,
+      storageResolved: secrets.storage !== null,
+      // Which of the four evidence states the key check cleared on. A fleet
+      // where this reads `absent` everywhere is a fleet where the canary is
+      // again the only thing being checked, and that is worth being able to
+      // see rather than infer.
+      storedCiphertext: observed.storedCiphertext,
+    },
+    'workspace database fingerprint verified'
+  )
+  return secrets
+}
+
+/** Identity only. Migration sessions must pass this without starting another catch-up. */
+export async function verifyWorkspaceIdentity(
+  workspace: WorkspaceDescriptor,
+  sql: postgres.Sql,
+  secretKey: string,
+  physical = workspace.physical
+): Promise<WorkspaceIdentityObservation> {
   // The resolved key goes in with the read: the identity question includes
   // whether this key opens ciphertext the database is already holding, and that
   // has to be answered from a sample rather than from the minted canary alone.
-  const observed = await observeWorkspaceIdentity(sql, secrets.secretKey, workspace.workspaceKey)
-  const verdict = evaluateWorkspaceIdentity(workspace.fingerprint, workspace.physical, observed)
+  const observed = await observeWorkspaceIdentity(sql, secretKey, workspace.workspaceKey)
+  const verdict = evaluateWorkspaceIdentity(workspace.fingerprint, physical, observed)
   const keyVerdict = verdict.ok
     ? evaluateSecretKeyCanary(
         workspace.workspaceKey,
-        secrets.secretKey,
+        secretKey,
         observed.secretCanary,
         observed.storedCiphertext
       )
     : verdict
-  if (keyVerdict.ok) {
-    // Identity first, then schema. A mint migrated by a lagging CP vendor
-    // snapshot is otherwise Ready and 500s on `settings` (explicit column
-    // lists, missing column). Catch up to this build, then the MIN_SCHEMA_VERSION
-    // floor — asking a database we have not identified what version it is at
-    // would be answering the second question before the first.
-    //
-    // Before either, the app floor: is this build too OLD for the database? A
-    // build below `min_app_version` must not migrate, seed or serve it, so the
-    // question comes ahead of the catch-up. One read on the connection this
-    // checkout already opened, once per pool; this is the whole of what a
-    // pooled replica does here, and it holds no lease in the workspace
-    // database, because a heartbeat would keep an idle workspace awake.
-    await assertAppFloor(sql)
-    await ensureWorkspaceSchemaCurrent({
-      workspaceKey: workspace.workspaceKey,
-      sql,
-      directConnectionString: withPassword(workspace.database.directUrl, password),
-    })
-    await assertSchemaFloor(workspace.workspaceKey, sql)
-    // That this build has served this database: its first boot and the
-    // last-served version. A record, never a gate, so checkout does not wait
-    // for it: the pool is handed out while its two or three statements run
-    // behind the first request, and a failure is only logged.
-    void recordServedVersion(sql).catch((err) =>
-      log.warn(
-        { workspaceKey: workspace.workspaceKey, err },
-        'could not record the served app version'
-      )
-    )
-    log.info(
-      {
-        workspaceKey: workspace.workspaceKey,
-        selfReportedWorkspaceId: observed.selfReportedWorkspaceId,
-        stampSource: observed.stampSource,
-        catalogName: observed.physical.currentDatabase,
-        catalogOid: observed.physical.catalogOid,
-        storageResolved: secrets.storage !== null,
-        // Which of the four evidence states the key check cleared on. A fleet
-        // where this reads `absent` everywhere is a fleet where the canary is
-        // again the only thing being checked, and that is worth being able to
-        // see rather than infer.
-        storedCiphertext: observed.storedCiphertext,
-      },
-      'workspace database fingerprint verified'
-    )
-    return secrets
-  }
+  if (keyVerdict.ok) return observed
 
   // A refused pool must not leave a resolved bundle memoised: the commonest
   // recoverable cause is a rotation mid-flight, and the retry has to re-resolve
@@ -448,9 +468,9 @@ async function verifyWorkspaceDatabase(
       detail: keyVerdict.detail,
       observedSelfReportedWorkspaceId: observed.selfReportedWorkspaceId,
       observedCatalogName: observed.physical.currentDatabase,
-      expectedCatalogName: workspace.physical.catalogName,
+      expectedCatalogName: physical.catalogName,
       observedCatalogOid: observed.physical.catalogOid,
-      expectedCatalogOid: workspace.physical.catalogOid,
+      expectedCatalogOid: physical.catalogOid,
     },
     'workspace database fingerprint REFUSED'
   )
