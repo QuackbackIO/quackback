@@ -162,8 +162,10 @@ for (const [phase, name] of [
           // the send claim is at least that old by then.
           await sql`UPDATE hook_deliveries SET processed_at=now()-interval '2 minutes' WHERE job_id=${job.receipt}`
         }
+        // The job that hands the same event to workflows can also be running at
+        // the crash. Release every event job rather than wait out a lease.
         await sql`UPDATE job_queue SET locked_until=now()-interval '1 second'
-          WHERE job_id=${job.job_id} AND status='running'`
+          WHERE queue IN ('events','event-dispatch') AND status='running'`
         if (acrossCleanup) {
           // Exercise cleanup before and after the queue reclaims the lease.
           if (!uncertain) {

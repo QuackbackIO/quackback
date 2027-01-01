@@ -124,6 +124,21 @@ describe('usage-log', () => {
       )
     })
 
+    it('omits bound values from the usage row', async () => {
+      const { withUsageLogging } = await import('../usage-log')
+      const error = new Error('Failed query: select $1\nparams: private-9fb4')
+      await expect(
+        withUsageLogging(
+          { pipelineStep: 'sentiment', callType: 'chat_completion', model: 'test-model' },
+          async () => {
+            throw error
+          },
+          () => ({ inputTokens: 0, totalTokens: 0 })
+        )
+      ).rejects.toBe(error)
+      expect(mockValues.mock.calls[0][0].error).toBe('Failed query: select $1')
+    })
+
     it('should log error row and rethrow on failure', async () => {
       const { withUsageLogging } = await import('../usage-log')
 

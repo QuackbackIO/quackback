@@ -16,6 +16,7 @@
  * observability issue (gh #313). With no provider registered every span is a
  * non-recording no-op and behavior is byte-for-byte unchanged.
  */
+import { databaseErrorForLog, errorMessageForLog } from '@quackback/logger/errors'
 import {
   trace,
   context as otelContext,
@@ -174,12 +175,12 @@ export function createAssistantTracingMiddleware(
     onError(ctx: ChatMiddlewareContext, info: ErrorInfo) {
       endTurn(ctx, (state) => {
         state.root.setAttribute('quackback.assistant.tool_call_count', state.toolCallCount)
-        // Record the infra error (message/stack only — an infra failure, not
-        // customer text). Deliberately does not attach any run content.
-        if (info.error instanceof Error) state.root.recordException(info.error)
+        if (info.error instanceof Error) {
+          state.root.recordException(databaseErrorForLog(info.error) ?? info.error)
+        }
         state.root.setStatus({
           code: SpanStatusCode.ERROR,
-          message: info.error instanceof Error ? info.error.message : 'assistant turn failed',
+          message: errorMessageForLog(info.error, 'assistant turn failed'),
         })
       })
     },

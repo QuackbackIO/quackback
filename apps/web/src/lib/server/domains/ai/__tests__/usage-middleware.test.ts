@@ -67,6 +67,19 @@ describe('createUsageLoggingMiddleware', () => {
     )
   })
 
+  it('omits bound values from the usage row', async () => {
+    const mw = createUsageLoggingMiddleware({ pipelineStep: 'extraction', model: 'm' })
+    const c = ctx('req-database')
+    mw.onStart?.(c)
+    mw.onError?.(c, {
+      error: new Error('Failed query: select $1\nparams: private-9fb4'),
+    } as ErrorInfo)
+    await flush()
+    expect(logAiUsage).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'Failed query: select $1' })
+    )
+  })
+
   it('logs abort as an error outcome and never double-logs', async () => {
     const mw = createUsageLoggingMiddleware({ pipelineStep: 'extraction', model: 'm' })
     const c = ctx('req-abort')

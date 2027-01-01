@@ -175,8 +175,8 @@ export class WaitingRetryError extends Error {
  * remain.
  */
 export class TerminalJobError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'TerminalJobError'
   }
 }
@@ -1313,6 +1313,11 @@ export function maxAttemptsFor(def: JobDefinition): number {
 
 export function concurrencyFor(def: JobDefinition): number {
   return def.concurrency ?? DEFAULT_CONCURRENCY
+}
+
+/** Does this queue have a schedule? Some such queues also take rows a request writes. */
+export function isScheduled(def: JobDefinition): boolean {
+  return def.cron !== undefined || def.dynamicSchedules !== undefined
 }
 
 /** The process-wide cap for a queue; unlimited when the definition sets none. */

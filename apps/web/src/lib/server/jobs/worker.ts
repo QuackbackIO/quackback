@@ -15,6 +15,7 @@
  * `all`) starts a loop per active registry workspace. `QUACKBACK_ROLE=web`
  * is a no-op so HTTP replicas stay producer-only.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 import { runWithLogContext } from '@/lib/server/log-context'
@@ -41,11 +42,12 @@ import {
   resetDormancyMarks,
 } from '@/lib/server/workspaces/activity'
 import { clockWakeLeadMs, earliestWorkspaceDeadline, withinWakeLead } from './deadlines'
-import { catchUpDormantUsageReports } from './dormant-usage-report'
 import {
-  enqueueUsageReport,
-  isHostedBillingConfigured,
-} from '@/lib/server/domains/billing/usage-report'
+  createParkedVisitLane,
+  UPKEEP_QUEUES,
+  visitParkedWorkspace,
+  type ParkedVisitLane,
+} from './parked-visits'
 import {
   earliestPendingJobAt,
   isMissingJobQueue,
@@ -55,6 +57,7 @@ import {
 import { logPausedJobs } from './definitions'
 import {
   awaitPool,
+  closeJobPool,
   createJobPool,
   createScheduleState,
   dispatchPass,
@@ -166,6 +169,8 @@ const stats = new Map<string, LoopStats>()
  * it found. In memory: a restart probes every idle workspace once, which re-learns it.
  */
 const scheduledWakes = new Map<string, number>()
+/** Visits to parked workspaces (`parked-visits.ts`). Null on a single-workspace install. */
+let visitLane: ParkedVisitLane | null = null
 let running = false
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let storedConfig: RunnerConfig | null = null
@@ -226,7 +231,7 @@ function startLoop(opts: {
   // A pooled loop spreads its slots by its workspace key; a single install runs
   // on the minute.
   const schedule = createScheduleState({ spreadKey: opts.workspace ? opts.workspaceKey : null })
-  const pool = createJobPool()
+  const pool = createJobPool({ onTurn: () => handle.nudge() })
   // Every pass and every job runs in a request scope of its own, opened
   // outside the workspace scope so the workspace scope is a child of it. The
   // request memo (`request-memo.ts`) lives on that scope: shared, it would
@@ -279,6 +284,7 @@ function startLoop(opts: {
     deactivate() {
       if (stopped) return
       stopped = true
+      closeJobPool(pool)
       handle.nudge()
     },
     isStopped() {
@@ -321,7 +327,7 @@ function startLoop(opts: {
       const code = refusalCode(err)
       s.refusedCode = code
       if (descriptor) {
-        const entry = noteWorkspaceRefusal(descriptor, code, errText(err))
+        const entry = noteWorkspaceRefusal(descriptor, code, errorMessageForLog(err))
         if (entry.disposition === 'transient') {
           log.warn(
             { workspace_key: opts.workspaceKey, code, attempts: entry.attempts },
@@ -451,10 +457,6 @@ function startLoop(opts: {
   return handle
 }
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 function startSingleWorkspaceLoop(cfg: RunnerConfig): void {
   const loop = startLoop({
     workspaceKey: SINGLE,
@@ -498,12 +500,19 @@ interface ClockWork {
  * Fail-safe direction: a scope that cannot be opened, or a query that throws,
  * answers "standing" — the cost of keeping an idle loop is one loop; the cost of
  * parking a workspace with a due job is the job.
+ *
+ * `exceptQueues` leaves out pending rows that something other than a loop comes
+ * back for.
  */
-async function probeClockWork(workspace: WorkspaceDescriptor, now: number): Promise<ClockWork> {
+async function probeClockWork(
+  workspaceKey: string,
+  now: number,
+  exceptQueues: readonly string[] = []
+): Promise<ClockWork> {
   try {
-    return await withWorkspaceScopeById(workspace.workspaceKey, 'queue', async () => {
+    return await withWorkspaceScopeById(workspaceKey, 'queue', async () => {
       const [pendingAt, deadlineAt] = await Promise.all([
-        earliestPendingJobAt(),
+        earliestPendingJobAt(exceptQueues),
         earliestWorkspaceDeadline(now),
       ])
       return clockWorkAt([pendingAt, deadlineAt], now)
@@ -511,8 +520,8 @@ async function probeClockWork(workspace: WorkspaceDescriptor, now: number): Prom
   } catch (err) {
     if (isMissingJobQueue(err)) return { standing: false, nextAt: null }
     log.warn(
-      { err, workspace_key: workspace.workspaceKey },
-      'could not probe a dormancy candidate for clock-driven work; keeping its loop'
+      { err, workspace_key: workspaceKey },
+      'could not probe an idle workspace for clock-driven work; running its loop'
     )
     return { standing: true, nextAt: null }
   }
@@ -556,6 +565,34 @@ function wakeForClockWork(
     )
     return true
   })
+}
+
+/** Parked, with no loop: a visit may work in it. */
+function isParked(workspaceKey: string): boolean {
+  return isMarkedDormant(workspaceKey) && !loops.has(workspaceKey)
+}
+
+/**
+ * Ask a visited workspace what parking it asked: when is its next clock-driven
+ * work? The visit can have moved that (the usage report checks plan limits, which
+ * can start a grace with a deadline of its own).
+ *
+ * Upkeep the visit left unfinished is not such work: the lane comes back for it,
+ * and waking the loop for a retry is what the visit is there to avoid.
+ */
+async function recordClockWork(workspaceKey: string): Promise<void> {
+  if (!running || !isParked(workspaceKey)) return
+  const clock = await probeClockWork(workspaceKey, Date.now(), UPKEEP_QUEUES)
+  const recorded = await withLoopSet(() => {
+    if (!running || !isParked(workspaceKey)) return false
+    // Recorded even when the wake below follows at once: should that fail, the
+    // next refresh pass makes it.
+    const wakeAt = clock.nextAt ?? (clock.standing ? Date.now() : null)
+    if (wakeAt === null) scheduledWakes.delete(workspaceKey)
+    else scheduledWakes.set(workspaceKey, wakeAt)
+    return true
+  })
+  if (recorded && clock.standing) await wakeWorkspace(workspaceKey, [])
 }
 
 /**
@@ -633,7 +670,10 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       continue
     }
 
-    const clock = await probeClockWork(workspace, now)
+    // With no loop there is nothing to keep running for upkeep left pending: the
+    // lane comes back for it once the workspace is parked. Counting it would start
+    // every such loop in one pass when a worker starts.
+    const clock = await probeClockWork(key, now, loops.has(key) ? [] : UPKEEP_QUEUES)
     let didPark = false
     await withLoopSet(() => {
       const existing = loops.get(key)
@@ -680,17 +720,9 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
 
   reportQuarantine()
 
-  // A parked workspace has no loop to enqueue its monthly usage report; queue
-  // it for any that have not sent last month's (`dormant-usage-report.ts`).
-  await catchUpDormantUsageReports({
-    hosted: isHostedBillingConfigured,
-    now: () => new Date(),
-    dormant: listDormantWorkspaces,
-    enqueueIn: (workspaceKey, month) =>
-      withWorkspaceScopeById(workspaceKey, 'queue', () => enqueueUsageReport({ month })),
-    wake: (workspaceKey) => wakeWorkspace(workspaceKey, []),
-    warn: (fields, message) => log.warn(fields, message),
-  }).catch((err) => log.warn({ err }, 'dormant usage report catch-up failed'))
+  // Not awaited: a visit takes as long as its work does, and this pass must keep
+  // its beat, because parked workspaces are woken for their deadlines on it.
+  visitLane?.notify(wanted)
 }
 
 function scheduleWorkspaceRefresh(cfg: RunnerConfig): void {
@@ -735,6 +767,20 @@ export async function startJobWorker(): Promise<void> {
     return
   }
 
+  visitLane = createParkedVisitLane({
+    parked: listDormantWorkspaces,
+    isParked,
+    visit: async (workspaceKey, month, mayContinue) => {
+      const { settled } = await visitParkedWorkspace({
+        workspaceKey,
+        month,
+        config: cfg,
+        mayContinue: () => mayContinue() && running && isParked(workspaceKey),
+      })
+      return settled
+    },
+    recordClockWork,
+  })
   await refreshWorkspaceLoops(cfg)
   scheduleWorkspaceRefresh(cfg)
   log.info(
@@ -759,10 +805,12 @@ export async function stopJobWorker(): Promise<void> {
     clearTimeout(refreshTimer)
     refreshTimer = null
   }
+  const lane = visitLane
+  visitLane = null
   const all = [...loops.values()]
   for (const loop of all) loop.deactivate()
   loops.clear()
-  await Promise.allSettled(all.map((l) => l.stop()))
+  await Promise.allSettled([lane?.stop(), ...all.map((l) => l.stop())])
   resetDormancyMarks()
   scheduledWakes.clear()
   resetJobHandlers()

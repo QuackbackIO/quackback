@@ -177,6 +177,13 @@ Two properties follow, and both match what the repeatable jobs did:
   restart, not three times.
 - **No duplicate on a race.** Two replicas ticking the same slot produce one row.
 
+A worker that is running but behind does not build a backlog either. A slot is
+not written while an earlier slot of the same schedule is due and has not had its
+first run: a scheduled handler works on the state it finds, so the waiting row
+does the later slot's work too. Schedules that share a queue (one per segment,
+say) are told apart by their payload, and a row waiting to retry does not hold
+the next slot back.
+
 A scheduler's first pass adopts the slot in progress rather than running it, so a
 restart does not replay one of everything. A job that sets `runOnFirstPass` runs
 that slot instead, and the dedupe key makes it a no-op when the slot already ran.
@@ -292,21 +299,80 @@ would become the tick interval times the workspace count.
 A workspace whose database has not yet run the job-queue migration is
 **skipped with a warning**, not crash-looped.
 
+### A parked workspace is visited, not woken, for its upkeep
+
+A pooled worker parks a workspace nobody has used for a while: it has no loop, so
+nothing ticks its schedules. Some upkeep is owed all the same: last month's usage
+report (when hosted billing is configured), the background work of an upgrade
+(startup backfills and background indexes) and the page-view partition window.
+It falls due for every parked workspace at the same moment, and a loop started
+for it would start every schedule the workspace has.
+
+So the worker **visits** (`parked-visits.ts`). A visit reclaims expired leases,
+queues the upkeep under its usual dedupe keys, runs what is due on a pool of its
+own, and leaves the workspace parked.
+
+- **Upkeep queues only.** `concurrency` is counted per pool, and a loop that
+  starts during a visit has a pool of its own. A queue that depends on that count
+  for its order is therefore never run by a visit. Two pools may run the upkeep
+  queues of one workspace at once, as two worker processes may: a batch of a
+  backfill takes a lock, an index build and a report each have one row under one
+  key, and the partition job creates the days that are missing and drops those
+  past retention, which ends the same when it runs twice.
+- **One at a time.** The next visit starts after a rest of four times the last
+  one, between 30 seconds and 10 minutes, so a slow database slows the lane. The
+  refresh pass never waits for a visit.
+- **A long visit is left behind.** After 10 minutes a visit claims nothing more
+  and the lane moves on, with a warning. Its job is not cancelled and keeps its
+  `fleetConcurrency` slot. With two such visits unfinished
+  (`VISITS_LEFT_BEHIND_MAX`) the lane logs a warning and visits nobody until one
+  of them ends. No workspace has two visits at once.
+- **Scheduled work waits for a turn (§10).** When other workspaces have every
+  turn, the visit waits in line, within those 10 minutes.
+- **Once per reported month and process.** A visit that fails, or leaves upkeep
+  unfinished, is made again after an hour, and the wait doubles each time in a row
+  up to a day. Workspaces not yet visited go first, in random order.
+- **A report is owed until it is sent.** A new month is due at once, whatever
+  retry is waiting. A visit also queues again any report that failed for good,
+  whatever its month. It finds them in the queue, so a restart forgets none until they are
+  pruned (45 days). An
+  earlier month with no row is not queued: a report carries the counts of the day
+  it is sent.
+- **Settled means done.** Every monthly report's job row has succeeded, every
+  backfill and follow-up has its done marker, no background index is missing, and
+  no row of these queues is waiting. A paused queue is not asked about, which hides
+  nothing of the others.
+- **No wake for upkeep.** What the visit queues does not ring the scheduler
+  (`withWorkSignalHeld`), nor does what an upgrade job enqueues: the delayed
+  follow-up of a backfill waits for the next visit. A job any other handler
+  enqueues wakes the workspace as it always would.
+- **The clock is asked again.** A job can create a deadline (the report checks
+  plan limits) or leave other work pending. So when a visit is left behind, and
+  again when it ends, the worker asks when the workspace is next due. Work a
+  hanging job commits after the first of these waits for the second.
+  Upkeep left pending does not count, there or when a starting worker decides
+  which idle workspaces to park: the lane comes back for it.
+- **A wake wins.** A workspace that wakes before its visit is skipped. One that
+  wakes during it gets its loop at once, and the visit claims nothing more.
+- **Stopping waits.** `stopJobWorker()` starts no further visit and waits for
+  any in flight, those left behind included, as it does for running jobs.
+
 ## 8. Configuration
 
 Read from `process.env` directly rather than through the zod config, matching
 `process-role.ts`: these must work in any context, including a worker process that
 has not loaded the full application config.
 
-| Variable                   | Default | Meaning                                                                                                                                                                                 |
-| -------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JOB_POLL_INTERVAL_MS`     | 1000    | Longest an idle workspace loop sleeps. It wakes sooner for its next schedule slot or a delayed job (§5). Under pooled tenancy, a minute keeps each loop to one wake per slot            |
-| `JOB_BATCH_SIZE`           | 5       | Jobs claimed per drain pass                                                                                                                                                             |
-| `JOB_REAP_INTERVAL_MS`     | 15000   | How often expired leases are adjudicated                                                                                                                                                |
-| `JOB_PRUNE_INTERVAL_MS`    | 1 hour  | How often terminal rows past retention are dropped (a per-workspace table scan; keep it slow)                                                                                           |
-| `JOB_RETENTION_MS`         | 7 days  | How long terminal rows are kept. Must exceed any live cron slot key                                                                                                                     |
-| `QUACKBACK_DISABLED_JOBS`  | unset   | Comma list of job names to pause, e.g. `spam-retention,file-retention`. See below                                                                                                       |
-| `QUACKBACK_JOB_WORKER_URL` | unset   | Cloud web only: origin of the worker (`http://worker.railway.internal:3000`). Publisher also requires `QUACKBACK_FLEET_INTERNAL_TOKEN`. Unset, rejected, or token-missing = poll floor. |
+| Variable                       | Default | Meaning                                                                                                                                                                                 |
+| ------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JOB_POLL_INTERVAL_MS`         | 1000    | Longest an idle workspace loop sleeps. It wakes sooner for its next schedule slot or a delayed job (§5). Under pooled tenancy, a minute keeps each loop to one wake per slot            |
+| `JOB_BATCH_SIZE`               | 5       | Jobs claimed per drain pass                                                                                                                                                             |
+| `JOB_REAP_INTERVAL_MS`         | 15000   | How often expired leases are adjudicated                                                                                                                                                |
+| `JOB_PRUNE_INTERVAL_MS`        | 1 hour  | How often terminal rows past retention are dropped (a per-workspace table scan; keep it slow)                                                                                           |
+| `JOB_RETENTION_MS`             | 7 days  | How long terminal rows are kept. Must exceed any live cron slot key                                                                                                                     |
+| `JOB_MAX_SCHEDULED_WORKSPACES` | 16      | Under pooled tenancy, how many workspaces run scheduled jobs at once in one worker process (§10)                                                                                        |
+| `QUACKBACK_DISABLED_JOBS`      | unset   | Comma list of job names to pause, e.g. `spam-retention,file-retention`. See below                                                                                                       |
+| `QUACKBACK_JOB_WORKER_URL`     | unset   | Cloud web only: origin of the worker (`http://worker.railway.internal:3000`). Publisher also requires `QUACKBACK_FLEET_INTERNAL_TOKEN`. Unset, rejected, or token-missing = poll floor. |
 
 ### Pausing a job
 
@@ -680,6 +746,20 @@ returns, so a slow database defers capped work, which is the backpressure a
 heavy queue wants. Jobs over the cap stay `pending`, unclaimed, so no lease
 runs down while they wait. The cap is per process: two worker replicas allow
 twice as many.
+
+**Turns bound scheduled work as a whole.** `fleetConcurrency` bounds one queue,
+not their sum. After a pause in the database, every schedule of every workspace
+is due at once. So at most `JOB_MAX_SCHEDULED_WORKSPACES` workspaces claim from
+queues with a schedule at the same time in one process. A workspace takes a turn
+before its claim and keeps it until the last job it started from such a queue
+settles; it counts once however many jobs it runs, because its connection pool
+bounds what they can open. The others wait in line and are called as turns free
+up. A turn ends after two minutes even if its jobs still run, so a long walk or a
+handler that hangs cannot hold back every other workspace's sweeps. The limit is on starting work, so a heavy queue still sets its own `fleetConcurrency`. Queues without a schedule (`events`,
+`export`) never need a turn. A row that a request writes to a queue with a
+schedule (`segment-evaluation`, say) does. A single-workspace install has one
+loop, so the limit never applies to it. While workspaces wait, the worker logs
+`job.scheduled_work_waiting` at most once a minute.
 
 **The fleet cap rule.** Every new heavy or fleet-wide job sets `fleetConcurrency`
 (2 to 4) and `retryBackoffMs`, as `analytics` does. Heavy means it walks or

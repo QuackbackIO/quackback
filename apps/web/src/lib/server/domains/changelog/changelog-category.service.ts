@@ -153,10 +153,16 @@ export async function reorderChangelogCategories(ids: ChangelogCategoryId[]): Pr
     throw new ValidationError('VALIDATION_ERROR', 'Category IDs are required')
   }
 
-  await db
-    .update(changelogCategories)
-    .set({ position: positionCaseSql(changelogCategories.id, ids) })
-    .where(inArray(changelogCategories.id, ids))
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(changelogCategories)
+      .set({ position: positionCaseSql(changelogCategories.id, ids) })
+      .where(inArray(changelogCategories.id, ids))
+      .returning({ id: changelogCategories.id })
+    if (rows.length !== new Set(ids).size) {
+      throw new ValidationError('VALIDATION_ERROR', 'Choose existing changelog labels')
+    }
+  })
 }
 
 /**

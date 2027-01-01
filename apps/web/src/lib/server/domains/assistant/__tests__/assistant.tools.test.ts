@@ -1006,6 +1006,17 @@ describe('executeApprovedPendingAction', () => {
     expect(out).toEqual({ status: 'executed', result: { closed: true } })
   })
 
+  it('omits bound values from the failed tool call', async () => {
+    mockClaimToolCall.mockResolvedValue({ id: 'assistant_tool_call_1', status: 'started' })
+    mockWriteExecute.mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4'))
+    const { executeApprovedPendingAction } = await import('../assistant.tools')
+    await executeApprovedPendingAction(makeFakeWriteSpec(), fakePendingAction(), ctx())
+    expect(mockFinalizeToolCall).toHaveBeenCalledWith(
+      'assistant_tool_call_1',
+      expect.objectContaining({ status: 'failed', error: 'Failed query: select $1' })
+    )
+  })
+
   it('finalizes failed and returns the error when execute throws', async () => {
     mockClaimToolCall.mockResolvedValue({ id: 'assistant_tool_call_1', status: 'started' })
     mockWriteExecute.mockRejectedValue(new Error('boom'))
