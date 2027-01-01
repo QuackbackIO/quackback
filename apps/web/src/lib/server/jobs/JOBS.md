@@ -189,7 +189,9 @@ restart does not replay one of everything. A job that sets `runOnFirstPass` runs
 that slot instead, and the dedupe key makes it a no-op when the slot already ran.
 `page-view-partitions` sets it: a parked workspace has no loop, so its partition
 window can run out while it sleeps, and the loop that wakes it must not wait for
-the next 02:30.
+the next 02:30. So does `workflow-sweep`, which sends the warning that a deadline
+is near: a workspace wakes a few minutes before one, and the next five-minute slot
+can come after it.
 
 The runner then sleeps to the next slot rather than re-asking every second — the
 schedule is deterministic, and a tick that finds nothing is pure traffic against

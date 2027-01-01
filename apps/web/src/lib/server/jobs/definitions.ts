@@ -107,10 +107,11 @@ export interface JobDefinition {
   cron?: string
   /**
    * Run the slot in progress when a scheduler first sees this cron, instead of
-   * adopting it and waiting for the next one. For a daily job whose missed run
-   * costs more than a repeat: a loop started for a workspace that woke from
-   * dormancy (or after a restart) would otherwise wait up to a day. The slot's
-   * dedupe key still makes it a no-op when the slot already ran.
+   * adopting it and waiting for the next one. For a job whose missed run costs
+   * more than a repeat, because the next is a day away or its work expires
+   * first: a loop started for a workspace that woke from dormancy (or after a
+   * restart) would otherwise wait for the next slot. The slot's dedupe key
+   * still makes it a no-op when the slot already ran.
    */
   runOnFirstPass?: boolean
   /**
