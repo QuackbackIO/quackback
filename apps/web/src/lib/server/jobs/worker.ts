@@ -173,7 +173,7 @@ interface LoopStats {
 }
 
 const loops = new Map<string, WorkspaceLoop>()
-const drainingLoops = new Set<Promise<void>>()
+const drainingLoops = new Map<string, Promise<void>>()
 const stats = new Map<string, LoopStats>()
 /**
  * When each parked workspace next has clock-driven work (ms), as the probe that parked
@@ -276,7 +276,7 @@ function startLoop(opts: {
       resolve?.()
     },
     inFlightCount() {
-      return poolSize(pool)
+      return poolSize(pool) + (pool.claiming ? 1 : 0)
     },
     observe(workspace) {
       const changed = descriptor !== null && descriptor.revision !== workspace.revision
@@ -285,6 +285,9 @@ function startLoop(opts: {
     },
     async tryStartByIds(jobIds) {
       if (jobIds.length === 0 || stopped) return 0
+      const drain = drainingLoops.get(opts.workspaceKey)
+      if (drain) await drain
+      if (stopped) return 0
       return inOwnScope('jobs:start-by-id', async () => {
         if (stopped) return 0
         return startJobsById({
@@ -398,7 +401,9 @@ function startLoop(opts: {
               now + opts.config.reapIntervalMs - reapSlackMs(opts.config.reapIntervalMs)
             if (prune) nextPruneAt = now + opts.config.pruneIntervalMs
           }
-          if (stopped) return { claimed: 0, saturated: true, nextPendingAt: null }
+          if (stopped || drainingLoops.has(opts.workspaceKey)) {
+            return { claimed: 0, saturated: true, nextPendingAt: null }
+          }
           const dispatched = await dispatchPass({
             pool,
             config: opts.config,
@@ -649,17 +654,27 @@ async function recordClockWork(workspaceKey: string): Promise<void> {
 }
 
 /**
- * Remove a loop under withLoopSet. Its jobs can outlast the refresh pass,
- * so only shutdown waits for the drain.
+ * Remove a loop under withLoopSet. Shutdown and the next claimant in this
+ * workspace wait for its jobs. The refresh pass can carry on.
  */
 function retireLoop(loop: WorkspaceLoop): void {
+  const { workspaceKey } = loop
   loop.deactivate()
-  loops.delete(loop.workspaceKey)
-  const drain = loop.stop().catch((err) => {
-    log.error({ err, workspace_key: loop.workspaceKey }, 'job loop drain failed')
+  loops.delete(workspaceKey)
+  // A replacement can itself leave before the original drain ends.
+  const previous = drainingLoops.get(workspaceKey)
+  const drain = loop
+    .stop()
+    .catch((err) => log.error({ err, workspace_key: workspaceKey }, 'job loop drain failed'))
+    .then(() => previous)
+  drainingLoops.set(workspaceKey, drain)
+  void drain.then(() => {
+    if (drainingLoops.get(workspaceKey) !== drain) return
+    drainingLoops.delete(workspaceKey)
+    const replacement = loops.get(workspaceKey)
+    if (replacement) replacement.nudge()
+    else void recordClockWork(workspaceKey)
   })
-  drainingLoops.add(drain)
-  void drain.then(() => drainingLoops.delete(drain))
 }
 
 /**
@@ -762,7 +777,8 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       const keep =
         clock.standing ||
         (existing !== undefined &&
-          (existing.inFlightCount() > 0 ||
+          (drainingLoops.has(key) ||
+            existing.inFlightCount() > 0 ||
             (existing.recentWakeAt > 0 && now - existing.recentWakeAt < WORKSPACE_REFRESH_MS)))
       markStandingWork(key, keep)
       if (keep) {
@@ -895,7 +911,7 @@ export async function stopJobWorker(): Promise<void> {
   const all = [...loops.values()]
   for (const loop of all) loop.deactivate()
   loops.clear()
-  await Promise.allSettled([lane?.stop(), ...drainingLoops, ...all.map((l) => l.stop())])
+  await Promise.allSettled([lane?.stop(), ...drainingLoops.values(), ...all.map((l) => l.stop())])
   resetDormancyMarks()
   scheduledWakes.clear()
   clockQuestions.clear()

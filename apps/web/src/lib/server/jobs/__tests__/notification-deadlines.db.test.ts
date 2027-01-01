@@ -1,16 +1,20 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { seedConversation, seedTicket } from '@/lib/server/__tests__/scope-seed'
+import { seedConversation, seedPerson, seedTicket } from '@/lib/server/__tests__/scope-seed'
 import {
   changelogEntries,
+  conversationMessages,
   conversations,
   eq,
   events,
+  sql,
   ticketConversations,
   tickets,
+  workflows,
 } from '@/lib/server/db'
 import { reconcileChangelogNotifications } from '@/lib/server/domains/changelog/changelog.service'
+import { syncConversationMessageMentions } from '@/lib/server/domains/conversation/sync-conversation-mentions'
 import { createSlaPolicy } from '@/lib/server/domains/sla/sla-policy.service'
 import { sweepOverdueSlaBreaches } from '@/lib/server/domains/sla/sla.sweep'
 import {
@@ -18,10 +22,15 @@ import {
   sweepSlaTimerTriggers,
 } from '@/lib/server/domains/workflows/workflow-sweep'
 import { kvDel, kvGet, kvSet } from '@/lib/server/kv/pg-kv'
-import { earliestWorkspaceDeadline, queueDeadline } from '../deadlines'
+import {
+  clockWakeLeadMs,
+  earliestWorkspaceDeadline,
+  queueDeadline,
+  withinWakeLead,
+} from '../deadlines'
 import { JOB_DEFINITIONS } from '../definitions'
 import '@/lib/server/domains/sla/sla-breach-sweep-queue'
-import '@/lib/server/domains/workflows/workflow-sweep-queue'
+import { workflowSlaDeadlineSql } from '@/lib/server/domains/workflows/workflow-sweep-queue'
 import '@/lib/server/events/hook-job'
 
 vi.mock('@/lib/server/db', async (original) => ({
@@ -51,6 +60,15 @@ async function eventsOfType(type: string) {
 describe('workflow sweep deadline', () => {
   beforeEach(async () => {
     await kvSet(SLA_BREACH_EVENTS_SINCE_KEY, new Date(0).toISOString(), 3600)
+  })
+
+  it('can read both warning and breach clocks on the unsettled indexes', async () => {
+    await testDb.execute(sql`SET LOCAL enable_seqscan = off`)
+    const plan = await testDb.execute(
+      sql`EXPLAIN (FORMAT JSON) ${workflowSlaDeadlineSql(new Date())}`
+    )
+    expect(JSON.stringify(plan)).toContain('conversations_sla_unsettled_idx')
+    expect(JSON.stringify(plan)).toContain('tickets_sla_unsettled_idx')
   })
 
   it.each([
@@ -117,14 +135,20 @@ describe('workflow sweep deadline', () => {
         appliedAt: new Date(now.getTime() - 120_000).toISOString(),
         policyId: createId('sla_policy'),
         timeToResolveDueAt: new Date(now.getTime() - 60_000).toISOString(),
-        resolutionBreachedAt: now.toISOString(),
       }
       await testDb
         .update(tickets)
         .set({ slaApplied: stamp, deletedAt: now })
         .where(eq(tickets.id, ticket.id))
       expect(await queueDeadline('workflow-sweep')).toBeNull()
-      await testDb.update(tickets).set({ deletedAt: null }).where(eq(tickets.id, ticket.id))
+      expect(await earliestWorkspaceDeadline()).toBeNull()
+      await testDb
+        .update(tickets)
+        .set({
+          deletedAt: null,
+          slaApplied: { ...stamp, resolutionBreachedAt: now.toISOString() },
+        })
+        .where(eq(tickets.id, ticket.id))
       expect((await earliestWorkspaceDeadline())?.getTime()).toBeLessThanOrEqual(
         Date.now() + 60_000
       )
@@ -134,6 +158,73 @@ describe('workflow sweep deadline', () => {
       const [saved] = await testDb.select().from(tickets).where(eq(tickets.id, ticket.id))
       expect(saved.slaApplied).toMatchObject({ resolutionBreachTriggerFiredAt: now.toISOString() })
       expect(await queueDeadline('workflow-sweep')).toBeNull()
+    }
+  )
+
+  it.each([
+    ['firstResponseDueAt', 'firstResponseAt', 'firstResponseBreachedAt'],
+    ['nextResponseDueAt', 'nextResponseAt', 'nextResponseBreachedAt'],
+    ['timeToCloseDueAt', 'resolvedAt', 'resolutionBreachedAt'],
+    ['timeToResolveDueAt', 'resolvedAt', 'resolutionBreachedAt'],
+  ] as const)(
+    'wakes before the warning for %s and parks until the breach',
+    async (due, settled, breached) => {
+      const { conversation, visitor } = await seedConversation({})
+      const ticket = due === 'timeToResolveDueAt' ? await seedTicket({ requester: visitor }) : null
+      const now = Date.now()
+      const minute = 60_000
+      const warning = now + 10 * minute
+      const deadline = warning + 30 * minute
+      const stamp = {
+        policyId: createId('sla_policy'),
+        appliedAt: new Date(now - minute).toISOString(),
+        [due]: new Date(deadline).toISOString(),
+      }
+      const set = (fields: Record<string, string>) => {
+        const slaApplied = { ...stamp, ...fields }
+        return ticket
+          ? testDb.update(tickets).set({ slaApplied }).where(eq(tickets.id, ticket.id))
+          : testDb
+              .update(conversations)
+              .set({ slaApplied })
+              .where(eq(conversations.id, conversation.id))
+      }
+      await kvDel(SLA_BREACH_EVENTS_SINCE_KEY)
+      await set({})
+      expect(await queueDeadline('workflow-sweep')).toEqual(new Date(deadline - 15 * minute))
+      await testDb.insert(workflows).values({
+        name: 'Early reply warning',
+        class: 'background',
+        status: 'live',
+        triggerType: 'sla.approaching_breach',
+        triggerSettings: { breachLeadMinutes: 30 },
+      })
+      expect(await queueDeadline('workflow-sweep')).toEqual(new Date(warning))
+      const wake = await earliestWorkspaceDeadline()
+      expect(withinWakeLead(wake!.getTime(), warning - 2 * minute, clockWakeLeadMs(minute))).toBe(
+        true
+      )
+      expect(await kvGet(SLA_BREACH_EVENTS_SINCE_KEY)).toBeNull()
+      await sweepSlaTimerTriggers(new Date(warning))
+      expect(await eventsOfType('sla.approaching_breach')).toHaveLength(ticket ? 0 : 1)
+      expect(await queueDeadline('workflow-sweep')).toBeNull()
+      expect(await queueDeadline('sla-breach-sweep')).toEqual(new Date(deadline))
+      const next = await earliestWorkspaceDeadline()
+      expect(withinWakeLead(next!.getTime(), warning + minute, clockWakeLeadMs(minute))).toBe(false)
+
+      const at = new Date(now).toISOString()
+      for (const field of [settled, breached, 'pausedAt']) {
+        await set({ [field]: at })
+        expect(await earliestWorkspaceDeadline()).toBeNull()
+      }
+      await set({ [due]: new Date(now + minute).toISOString() })
+      const inside = await queueDeadline('workflow-sweep')
+      expect(inside?.getTime()).toBeGreaterThanOrEqual(now)
+      expect(inside?.getTime()).toBeLessThanOrEqual(Date.now())
+      if (ticket) {
+        await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, ticket.id))
+        expect(await earliestWorkspaceDeadline()).toBeNull()
+      }
     }
   )
 
@@ -160,7 +251,8 @@ describe('workflow sweep deadline', () => {
 it('wakes for a scheduled announcement without a publish job until reconciliation announces it', async () => {
   const id = createId('changelog')
   const publishedAt = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 3_600_000)
-  const entry = { title: 'Release', content: 'Offline maps', notifyOnPublish: true, publishedAt }
+  const preview = 'a'.repeat(199) + '🦆'
+  const entry = { title: 'Release', content: preview + ' more', notifyOnPublish: true, publishedAt }
   await testDb.insert(changelogEntries).values([
     { ...entry, id },
     { ...entry, publishedAt: null },
@@ -179,5 +271,49 @@ it('wakes for a scheduled announcement without a publish job until reconciliatio
   expect(await queueDeadline('events')).toEqual(live)
   expect(await reconcileChangelogNotifications()).toBe(1)
   expect(await queueDeadline('events')).toBeNull()
-  expect(await eventsOfType('changelog.published')).toMatchObject([{ changelog: { id } }])
+  expect(await eventsOfType('changelog.published')).toMatchObject([
+    { changelog: { id, contentPreview: preview } },
+  ])
+})
+
+it('stops waking after 24 hours but still reconciles an old announcement when awake', async () => {
+  await testDb.insert(changelogEntries).values({
+    title: 'Release',
+    content: 'Maps',
+    publishedAt: new Date(Date.now() - 24 * 3_600_000 - 1),
+    notifyOnPublish: true,
+  })
+  expect(await queueDeadline('events')).toBeNull()
+  expect(await reconcileChangelogNotifications()).toBe(1)
+  expect(await eventsOfType('changelog.published')).toHaveLength(1)
+})
+
+it('stores a note mention even when the preview ends at an emoji', async () => {
+  const { conversation } = await seedConversation({})
+  const author = await seedPerson('author', 'admin')
+  const teammate = await seedPerson('reader', 'admin')
+  const prefix = 'a'.repeat(136) + '🦆'
+  const content = prefix + ' more'
+  const [message] = await testDb
+    .insert(conversationMessages)
+    .values({
+      conversationId: conversation.id,
+      principalId: author.id,
+      senderType: 'agent',
+      isInternal: true,
+      content,
+    })
+    .returning()
+  await syncConversationMessageMentions({
+    conversationMessageId: message.id,
+    conversationId: conversation.id,
+    authorPrincipalId: author.id,
+    authorName: 'Author',
+    mentionedIds: new Set([teammate.id]),
+    content,
+    contentJson: null,
+  })
+  expect(await eventsOfType('conversation.note_mentioned')).toMatchObject([
+    { preview: prefix + '...' },
+  ])
 })

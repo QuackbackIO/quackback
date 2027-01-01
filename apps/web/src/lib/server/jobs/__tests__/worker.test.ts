@@ -1085,12 +1085,45 @@ describe('pooled job worker', () => {
         await Promise.resolve()
         expect(plan.dispatchCalls).toBe(dispatchesAtPark)
 
-        await handle.wake('ws_idle', ['job_01h00000000000000000000000'])
+        let returned = false
+        const wake = handle.wake('ws_idle', ['job_01h00000000000000000000000']).then(() => {
+          returned = true
+        })
+        await vi.advanceTimersByTimeAsync(POLL_MS * 4)
         expect(handle.loops()).toEqual(['ws_idle'])
         expect(handle.dormant()).toBe(0)
+        expect(returned).toBe(false)
+        releaseStop()
+        await wake
         expect(plan.startByIdCalls).toBe(1)
       } finally {
         releaseStop()
+      }
+    })
+
+    it('wakes for work left by a drain after the parking probe', async () => {
+      vi.useFakeTimers()
+      const drain = Promise.withResolvers<void>()
+      const visit = Promise.withResolvers<{ settled: boolean }>()
+      const dormancy: DormancyPlan = {
+        workspaces: [live('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        onVisit: () => visit.promise,
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy, { hangStop: drain.promise })
+      try {
+        dormancy.workspaces = [idle('ws_idle')]
+        await handle.refresh()
+        expect(handle.dormant()).toBe(1)
+        dormancy.pendingJobAt = new Date()
+        drain.resolve()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(handle.dormant()).toBe(0)
+        expect(handle.loops()).toEqual(['ws_idle'])
+      } finally {
+        drain.resolve()
+        visit.resolve({ settled: true })
       }
     })
 

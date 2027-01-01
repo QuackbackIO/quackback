@@ -417,6 +417,8 @@ export interface JobPool {
    * can start a second job on a concurrency-1 queue while that claim is in flight.
    */
   claimChain: Promise<void>
+  /** The lock permits one outstanding claim. Peeks spend no attempt. */
+  claiming: Promise<unknown> | null
   /** This pool's turn for scheduled work, while it has one (`takeTurn`). */
   turn: Turn | null
   /** The loop has stopped. Only claims already sent to the database can start jobs. */
@@ -430,6 +432,7 @@ export function createJobPool(opts: { onTurn?: () => void } = {}): JobPool {
     inFlight: new Map(),
     active: new Set(),
     claimChain: Promise.resolve(),
+    claiming: null,
     turn: null,
     closed: false,
     onTurn: opts.onTurn,
@@ -700,6 +703,18 @@ export async function dispatchPass(opts: {
   })
 }
 
+// The server may have granted the lease as soon as the claim went out.
+// A late result can already belong to another worker.
+function claimInTime(job: ClaimedJob, sentAt: number, leaseMs: number): boolean {
+  const elapsed = performance.now() - sentAt
+  if (elapsed < leaseMs) return true
+  log.warn(
+    jobFields(job, { event: 'job.late_claim', elapsed_ms: elapsed, lease_ms: leaseMs }),
+    'claim took at least a lease to return, leaving the job to the reaper'
+  )
+  return false
+}
+
 async function claimAndStart(
   opts: Parameters<typeof dispatchPass>[0],
   turn: Turn | null
@@ -715,9 +730,13 @@ async function claimAndStart(
   const capped = specs.reduce((sum, spec) => sum + spec.limit, 0) > free
   for (const spec of specs) adjustFleet(spec.queue, spec.limit)
   let jobs: ClaimedJob[] = []
+  const sentAt = performance.now()
   try {
-    jobs = await claimJobs({ specs, totalLimit: capped ? free : undefined })
+    const claim = claimJobs({ specs, totalLimit: capped ? free : undefined })
+    pool.claiming = claim
+    jobs = await claim
   } finally {
+    pool.claiming = null
     // Return unfilled fleet reservations, all of them if the claim threw.
     // Returned rows are ordered by id. Reconstruct the last turn from
     // the largest count and the queue order, including a partial round.
@@ -733,15 +752,19 @@ async function claimAndStart(
       }
     }
   }
-  const workflowOnly = specs.some((spec) => spec.workflowOnly)
   for (const job of jobs) {
+    const spec = specs.find((s) => s.queue === job.queue)!
+    if (!claimInTime(job, sentAt, spec.leaseMs)) {
+      adjustFleet(job.queue, -1)
+      continue
+    }
     startClaimedJob({
       pool,
       job,
       run: opts.run,
       onSettled: opts.onSettled,
       fleetHeld: true,
-      workflowSlot: job.queue === 'events' && workflowOnly,
+      workflowSlot: spec.workflowOnly,
     })
   }
   return { claimed: jobs.length, saturated: false }
@@ -829,9 +852,15 @@ export async function startJobsById(opts: {
       opts.pool.inFlight.set(peek.queue, (opts.pool.inFlight.get(peek.queue) ?? 0) + 1)
       adjustFleet(peek.queue, 1)
       let job: ClaimedJob | null = null
+      const leaseMs = leaseMsFor(def)
+      const sentAt = performance.now()
       try {
-        job = await claimById(jobId, leaseMsFor(def))
+        const claim = claimById(jobId, leaseMs)
+        opts.pool.claiming = claim
+        const row = await claim
+        if (row && claimInTime(row, sentAt, leaseMs)) job = row
       } finally {
+        opts.pool.claiming = null
         if (!job) {
           releaseReservation(opts.pool, peek.queue)
           adjustFleet(peek.queue, -1)
@@ -856,7 +885,7 @@ export async function startJobsById(opts: {
 
 /** A claim spends an attempt. Let it put its jobs on the pool before draining them. */
 export async function awaitPool(pool: JobPool): Promise<void> {
-  await pool.claimChain
+  if (pool.claiming) await Promise.allSettled([pool.claiming])
   while (pool.active.size > 0) await Promise.all([...pool.active])
 }
 

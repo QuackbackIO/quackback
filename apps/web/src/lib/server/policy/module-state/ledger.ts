@@ -1648,10 +1648,12 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',
     name: 'drainingLoops',
-    category: 'process-lifetime',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    owner: 'Piece 6 (saas/queue-lease)',
     reason:
-      'The worker waits at shutdown for loops removed from its active set. Each promise tracks ' +
-      'one drain until it settles. No workspace reads another loop’s result.',
+      'Each workspace waits for its own retired loops before claiming again, so a replacement ' +
+      'cannot exceed the queue limit or block a different workspace. Shutdown waits for all drains.',
   },
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',

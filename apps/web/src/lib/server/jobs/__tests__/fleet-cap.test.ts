@@ -173,7 +173,12 @@ describe('the limit on workspaces running scheduled work', () => {
   function withLimit(limit: number) {
     process.env.JOB_MAX_SCHEDULED_WORKSPACES = String(limit)
     __setJobDefinitionsForTests([
-      { name: 'sweep', cron: '* * * * *', handler: async () => async () => {} },
+      {
+        name: 'sweep',
+        cron: '* * * * *',
+        leaseMs: TURN_MAX_MS + 60_000,
+        handler: async () => async () => {},
+      },
       { name: 'digest', cron: '0 * * * *', handler: async () => async () => {} },
       { name: 'reply', handler: async () => async () => {} },
     ])

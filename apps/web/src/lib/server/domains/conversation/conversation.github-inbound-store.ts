@@ -18,6 +18,7 @@ import {
   type ConversationMessageMetadata,
   type TiptapContent,
 } from '@/lib/server/db'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import type { ChannelAccountId, ConversationId, PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
@@ -377,16 +378,6 @@ async function resolveGitHubSender(
  * counts it twice.
  */
 export const GITHUB_BODY_LIMIT = 65_536
-
-/** `text` up to its first `count` characters, as GitHub counts them. */
-function firstCharacters(text: string, count: number): string {
-  if (text.length <= count) return text
-  let end = 0
-  for (let taken = 0; taken < count && end < text.length; taken++) {
-    end += text.codePointAt(end)! > 0xffff ? 2 : 1
-  }
-  return text.slice(0, end)
-}
 
 /**
  * The body of an issue or a comment as a message. A body longer than GitHub

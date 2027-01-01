@@ -334,6 +334,21 @@ export async function claimSlaTimerTriggerMarker(
   )
 }
 
+// The earliest clock still eligible for a warning. The sweep adds its horizon,
+// while the parking probe needs the instant even when it is days away.
+function slaWarningDueAt(nowIso: string) {
+  const stamp = conversations.slaApplied
+  const clocks = SLA_CLOCKS.map(
+    (clock) => sql`
+    CASE WHEN (${stamp} ->> ${clock.dueField}) > ${nowIso}
+          AND (${stamp} ->> ${clock.settledField}) IS NULL
+          AND (${stamp} ->> ${clock.breachedField}) IS NULL
+          AND (${stamp} ->> ${clock.warningMarkerField}) IS NULL
+         THEN ${stamp} ->> ${clock.dueField} END`
+  )
+  return sql`LEAST(${sql.join(clocks, sql`, `)})`
+}
+
 /**
  * Scan for conversations whose unsettled clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
@@ -348,23 +363,7 @@ export async function sweepApproachingSlaBreaches(
   const candidates: SlaTimerTriggerCandidate[] = []
   await scanSlaClockCandidates(
     at,
-    (nowIso) => sql`(
-          ((${conversations.slaApplied} ->> 'firstResponseDueAt') > ${nowIso}
-            AND (${conversations.slaApplied} ->> 'firstResponseDueAt') <= ${horizon}
-            AND (${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'firstResponseBreachedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'firstResponseWarningFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') > ${nowIso}
-            AND (${conversations.slaApplied} ->> 'nextResponseDueAt') <= ${horizon}
-            AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'nextResponseBreachedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'nextResponseWarningFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'timeToCloseDueAt') > ${nowIso}
-            AND (${conversations.slaApplied} ->> 'timeToCloseDueAt') <= ${horizon}
-            AND (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'resolutionBreachedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL)
-        )`,
+    (nowIso) => sql`${slaWarningDueAt(nowIso)} <= ${horizon}`,
     (clock, applied, dueAt) => {
       if (applied[clock.settledField] || applied[clock.breachedField]) return false
       if (applied[clock.warningMarkerField]) return false
@@ -389,7 +388,7 @@ export async function sweepApproachingSlaBreaches(
   return candidates
 }
 
-function slaBreachWindow(nowIso: string, floorIso: string) {
+function slaBreachWindow(nowIso: string, floorIso: string | ReturnType<typeof sql>) {
   return sql`(
     ((${conversations.slaApplied} ->> 'firstResponseDueAt') < ${nowIso}
       AND (${conversations.slaApplied} ->> 'firstResponseDueAt') >= ${floorIso}
@@ -406,10 +405,11 @@ function slaBreachWindow(nowIso: string, floorIso: string) {
   )`
 }
 
-export function slaBreachTriggerExists(nowIso: string, floorIso: string) {
-  return sql`EXISTS (
-    SELECT 1 FROM ${conversations}
-    WHERE ${slaClockConditions()} AND ${slaBreachWindow(nowIso, floorIso)}
+export function nextSlaTriggerClock(nowIso: string, floorIso: ReturnType<typeof sql>) {
+  return sql`(
+    SELECT min(CASE WHEN ${slaBreachWindow(nowIso, floorIso)} THEN ${nowIso}
+                    ELSE ${slaWarningDueAt(nowIso)} END)
+    FROM ${conversations} WHERE ${slaClockConditions()}
   )`
 }
 

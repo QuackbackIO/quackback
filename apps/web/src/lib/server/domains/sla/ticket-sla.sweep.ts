@@ -346,6 +346,13 @@ export async function claimTicketSlaTimerTriggerMarker(
   )
 }
 
+function ticketSlaWarningDueAt(nowIso: string) {
+  return sql`CASE WHEN (${tickets.slaApplied} ->> 'timeToResolveDueAt') > ${nowIso}
+        AND (${tickets.slaApplied} ->> 'resolutionBreachedAt') IS NULL
+        AND (${tickets.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL
+       THEN ${tickets.slaApplied} ->> 'timeToResolveDueAt' END`
+}
+
 /**
  * Scan for tickets whose unsettled TTR clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
@@ -365,13 +372,7 @@ export async function sweepApproachingTicketSlaBreaches(
   const candidates: TicketSlaTimerTriggerCandidate[] = []
   await scanTicketSlaCandidates(
     at,
-    (nowIso) => sql`(
-          (${tickets.slaApplied} ->> 'timeToResolveDueAt') > ${nowIso}
-          AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') <= ${horizon}
-          AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionBreachedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL
-        )`,
+    (nowIso) => sql`${ticketSlaWarningDueAt(nowIso)} <= ${horizon}`,
     (applied, dueAt) => {
       if (applied.resolvedAt || applied.resolutionBreachedAt) return false
       if (applied.resolutionWarningFiredAt) return false
@@ -402,7 +403,7 @@ export async function sweepApproachingTicketSlaBreaches(
   return candidates
 }
 
-function ticketSlaBreachWindow(nowIso: string, floorIso: string) {
+function ticketSlaBreachWindow(nowIso: string, floorIso: string | ReturnType<typeof sql>) {
   return sql`(
     (${tickets.slaApplied} ->> 'timeToResolveDueAt') < ${nowIso}
     AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') >= ${floorIso}
@@ -411,10 +412,11 @@ function ticketSlaBreachWindow(nowIso: string, floorIso: string) {
   )`
 }
 
-export function ticketSlaBreachTriggerExists(nowIso: string, floorIso: string) {
-  return sql`EXISTS (
-    SELECT 1 FROM ${tickets}
-    WHERE ${ticketSlaClockConditions()} AND ${ticketSlaBreachWindow(nowIso, floorIso)}
+export function nextTicketSlaTriggerClock(nowIso: string, floorIso: ReturnType<typeof sql>) {
+  return sql`(
+    SELECT min(CASE WHEN ${ticketSlaBreachWindow(nowIso, floorIso)} THEN ${nowIso}
+                    ELSE ${ticketSlaWarningDueAt(nowIso)} END)
+    FROM ${tickets} WHERE ${ticketSlaClockConditions()}
   )`
 }
 

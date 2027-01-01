@@ -23,6 +23,7 @@ import {
   isNull,
   isNotNull,
   lte,
+  gte,
   inArray,
   sql,
   type Transaction,
@@ -51,6 +52,7 @@ import { kvGet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 
 import { isSameDay } from 'date-fns'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
 import type {
   CreateChangelogInput,
@@ -642,7 +644,14 @@ export async function nextChangelogAnnouncementAt(): Promise<Date | null> {
   const [entry] = await db
     .select({ publishedAt: changelogEntries.publishedAt })
     .from(changelogEntries)
-    .where(and(...unnotifiedConditions(), eq(changelogEntries.notifyOnPublish, true)))
+    .where(
+      and(
+        ...unnotifiedConditions(),
+        eq(changelogEntries.notifyOnPublish, true),
+        // Older failures can still reconcile whenever the workspace is awake.
+        gte(changelogEntries.publishedAt, new Date(Date.now() - 24 * 60 * 60_000))
+      )
+    )
     .orderBy(asc(changelogEntries.publishedAt))
     .limit(1)
   return entry?.publishedAt ?? null
@@ -690,7 +699,7 @@ export async function notifyChangelogPublished(
         {
           id: claimed.id,
           title: claimed.title,
-          contentPreview: claimed.content.slice(0, 200),
+          contentPreview: firstCharacters(claimed.content, 200),
           contentHtml: changelogBodyHtml(claimed.content, claimed.contentJson),
           publishedAt: claimed.publishedAt!,
           linkedPostCount: linkedPosts.length,
