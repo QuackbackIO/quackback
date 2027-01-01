@@ -52,6 +52,7 @@ export async function registerGitHubWebhook(
   }
 
   const hook = (await response.json()) as { id: number }
+  if (!hook.id) throw new Error('No webhook ID returned from GitHub')
   return { webhookId: String(hook.id) }
 }
 
@@ -106,7 +107,7 @@ export async function deleteGitHubWebhook(
   ownerRepo: string,
   webhookId: string
 ): Promise<void> {
-  await providerFetch(`${GITHUB_API}/repos/${ownerRepo}/hooks/${webhookId}`, {
+  const response = await providerFetch(`${GITHUB_API}/repos/${ownerRepo}/hooks/${webhookId}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -115,4 +116,6 @@ export async function deleteGitHubWebhook(
       'X-GitHub-Api-Version': '2022-11-28',
     },
   })
+  if (!response.ok && response.status !== 404)
+    throw new Error(`GitHub API error ${response.status}`)
 }
