@@ -159,7 +159,7 @@ describe('usage-report job', () => {
   it('detects plan limits from the hourly slot and from the monthly report', async () => {
     process.env.QUACKBACK_CONTROL_PLANE_URL = 'https://billing.example.com'
     vi.useFakeTimers({ now: new Date('2026-08-01T00:10:00.000Z') })
-    // The monthly report is the job the dormant catch-up queues for a parked
+    // The monthly report is the job a visit queues for a parked
     // workspace, which runs no hourly slot.
     await runUsageReport(job({ month: '2026-07' }, 'usage-report:2026-07'))
     expect(hoisted.detectPlanLimitsQuietly).toHaveBeenCalledTimes(1)
