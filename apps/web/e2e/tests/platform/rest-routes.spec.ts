@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Node } from '@typescript/typescript6'
 import { expect, test } from '../../support/fixtures'
+import { apiFor } from '../../support/api-client'
 import { keyApi } from '../../product/api-rest-keys'
 import { client, type Method } from '../../product/rest-journeys'
 
@@ -92,6 +93,7 @@ GET tickets/$ticketId/issue-operations/$operationId ticket.view
 GET tickets/$ticketId/issue-preview ticket.view
 GET tickets/$ticketId/issues ticket.view
 GET tickets/$ticketId/links ticket.view
+GET tickets/$ticketId/participants ticket.view
 POST tickets/$ticketId/mute ticket.view
 GET tickets/$ticketId/provenance ticket.view
 GET tickets/$ticketId/transcript ticket.view
@@ -142,6 +144,7 @@ GET post-views post.view_private
 GET posts/$postId/issues post.view_private
 GET posts/$postId/merge-preview post.view_private
 GET posts/$postId/status-audience post.view_private
+GET posts/$postId/subscribers post.view_private
 GET posts/$postId/subscription post.view_private
 PUT posts/$postId/subscription post.view_private
 GET posts/owners
@@ -340,7 +343,10 @@ POST tickets/$ticketId/issues ticket.assign
 DELETE tickets/$ticketId/issues/$issueLinkId ticket.assign
 POST tickets/$ticketId/links ticket.assign
 DELETE tickets/$ticketId/links ticket.assign
+POST tickets/$ticketId/participants ticket.reply
+DELETE tickets/$ticketId/participants/$principalId ticket.reply
 POST tickets/$ticketId/read ticket.set_status
+POST tickets/$ticketId/title ticket.set_status
 POST tickets/$ticketId/unread ticket.set_status
 POST tickets/$ticketId/watchers ticket.assign
 POST tickets/$ticketId/watchers/remove ticket.assign
@@ -414,6 +420,8 @@ PUT posts/$postId/board post.set_board
 PUT posts/$postId/comments-lock post.edit
 PUT posts/$postId/eta post.set_eta
 POST posts/$postId/restore post.delete
+POST posts/$postId/subscribers post.vote_on_behalf
+DELETE posts/$postId/subscribers/$principalId post.vote_on_behalf
 POST posts/$postId/unmerge post.merge
 POST posts/$postId/unpin comment.pin
 PUT posts/$postId/voter-subscription post.vote_on_behalf
@@ -520,9 +528,18 @@ for (const [scope, table] of Object.entries(routes)) {
         kind: 'personal',
         scopes: [scope === 'read:article' ? 'read:chat' : 'read:article'],
       })
-      const api = client(key)
+      const contexts = [key.api]
+      let api = client(key)
+      let sent = 0
       try {
         for (const line of table.trim().split('\n')) {
+          if (sent >= 80) {
+            const next = await apiFor(playwright, baseURL, key.key)
+            contexts.push(next)
+            api = client({ ...key, api: next })
+            sent = 0
+          }
+          sent++
           const [method, path, permission] = line.split(' ')
           await test.step(line, async () => {
             await api.refused(
@@ -536,7 +553,7 @@ for (const [scope, table] of Object.entries(routes)) {
         }
       } finally {
         await api.remove('me/key')
-        await key.api.dispose()
+        for (const ctx of contexts) await ctx.dispose()
       }
     }
   )

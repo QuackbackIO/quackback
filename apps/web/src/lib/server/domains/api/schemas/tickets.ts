@@ -248,6 +248,12 @@ registerPath('/tickets', {
         description: 'Filter by company ID',
       },
       {
+        name: 'watcherPrincipalId',
+        in: 'query',
+        schema: { type: 'string' },
+        description: 'Only tickets this teammate watches',
+      },
+      {
         name: 'sort',
         in: 'query',
         schema: { type: 'string', enum: [...TICKET_SORTS], default: 'recent' },

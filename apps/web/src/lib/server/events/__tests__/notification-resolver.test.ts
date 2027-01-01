@@ -12,12 +12,15 @@ const h = vi.hoisted(() => ({
   getConversationAssignedTargets: vi.fn(),
   getTicketAssignedTargets: vi.fn(),
   getPostOwnerAssignedTargets: vi.fn(),
+  getPostSubscriberAddedTargets: vi.fn(),
   getAssistantHandedOffTargets: vi.fn(),
   getConversationNoteMentionedTargets: vi.fn(),
   getTicketStatusChangedTargets: vi.fn(),
   getTicketRepliedTargets: vi.fn(),
   getTicketNoteAddedTargets: vi.fn(),
   getTicketExternalStatusChangedTargets: vi.fn(),
+  getTicketSubscriberAddedTargets: vi.fn(),
+  getTicketSharedEmailTargets: vi.fn(),
   getMessageCreatedTargets: vi.fn(),
   getTicketCreatedEmailTargets: vi.fn(),
   getTicketRepliedEmailTargets: vi.fn(),
@@ -38,12 +41,15 @@ vi.mock('../targets', () => ({
   getConversationAssignedTargets: h.getConversationAssignedTargets,
   getTicketAssignedTargets: h.getTicketAssignedTargets,
   getPostOwnerAssignedTargets: h.getPostOwnerAssignedTargets,
+  getPostSubscriberAddedTargets: h.getPostSubscriberAddedTargets,
   getAssistantHandedOffTargets: h.getAssistantHandedOffTargets,
   getConversationNoteMentionedTargets: h.getConversationNoteMentionedTargets,
   getTicketStatusChangedTargets: h.getTicketStatusChangedTargets,
   getTicketRepliedTargets: h.getTicketRepliedTargets,
   getTicketNoteAddedTargets: h.getTicketNoteAddedTargets,
   getTicketExternalStatusChangedTargets: h.getTicketExternalStatusChangedTargets,
+  getTicketSubscriberAddedTargets: h.getTicketSubscriberAddedTargets,
+  getTicketSharedEmailTargets: h.getTicketSharedEmailTargets,
   getMessageCreatedTargets: h.getMessageCreatedTargets,
   getTicketCreatedEmailTargets: h.getTicketCreatedEmailTargets,
   getTicketRepliedEmailTargets: h.getTicketRepliedEmailTargets,
@@ -89,6 +95,7 @@ describe('notification resolver routing (WO-8c)', () => {
     // Email builders return arrays; default empty so only the routed ones matter.
     h.getTicketCreatedEmailTargets.mockResolvedValue([])
     h.getTicketRepliedEmailTargets.mockResolvedValue([])
+    h.getTicketSharedEmailTargets.mockResolvedValue([])
     h.getTicketResolvedEmailTargets.mockResolvedValue([])
     h.getTicketAssignedEmailTargets.mockResolvedValue([])
     h.getSlaEmailTargets.mockResolvedValue([])
@@ -152,6 +159,16 @@ describe('notification resolver routing (WO-8c)', () => {
     expect(notificationResolver.interestedIn('ticket.note_added')).toBe(true)
   })
 
+  it('routes ticket.subscriber_added to the added-as-watcher bell and the shared-ticket email', async () => {
+    h.getTicketSubscriberAddedTargets.mockResolvedValue(T('ticket_subscriber_bell')[0])
+    h.getTicketSharedEmailTargets.mockResolvedValue(T('ticket_shared_email'))
+    const out = await notificationResolver.resolve(evt('ticket.subscriber_added'))
+    expect(out.map((t) => t.type).sort()).toEqual(['ticket_shared_email', 'ticket_subscriber_bell'])
+    expect(h.getTicketSharedEmailTargets).toHaveBeenCalledTimes(1)
+    expect(h.getTicketSubscriberAddedTargets).toHaveBeenCalledTimes(1)
+    expect(notificationResolver.interestedIn('ticket.subscriber_added')).toBe(true)
+  })
+
   it('routes message.created to the new-message team bell', async () => {
     const out = await notificationResolver.resolve(evt('message.created'))
     expect(out.map((t) => t.type)).toEqual(['message_bell'])
@@ -164,6 +181,14 @@ describe('notification resolver routing (WO-8c)', () => {
     expect(out.map((t) => t.type)).toEqual(['post_owner_bell'])
     expect(h.getPostOwnerAssignedTargets).toHaveBeenCalledTimes(1)
     expect(notificationResolver.interestedIn('post.owner_assigned')).toBe(true)
+  })
+
+  it('routes post.subscriber_added to the subscribed-you bell, and post.subscriber_removed nowhere', async () => {
+    h.getPostSubscriberAddedTargets.mockResolvedValue(T('post_subscriber_bell')[0])
+    const out = await notificationResolver.resolve(evt('post.subscriber_added'))
+    expect(out.map((t) => t.type)).toEqual(['post_subscriber_bell'])
+    expect(notificationResolver.interestedIn('post.subscriber_added')).toBe(true)
+    expect(notificationResolver.interestedIn('post.subscriber_removed')).toBe(false)
   })
 
   it('routes ticket.created to the email builder only (no bell for it)', async () => {

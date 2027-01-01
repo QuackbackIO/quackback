@@ -168,6 +168,9 @@ export const actionSchema = z.union([
   // default type. A no-op when the conversation already has a linked customer
   // ticket, else creates one and links it.
   z.object({ type: z.literal('convert_to_ticket'), ticketTypeId: z.string().optional() }),
+  // A teammate starts watching the conversation's linked customer ticket
+  // (resolve-the-linked-ticket + throw-if-none, like set_ticket_status).
+  z.object({ type: z.literal('add_ticket_watcher'), principalId: z.string().min(1) }),
   // The status subject's actions (see action.executor.ts's
   // StatusWorkflowAction); workflow-subject.ts keeps each subject to its own.
   z
