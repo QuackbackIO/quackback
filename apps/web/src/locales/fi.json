@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Ilmoita häiriö",
   "admin.status.reportIncidentDialog.logAPastIncident": "Kirjaa mennyt häiriö",
   "admin.status.reportIncidentDialog.reportAnIncident": "Ilmoita häiriöstä",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Lisää ratkaistun häiriön häiriöhistoriaasi. Se ei muuta käytettävyyttä tai palvelun tilaa, eikä tilaajille lähetetä sähköpostia.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Lisää ratkaistun häiriön häiriöhistoriaasi. Se ei muuta palvelun tilaa, eikä tilaajille lähetetä sähköpostia.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Julkaistaan tilasivullasi.",
   "admin.status.reportIncidentDialog.title": "Otsikko",
   "admin.status.reportIncidentDialog.startFromTemplate": "Aloita mallista",

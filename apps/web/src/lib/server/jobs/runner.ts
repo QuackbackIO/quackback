@@ -417,9 +417,11 @@ export interface JobPool {
    * can start a second job on a concurrency-1 queue while that claim is in flight.
    */
   claimChain: Promise<void>
+  /** The lock permits one outstanding claim. Peeks spend no attempt. */
+  claiming: Promise<unknown> | null
   /** This pool's turn for scheduled work, while it has one (`takeTurn`). */
   turn: Turn | null
-  /** The loop has stopped: it takes no turn and waits for none. */
+  /** The loop has stopped. Only claims already sent to the database can start jobs. */
   closed: boolean
   /** Called when a turn this pool was refused may be free. */
   readonly onTurn?: () => void
@@ -430,6 +432,7 @@ export function createJobPool(opts: { onTurn?: () => void } = {}): JobPool {
     inFlight: new Map(),
     active: new Set(),
     claimChain: Promise.resolve(),
+    claiming: null,
     turn: null,
     closed: false,
     onTurn: opts.onTurn,
@@ -595,7 +598,7 @@ function callLine(): void {
   recall.unref?.()
 }
 
-/** The pool's loop has stopped: leave the line and take no more turns. */
+/** Stop taking claims and leave the line for scheduled work. */
 export function closeJobPool(pool: JobPool): void {
   pool.closed = true
   turnLine.delete(pool)
@@ -640,7 +643,7 @@ export function claimSpecsFor(
   opts: { scheduled?: boolean; queues?: readonly string[] } = {}
 ): QueueClaimSpec[] {
   const budget = config.maxConcurrency - poolSize(pool)
-  if (budget <= 0) return []
+  if (pool.closed || budget <= 0) return []
   const specs: QueueClaimSpec[] = []
   // Rotate before excluding full queues. A job still running in the last
   // queue should not send the cursor back to the beginning of the list.
@@ -716,8 +719,11 @@ async function claimAndStart(
   for (const spec of specs) adjustFleet(spec.queue, spec.limit)
   let jobs: ClaimedJob[] = []
   try {
-    jobs = await claimJobs({ specs, totalLimit: capped ? free : undefined })
+    const claim = claimJobs({ specs, totalLimit: capped ? free : undefined })
+    pool.claiming = claim
+    jobs = await claim
   } finally {
+    pool.claiming = null
     // Return unfilled fleet reservations, all of them if the claim threw.
     // Returned rows are ordered by id. Reconstruct the last turn from
     // the largest count and the queue order, including a partial round.
@@ -812,7 +818,9 @@ export async function startJobsById(opts: {
     let claimed = 0
     const runnable = new Set(runnableQueues())
     for (const jobId of opts.jobIds) {
+      if (opts.pool.closed) break
       const peek = await peekRunnableJob(jobId)
+      if (opts.pool.closed) break
       if (!peek) continue
       const def = findJobDefinition(peek.queue)
       if (!def || !runnable.has(def.name)) continue
@@ -828,8 +836,11 @@ export async function startJobsById(opts: {
       adjustFleet(peek.queue, 1)
       let job: ClaimedJob | null = null
       try {
-        job = await claimById(jobId, leaseMsFor(def))
+        const claim = claimById(jobId, leaseMsFor(def))
+        opts.pool.claiming = claim
+        job = await claim
       } finally {
+        opts.pool.claiming = null
         if (!job) {
           releaseReservation(opts.pool, peek.queue)
           adjustFleet(peek.queue, -1)
@@ -852,8 +863,9 @@ export async function startJobsById(opts: {
   })
 }
 
-/** Wait for every job the pool is running. */
+/** A claim spends an attempt. Let it put its jobs on the pool before draining them. */
 export async function awaitPool(pool: JobPool): Promise<void> {
+  if (pool.claiming) await Promise.allSettled([pool.claiming])
   while (pool.active.size > 0) await Promise.all([...pool.active])
 }
 

@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "דיווח על תקלה",
   "admin.status.reportIncidentDialog.logAPastIncident": "תיעוד תקלה קודמת",
   "admin.status.reportIncidentDialog.reportAnIncident": "דיווח על תקלה",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "מוסיף תקלה שנפתרה להיסטוריית התקלות שלכם. הפעולה לא משנה את הזמינות או את סטטוס השירותים, והמנויים לא יקבלו אימייל.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "מוסיף תקלה שנפתרה להיסטוריית התקלות שלכם. הפעולה לא משנה את סטטוס השירותים, והמנויים לא יקבלו אימייל.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "מתפרסם בדף הסטטוס שלכם.",
   "admin.status.reportIncidentDialog.title": "כותרת",
   "admin.status.reportIncidentDialog.startFromTemplate": "התחלה מתבנית",

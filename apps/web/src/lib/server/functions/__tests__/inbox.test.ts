@@ -77,6 +77,35 @@ beforeEach(() => {
 })
 
 describe('listInboxItemsSchema', () => {
+  it('validates saved view filters and their limits', () => {
+    const tag = generateId('conversation_tag')
+    const attribute = { key: 'size', operator: 'gt', value: 3 }
+    const data = {
+      facet: 'all',
+      tagIds: [tag],
+      source: 'email',
+      waitingOnly: true,
+      attributeFilters: [attribute],
+      ticketStatusCategory: 'pending',
+    }
+    expect(listInboxItemsSchema.parse(data)).toMatchObject(data)
+    for (const invalid of [
+      { tagIds: ['bad'] },
+      { tagIds: Array(16).fill(tag) },
+      { tagIds: Array(8).fill(tag), attributeFilters: Array(8).fill(attribute) },
+      { source: '' },
+      { source: 's'.repeat(33) },
+      { waitingOnly: 'yes' },
+      { ticketStatusCategory: 'bad' },
+      { attributeFilters: Array(16).fill(attribute) },
+      { attributeFilters: [{ ...attribute, operator: 'bad' }] },
+      { attributeFilters: [{ ...attribute, key: ' ' }] },
+      { attributeFilters: [{ ...attribute, value: 'x'.repeat(501) }] },
+    ]) {
+      expect(listInboxItemsSchema.safeParse({ ...data, ...invalid }).success).toBe(false)
+    }
+  })
+
   it('accepts a minimal valid payload (facet only)', () => {
     expect(() => listInboxItemsSchema.parse({ facet: 'open' })).not.toThrow()
   })

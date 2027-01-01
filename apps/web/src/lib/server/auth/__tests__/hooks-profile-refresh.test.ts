@@ -58,7 +58,7 @@ const mockDelete = vi.fn((table: unknown) => ({
     writes.push({ table, op: 'delete', where })
   }),
 }))
-const mockSyncPrincipalProfile = vi.fn(async (..._args: unknown[]) => undefined)
+const mockSyncPrincipal = vi.fn(async (..._args: unknown[]) => undefined)
 const mockLogInfo = vi.fn()
 const mockLogError = vi.fn()
 const mockLogWarn = vi.fn()
@@ -66,6 +66,7 @@ const mockLogWarn = vi.fn()
 const mockLockPrincipal = vi.fn()
 vi.mock('@/lib/server/domains/principals/profile-write-lock', () => ({
   lockPrincipalForProfile: (...args: unknown[]) => mockLockPrincipal(...args),
+  syncPrincipalFromAccount: (...args: unknown[]) => mockSyncPrincipal(...args),
 }))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -85,11 +86,6 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   eq: vi.fn((col: unknown, val: unknown) => ({ op: 'eq', col, val })),
   isNull: vi.fn((col: unknown) => ({ op: 'isNull', col })),
   desc: vi.fn((col: unknown) => ({ op: 'desc', col })),
-}))
-
-vi.mock('@/lib/server/domains/principals/principal.factory', async (orig) => ({
-  ...(await orig<typeof import('@/lib/server/domains/principals/principal.factory')>()),
-  syncPrincipalProfile: (...args: unknown[]) => mockSyncPrincipalProfile(...args),
 }))
 
 const mockReevaluate = vi.fn(async (..._args: unknown[]) => undefined)
@@ -219,7 +215,7 @@ describe('reading the sign-in', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(writes).toEqual([])
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
   })
 
   it('trusts no profile on a read that is not fresh', async () => {
@@ -285,8 +281,8 @@ describe('avatar fill (every provider)', () => {
 
     await handleProfileRefreshAfter(ctx(), REGISTERED, providerRow())
 
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledTimes(1)
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { avatarUrl: NEW_AVATAR }, tx)
+    expect(mockSyncPrincipal).toHaveBeenCalledTimes(1)
+    expect(mockSyncPrincipal).toHaveBeenCalledWith(tx, USER_ID, { image: NEW_AVATAR })
   })
 
   it('records the avatar it fills as provider-set', async () => {
@@ -305,7 +301,7 @@ describe('avatar fill (every provider)', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, providerRow())
 
     expect(userWrites()).toEqual([])
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
   })
 
   it('treats a whitespace-only image as empty', async () => {
@@ -336,7 +332,7 @@ describe('name sync', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, providerRow())
 
     expect(userWrites()).toEqual([])
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
   })
 
   it('refreshes a name the provider wrote last time', async () => {
@@ -349,7 +345,7 @@ describe('name sync', () => {
     expect(userWrites()).toEqual([{ name: 'Ada New' }])
     expect(mockLockPrincipal).toHaveBeenCalledWith(tx, USER_ID)
     expect(mockLockPrincipal).toHaveBeenCalledBefore(mockReturning)
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { displayName: 'Ada New' }, tx)
+    expect(mockSyncPrincipal).toHaveBeenCalledWith(tx, USER_ID, { name: 'Ada New' })
     expect(recordWrites()).toEqual([{ record: { name: 'Ada New' } }])
   })
 
@@ -387,7 +383,7 @@ describe('name sync', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(userWrites()).toEqual([])
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
     expect(recordWrites()).toEqual([{ record: {} }])
   })
 
@@ -439,7 +435,7 @@ describe('avatar sync', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(userWrites()).toEqual([{ image: NEW_AVATAR }])
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { avatarUrl: NEW_AVATAR }, tx)
+    expect(mockSyncPrincipal).toHaveBeenCalledWith(tx, USER_ID, { image: NEW_AVATAR })
     expect(recordWrites()).toEqual([{ record: { image: NEW_AVATAR } }])
   })
 
@@ -451,7 +447,7 @@ describe('avatar sync', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(userWrites()).toEqual([])
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
   })
 
   it('leaves an avatar the provider did not set, and stops treating it as provider-set', async () => {
@@ -485,12 +481,11 @@ describe('one write per sign-in', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(userWrites()).toEqual([{ name: 'Ada New', image: NEW_AVATAR }])
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledTimes(1)
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(
-      USER_ID,
-      { displayName: 'Ada New', avatarUrl: NEW_AVATAR },
-      tx
-    )
+    expect(mockSyncPrincipal).toHaveBeenCalledTimes(1)
+    expect(mockSyncPrincipal).toHaveBeenCalledWith(tx, USER_ID, {
+      name: 'Ada New',
+      image: NEW_AVATAR,
+    })
     expect(mockLogInfo).toHaveBeenCalledTimes(1)
     expect(mockLogInfo).toHaveBeenCalledWith(
       { user_id: USER_ID, provider_id: PROVIDER, fields: ['name', 'image'] },
@@ -522,7 +517,7 @@ describe('provenance record', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
     expect(writes).toEqual([])
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
   })
 
   it('lets sync turned on later refresh an account recorded while it was off', async () => {
@@ -596,7 +591,7 @@ describe('failure', () => {
     await handleProfileRefreshAfter(ctx(), REGISTERED, providerRow())
 
     expect(userWrites()).toEqual([{ image: NEW_AVATAR }])
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { avatarUrl: NEW_AVATAR }, tx)
+    expect(mockSyncPrincipal).toHaveBeenCalledWith(tx, USER_ID, { image: NEW_AVATAR })
     // Unknown state is left alone rather than overwritten, and is not a failure.
     expect(recordWrites()).toEqual([])
     expect(mockLogError).not.toHaveBeenCalled()
@@ -649,13 +644,13 @@ describe('writing the user', () => {
 
     expect(mockTransaction).toHaveBeenCalledTimes(1)
     expect(writes.filter((w) => w.table === userTable).map((w) => w.via)).toEqual(['tx'])
-    expect(mockSyncPrincipalProfile).toHaveBeenCalledWith(USER_ID, { avatarUrl: NEW_AVATAR }, tx)
+    expect(mockSyncPrincipal).toHaveBeenCalledWith(tx, USER_ID, { image: NEW_AVATAR })
   })
 
   it('records nothing when the principal update fails', async () => {
     givenUser({ image: null })
     givenSignIn({ image: NEW_AVATAR })
-    mockSyncPrincipalProfile.mockImplementationOnce(async () => {
+    mockSyncPrincipal.mockImplementationOnce(async () => {
       throw new Error('principal write failed')
     })
 
@@ -712,7 +707,7 @@ describe('writing the user', () => {
 
     await handleProfileRefreshAfter(ctx(), REGISTERED, syncing())
 
-    expect(mockSyncPrincipalProfile).not.toHaveBeenCalled()
+    expect(mockSyncPrincipal).not.toHaveBeenCalled()
     expect(recordWrites()).toEqual([])
     expect(mockLogInfo).not.toHaveBeenCalled()
     expect(mockLogWarn).not.toHaveBeenCalled()

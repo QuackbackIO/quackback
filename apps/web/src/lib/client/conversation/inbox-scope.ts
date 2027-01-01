@@ -18,13 +18,15 @@ import type {
   ConversationSort,
   ConversationViewListParams,
   ConversationViewFilters,
+  TicketViewRuleParams,
 } from '@/lib/shared/conversation/views'
 import {
+  ticketListScope,
   viewHasTicketRules,
   viewFiltersToInboxParams,
   explicitConversationSort,
 } from '@/lib/shared/conversation/views'
-import type { TicketType, TicketStage } from '@/lib/shared/db-types'
+import type { TicketType } from '@/lib/shared/db-types'
 import {
   facetToConversationStatus,
   isInboxTriageFacet,
@@ -367,13 +369,7 @@ export function facetToStatusFilter(facet: InboxTriageFacet): StatusFilter {
 }
 
 // ---------------------------------------------------------------------------
-// Unified list params (UNIFIED-INBOX-SPEC.md §3.1) — the subset of
-// InboxNavItem scopes the unified `listInboxItemsFn` endpoint actually
-// supports today: assignee queues (mine/unassigned/all), Mentions, a
-// per-team inbox, and the Tickets-section scopes. Tag/segment/custom/quinn/
-// saved stay on the legacy `buildListParams` + conversation-only endpoint
-// (see the inbox route report — the unified endpoint's filter has no
-// tagIds/segmentIds/assistantStatuses support yet).
+// Unified list params for the scopes selected by usesUnifiedInboxList.
 // ---------------------------------------------------------------------------
 
 /** The subset of `ConversationSort` the unified endpoint's `inboxSortSchema`
@@ -390,23 +386,12 @@ const INBOX_UNIFIED_SORTS = new Set([
   'relevance',
 ])
 
-export interface InboxListParams {
-  facet: InboxTriageFacet
+export interface InboxListParams extends Omit<TicketViewRuleParams, 'kinds'> {
   kinds?: Array<'conversation' | 'ticket'>
-  ticketType?: TicketType
   /** The Phase 4 registry-type filter (the tickets-branch type dropdown's
    *  URL param) — independent of `ticketType` (the category axis). */
   ticketTypeId?: string
-  /** A saved view's `ticket_stage` rule (unified inbox §2.8) — no URL/chip
-   *  equivalent, only ever set when a custom view carries the rule. */
-  ticketStage?: TicketStage
-  /** Convergence alias semantics: the conversation branch lists only pair
-   *  conversations (the Tickets-section customer-category scopes). */
-  linkedPairsOnly?: boolean
-  priority?: ConversationPriority
   search?: string
-  assignee?: string
-  teamId?: string
   companyId?: string
   sort?: 'recent' | 'oldest' | 'created' | 'priority' | 'sla' | 'waiting' | 'relevance'
   channel?: Channel
@@ -475,13 +460,8 @@ export function buildInboxListParams(
   if (nav.kind === 'custom' && activeViewFilters) {
     const view = viewFiltersToInboxParams(activeViewFilters)
     return {
-      facet: view.facet,
+      ...view,
       kinds: view.kinds.length > 0 ? view.kinds : undefined,
-      ticketType: view.ticketType,
-      ticketStage: view.ticketStage,
-      assignee: view.assignee,
-      teamId: view.teamId,
-      priority: view.priority,
       search: searchParam,
       companyId: company,
       sort: sortParam,
@@ -501,19 +481,10 @@ export function buildInboxListParams(
     }
   }
   if (nav.kind === 'view' && isTicketInboxView(nav.view)) {
-    // CONVERGENCE PHASE 2 (alias semantics): the customer-category scopes list
-    // a linked pair as its ONE item — the conversation row (wearing the ticket
-    // chip) from the conversation branch, restricted to pair conversations —
-    // PLUS the ticket branch's still-standalone rows (its one-row-rule
-    // exclusion keeps the pair off a second row). Back-office/tracker never
-    // link to a conversation, so their scopes stay ticket-branch-only.
-    const customerCategory = nav.view === 'tickets_all' || nav.view === 'tickets_customer'
     return {
+      ...ticketListScope(nav.view === 'tickets_all' ? undefined : ticketTypeForView(nav.view)),
       facet,
-      kinds: customerCategory ? ['conversation', 'ticket'] : ['ticket'],
-      ticketType: nav.view === 'tickets_all' ? undefined : ticketTypeForView(nav.view),
       ticketTypeId: ticketTypeId || undefined,
-      linkedPairsOnly: customerCategory || undefined,
       priority,
       search: searchParam,
       companyId: company,

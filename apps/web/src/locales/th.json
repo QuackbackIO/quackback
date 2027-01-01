@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "รายงานเหตุขัดข้อง",
   "admin.status.reportIncidentDialog.logAPastIncident": "บันทึกเหตุขัดข้องที่ผ่านมา",
   "admin.status.reportIncidentDialog.reportAnIncident": "รายงานเหตุขัดข้อง",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "เพิ่มเหตุขัดข้องที่แก้ไขแล้วลงในประวัติ ไม่เปลี่ยนการใช้งานได้หรือสถานะบริการ และไม่ส่งอีเมลถึงผู้ติดตาม",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "เพิ่มเหตุขัดข้องที่แก้ไขแล้วลงในประวัติ ไม่เปลี่ยนสถานะบริการ และไม่ส่งอีเมลถึงผู้ติดตาม",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "เผยแพร่บนหน้าสถานะ",
   "admin.status.reportIncidentDialog.title": "หัวข้อ",
   "admin.status.reportIncidentDialog.startFromTemplate": "เริ่มจากเทมเพลต",

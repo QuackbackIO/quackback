@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "인시던트 보고",
   "admin.status.reportIncidentDialog.logAPastIncident": "지난 인시던트 기록",
   "admin.status.reportIncidentDialog.reportAnIncident": "인시던트 보고",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "해결된 인시던트를 인시던트 기록에 추가해요. 가동률이나 서비스 상태는 바뀌지 않고 구독자에게 이메일도 보내지 않아요.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "해결된 인시던트를 인시던트 기록에 추가해요. 서비스 상태는 바뀌지 않고 구독자에게 이메일도 보내지 않아요.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "상태 페이지에 게시해요.",
   "admin.status.reportIncidentDialog.title": "제목",
   "admin.status.reportIncidentDialog.startFromTemplate": "템플릿으로 시작",

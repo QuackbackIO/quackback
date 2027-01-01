@@ -35,7 +35,6 @@ import {
   tickets,
   ticketStatuses,
   ticketConversations,
-  type TicketType,
 } from '@/lib/server/db'
 import type {
   ConversationId,
@@ -46,7 +45,8 @@ import type {
   CompanyId,
 } from '@quackback/ids'
 import { isValidTypeId } from '@quackback/ids'
-import type { ConversationPriority, TicketStage } from '@/lib/shared/db-types'
+import type { ConversationPriority } from '@/lib/shared/db-types'
+import type { ViewFilters } from '@/lib/server/messages/view-filters'
 import type { Channel } from '@/lib/shared/channels'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
@@ -62,6 +62,7 @@ import { ticketFilter } from '@/lib/server/policy/tickets'
 import {
   hasLinkedCustomerTicketJoinedSql,
   linkedCustomerTicketJoins,
+  type PairedTicketRules,
 } from '@/lib/server/messages/pair-link'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -87,22 +88,15 @@ export { resolveInboxSort, type InboxSort }
 // Filter + page contracts
 // ---------------------------------------------------------------------------
 
-export interface InboxListFilter {
+export interface InboxListFilter extends ViewFilters, PairedTicketRules {
   facet: InboxTriageFacet
   /** Restrict to one or both kinds. Omitted = both (subject to RBAC). */
   kinds?: Array<'conversation' | 'ticket'>
-  ticketType?: TicketType
   /** The Phase 4 registry-type filter (the tickets-branch type dropdown) —
    *  independent of `ticketType` (the category axis). */
   ticketTypeId?: TicketTypeId
-  /** A saved view's `ticket_stage` rule (unified inbox §2.8) — no chip sets
-   *  this directly. */
-  ticketStage?: TicketStage
-  /** CONVERGENCE PHASE 2 (alias semantics): the conversation branch lists only
-   *  PAIR conversations (an active customer-ticket link). Set by the
-   *  Tickets-section scopes ("Customer"/"All tickets") — a linked pair lists
-   *  there as its ONE item, the conversation row, alongside the ticket
-   *  branch's still-standalone rows. Unset everywhere else. */
+  /** Built-in and saved ticket lists show a customer pair once, as its
+   *  conversation row, alongside standalone tickets. */
   linkedPairsOnly?: boolean
   priority?: ConversationPriority
   search?: string
@@ -478,10 +472,23 @@ async function fetchConversationBranch(
         ? filter.assignee
         : undefined
 
+  // A pair is already a customer ticket. Type alone in a ticket list must
+  // still show the conversation when the teammate cannot open its ticket.
+  const { ticketStage, ticketStatusCategory } = filter
+  const ticketType =
+    filter.linkedPairsOnly && filter.ticketType === 'customer' ? undefined : filter.ticketType
+  const pairedRules =
+    ticketType || ticketStage || ticketStatusCategory
+      ? { ticketType, ticketStage, ticketStatusCategory }
+      : undefined
   const page = await listConversationsForAgent(
     {
       status: facetToConversationStatus(filter.facet),
       priority: filter.priority,
+      tagIds: filter.tagIds,
+      source: filter.source,
+      waitingOnly: filter.waitingOnly,
+      attributeFilters: filter.attributeFilters,
       assignedAgentPrincipalId,
       unassignedOnly: filter.assignee === 'unassigned',
       teamId: filter.teamId,
@@ -491,7 +498,7 @@ async function fetchConversationBranch(
       // Convergence alias semantics: the Tickets-section scopes list a linked
       // pair as its ONE item — this branch's conversation row (the ticket
       // branch's exclusion keeps the pair off a second row).
-      hasLinkedCustomerTicket: filter.linkedPairsOnly || undefined,
+      hasLinkedCustomerTicket: pairedRules ?? filter.linkedPairsOnly,
       mentionedPrincipalId: filter.mentionedPrincipalId,
       mentionOrder: mentionOrdered(filter, sort),
       afterMention: mentionOrdered(filter, sort)
@@ -540,13 +547,21 @@ async function fetchTicketBranch(
   const { ticketUnreadMapForAgent } =
     await import('@/lib/server/domains/tickets/ticket-unread.service')
 
+  const category = facetToTicketStatusCategory(filter.facet)
+  if (category && filter.ticketStatusCategory && category !== filter.ticketStatusCategory) {
+    return EMPTY_BRANCH(cursor)
+  }
   const page = await listTickets(
     {
       type: filter.ticketType,
       ticketTypeId: filter.ticketTypeId,
-      statusCategory: facetToTicketStatusCategory(filter.facet),
+      statusCategory: filter.ticketStatusCategory ?? category,
       stage: filter.ticketStage,
       priority: filter.priority,
+      tagIds: filter.tagIds,
+      source: filter.source,
+      waitingOnly: filter.waitingOnly,
+      attributeFilters: filter.attributeFilters,
       assignee: filter.assignee,
       teamId: filter.teamId,
       companyId: filter.companyId,

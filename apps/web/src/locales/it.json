@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Segnala incidente",
   "admin.status.reportIncidentDialog.logAPastIncident": "Registra un incidente passato",
   "admin.status.reportIncidentDialog.reportAnIncident": "Segnala un incidente",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Aggiunge un incidente risolto alla cronologia degli incidenti. Non cambia la disponibilità né lo stato dei servizi, e gli iscritti non ricevono email.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Aggiunge un incidente risolto alla cronologia degli incidenti. Non cambia lo stato dei servizi, e gli iscritti non ricevono email.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Viene pubblicato nella tua pagina di stato.",
   "admin.status.reportIncidentDialog.title": "Titolo",
   "admin.status.reportIncidentDialog.startFromTemplate": "Parti da un modello",

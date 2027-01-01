@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Laporkan insiden",
   "admin.status.reportIncidentDialog.logAPastIncident": "Rekodkan insiden lepas",
   "admin.status.reportIncidentDialog.reportAnIncident": "Laporkan insiden",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Menambah insiden yang telah diselesaikan pada sejarah insiden anda. Ia tidak mengubah masa operasi atau status perkhidmatan, dan pelanggan kemas kini tidak dihantar e-mel.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Menambah insiden yang telah diselesaikan pada sejarah insiden anda. Ia tidak mengubah status perkhidmatan, dan pelanggan kemas kini tidak dihantar e-mel.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Diterbitkan pada halaman status anda.",
   "admin.status.reportIncidentDialog.title": "Tajuk",
   "admin.status.reportIncidentDialog.startFromTemplate": "Mulakan daripada templat",

@@ -602,8 +602,10 @@ describe('buildInboxListParams', () => {
         }
       )
     ).toEqual({
-      facet: 'open',
-      kinds: ['ticket'],
+      facet: 'all',
+      kinds: ['conversation', 'ticket'],
+      linkedPairsOnly: true,
+      ticketStatusCategory: 'open',
       ticketType: 'customer',
       ticketStage: undefined,
       assignee: undefined,
@@ -615,7 +617,7 @@ describe('buildInboxListParams', () => {
     })
   })
 
-  it('reproduces the old tickets page: kind=ticket, type=customer, category=open', () => {
+  it('lists customer pairs and standalone tickets by ticket category', () => {
     const result = buildInboxListParams(
       { kind: 'custom', viewId },
       'all',
@@ -631,9 +633,11 @@ describe('buildInboxListParams', () => {
         ],
       }
     )
-    expect(result.kinds).toEqual(['ticket'])
+    expect(result.kinds).toEqual(['conversation', 'ticket'])
+    expect(result.linkedPairsOnly).toBe(true)
     expect(result.ticketType).toBe('customer')
-    expect(result.facet).toBe('open')
+    expect(result.ticketStatusCategory).toBe('open')
+    expect(result.facet).toBe('all')
   })
 })
 

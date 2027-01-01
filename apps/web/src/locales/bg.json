@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Докладване на инцидент",
   "admin.status.reportIncidentDialog.logAPastIncident": "Записване на минал инцидент",
   "admin.status.reportIncidentDialog.reportAnIncident": "Докладване на инцидент",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Добавя решен инцидент в историята на инцидентите. Не променя наличността или статуса на услугите, а абонатите не получават имейл.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Добавя решен инцидент в историята на инцидентите. Не променя статуса на услугите, а абонатите не получават имейл.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Публикува се на страницата за състоянието.",
   "admin.status.reportIncidentDialog.title": "Заглавие",
   "admin.status.reportIncidentDialog.startFromTemplate": "Започване от шаблон",

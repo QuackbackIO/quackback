@@ -132,6 +132,13 @@ describe('whole-inbox reads join the owner once', () => {
     expectJoined(queries[0])
   })
 
+  it('the linked conversation of a filtered ticket, for a scoped teammate', async () => {
+    const queries = await sqlOf(() => listTickets({ waitingOnly: true }, scopedActor()))
+    expect(queries[0]).toContain('"waiting_since" is not null')
+    expectJoined(queries[0])
+    expect(await tablesReadPerRow(queries[0])).not.toContain('principal')
+  })
+
   it('the waiting count and both attention lists on Home, for every scope', async () => {
     for (const actor of [adminActor(), scopedActor()]) {
       const queries = await sqlOf(() =>
