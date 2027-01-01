@@ -683,17 +683,18 @@ describe('pooled job worker', () => {
 
     it('visits no workspace that has not been asked yet', async () => {
       vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
       const dormancy: DormancyPlan = {
         workspaces: [idle('ws_idle_0'), idle('ws_idle_1')],
         pendingJobAt: null,
         deadlineAt: null,
         visits: [],
       }
-      // The first question is answered after two seconds, the second after ten minutes.
-      handle = await bootJobWorker({ claimed: 0, scopeDelaysMs: [2_000, 600_000] }, dormancy)
-      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      // The first question is answered after two seconds, the second from six to 56 seconds.
+      handle = await bootJobWorker({ claimed: 0, scopeDelaysMs: [2_000, 0, 50_000] }, dormancy)
+      await vi.advanceTimersByTimeAsync(50_000)
       expect(dormancy.visits!.map((v) => v.workspaceKey)).toEqual(['ws_idle_0'])
-      await vi.advanceTimersByTimeAsync(7 * 60_000)
+      await vi.advanceTimersByTimeAsync(10_000)
       expect(dormancy.visits!.map((v) => v.workspaceKey)).toEqual(['ws_idle_0', 'ws_idle_1'])
     })
 
