@@ -11,6 +11,7 @@ import {
   principal,
   settings,
   sql,
+  ticketActivity,
   ticketConversations,
   tickets,
   ticketStatuses,
@@ -29,6 +30,7 @@ import {
   applyAiClassification,
   setConversationAttribute,
 } from '../../conversation-attributes/set-attribute.service'
+import { publishTicketEvent } from '@/lib/server/realtime/conversation-channels'
 import { getTicketForActor } from '../ticket.service'
 import * as pairAttributes from '../pair-attributes'
 import { buildTicketContext, ticketToDTO } from '../ticket.dto'
@@ -38,6 +40,11 @@ import { buildRequesterTicketContext, toRequesterTicketDTO } from '../requester-
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+
+vi.mock('@/lib/server/realtime/conversation-channels', async (original) => ({
+  ...(await original<typeof import('@/lib/server/realtime/conversation-channels')>()),
+  publishTicketEvent: vi.fn(),
 }))
 
 const queries: string[] = []
@@ -61,6 +68,7 @@ let typeId: Ticket['ticketTypeId']
 
 beforeEach(async () => {
   await fixture.begin()
+  vi.mocked(publishTicketEvent).mockClear()
   await kvDel(walkKeys('pair-attributes').done)
   const [owner, assignee] = await testDb
     .insert(principal)
@@ -102,6 +110,39 @@ beforeEach(async () => {
           required: false,
           visibleToCustomer: true,
           order: 0,
+        },
+        {
+          key: 'count',
+          label: 'Count',
+          type: 'number',
+          required: false,
+          visibleToCustomer: false,
+          order: 1,
+        },
+        {
+          key: 'browser',
+          label: 'Browser',
+          type: 'select',
+          options: ['One', 'Two'],
+          required: true,
+          visibleToCustomer: false,
+          order: 2,
+        },
+        {
+          key: 'checked',
+          label: 'Checked',
+          type: 'checkbox',
+          required: false,
+          visibleToCustomer: false,
+          order: 3,
+        },
+        {
+          key: 'day',
+          label: 'Needed by',
+          type: 'date',
+          required: false,
+          visibleToCustomer: true,
+          order: 4,
         },
       ],
     })
@@ -389,6 +430,7 @@ it('returns just the ticket id and values through REST with ticket permissions o
     data: {
       id: ticketId,
       customAttributes: { tier: recent, form: recent, extra: true },
+      fieldValues: { form: 'answer', extra: true },
     },
   })
   const edit = await requestAs(ticketAttributes, auth, {
@@ -534,4 +576,165 @@ it('runs the registered upgrade fixture on the test database', async () => {
     migration.step(tx, { fromId: null, toId: 'ffffffff-ffff-ffff-ffff-ffffffffffff' })
   )
   expect(await verify(testDb)).toBe(true)
+})
+
+function fields(ticketId: Ticket['id']) {
+  const auth = personalContext(['write:chat'], 'ticket.view', 'ticket.set_status')
+  auth.scopePrincipalId = member.principalId!
+  auth.principalId = admin.principalId!
+  auth.apiKey.principalId = auth.principalId
+  const route = { params: { ticketId }, path: `tickets/${ticketId}/attributes` }
+  const row = async () => (await testDb.select().from(tickets).where(eq(tickets.id, ticketId)))[0]!
+  return {
+    auth,
+    row,
+    read: () => requestAs(ticketAttributes, auth, route),
+    edit: (key: string, value: unknown) =>
+      requestAs(ticketAttributes, auth, {
+        ...route,
+        method: 'PATCH',
+        body: { kind: 'field', key, value },
+      }),
+    history: () =>
+      testDb.select().from(ticketActivity).where(eq(ticketActivity.ticketId, ticketId)),
+    customer: async () => {
+      const ticket = await row()
+      return toRequesterTicketDTO(ticket, await buildRequesterTicketContext([ticket]))
+    },
+  }
+}
+
+it('edits bare answers through ticket-only REST and keeps the paired workspace value private from customers', async () => {
+  const { ticketId, conversationId, link } = await seed({ form: 'before', count: 1 })
+  await link()
+  const api = fields(ticketId)
+  const before = await api.customer()
+  expect(before.customAttributes).toEqual({ form: 'before' })
+  const response = await api.edit('form', 'after')
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({
+    data: {
+      id: ticketId,
+      fieldValues: { form: 'after', count: 1 },
+      customAttributes: { form: recent, tier: recent, count: 1 },
+    },
+  })
+  expect((await api.edit('count', '2')).status).toBe(200)
+  expect((await api.row()).customAttributes).toEqual({ form: 'after', count: 2 })
+  expect(await (await api.read()).json()).toMatchObject({
+    data: { fieldValues: { form: 'after', count: 2 }, customAttributes: { form: recent } },
+  })
+  expect((await chatRow(conversationId))?.customAttributes).toEqual(hidden)
+  expect(await api.customer()).toEqual({ ...before, customAttributes: { form: 'after' } })
+  expect(await changes(conversationId)).toEqual([])
+  expect(await api.history()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'field.changed',
+        principalId: api.auth.principalId,
+        metadata: { key: 'form', label: 'Form', from: 'before', to: 'after' },
+      }),
+      expect.objectContaining({
+        type: 'field.changed',
+        metadata: { key: 'count', label: 'Count', from: 1, to: 2 },
+      }),
+    ])
+  )
+  expect(await api.history()).toHaveLength(2)
+  expect(publishTicketEvent).toHaveBeenLastCalledWith(
+    ticketId,
+    expect.objectContaining({
+      kind: 'ticket_updated',
+      ticket: expect.objectContaining({ fieldValues: { form: 'after', count: 2 } }),
+    }),
+    expect.anything()
+  )
+})
+
+it('fills and clears a standalone field, skipping identical saves and repeated clears', async () => {
+  const { ticketId } = await seed()
+  const api = fields(ticketId)
+  expect((await api.edit('checked', false)).status).toBe(200)
+  expect((await api.row()).customAttributes).toEqual({ ...stored, checked: false })
+  expect((await api.edit('checked', null)).status).toBe(200)
+  expect((await api.row()).customAttributes).toEqual(stored)
+  await testDb
+    .update(tickets)
+    .set({ updatedAt: new Date('2025-01-01') })
+    .where(eq(tickets.id, ticketId))
+  const before = await api.row()
+  expect((await api.edit('form', 'answer')).status).toBe(200)
+  expect((await api.edit('checked', null)).status).toBe(200)
+  expect(await api.row()).toEqual(before)
+  expect(await api.history()).toHaveLength(2)
+  expect(await api.history()).toContainEqual(
+    expect.objectContaining({
+      metadata: { key: 'checked', label: 'Checked', from: false, to: null },
+    })
+  )
+  expect(publishTicketEvent).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['browser', null, 'Browser is required'],
+  ['browser', 'Three', 'Browser is not a valid option'],
+  ['day', '2026-02-31', 'Needed by must be a valid date'],
+  ['count', true, 'Count must be a number'],
+  ['form', 12, 'Form must be text'],
+  ['checked', 'maybe', 'Checked must be true or false'],
+  ['unknown', 'value', 'Unknown ticket field'],
+] as const)('rejects invalid %s answers (%s)', async (key, value, message) => {
+  const { ticketId, ticket } = await seed()
+  const api = fields(ticketId)
+  const response = await api.edit(key, value)
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({
+    error: { message: expect.stringContaining(message) },
+  })
+  expect(await api.row()).toEqual(ticket)
+  expect(await api.history()).toEqual([])
+})
+
+it.each([old, { v: 'unknown', src: 'legacy' }, ['value'], 23])(
+  'protects a conflicting ticket slot %# even on clear',
+  async (value) => {
+    const { ticketId, ticket } = await seed({ form: value })
+    const api = fields(ticketId)
+    for (const next of [null, 'edit']) {
+      const response = await api.edit('form', next)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        error: { message: expect.stringContaining('already in use') },
+      })
+    }
+    expect(await api.row()).toEqual(ticket)
+    expect(await api.history()).toEqual([])
+  }
+)
+
+it('refuses archived types and enforces ticket permissions', async () => {
+  const { ticketId, ticket } = await seed()
+  const api = fields(ticketId)
+  await testDb.update(ticketTypes).set({ deletedAt: new Date() }).where(eq(ticketTypes.id, typeId!))
+  const response = await api.edit('form', 'edit')
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({
+    error: { message: expect.stringContaining('archived') },
+  })
+  api.auth.permissions = new Set(['ticket.view'])
+  expect((await api.edit('form', 'edit')).status).toBe(403)
+  expect(await api.row()).toEqual(ticket)
+  expect(await api.history()).toEqual([])
+})
+
+it('refuses to patch a malformed ticket value map', async () => {
+  const { ticketId } = await seed()
+  const api = fields(ticketId)
+  await testDb
+    .update(tickets)
+    .set({ customAttributes: sql`'[]'::jsonb` })
+    .where(eq(tickets.id, ticketId))
+  expect((await api.edit('form', 'test')).status).toBe(400)
+  expect((await api.row()).customAttributes).toEqual([])
+  expect(await api.history()).toEqual([])
 })

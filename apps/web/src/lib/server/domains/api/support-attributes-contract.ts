@@ -28,3 +28,7 @@ export const setSupportValue = z.strictObject({
     z.null(),
   ]),
 })
+
+export const setTicketValueSchema = setSupportValue.extend({
+  kind: z.literal('field').optional(),
+})

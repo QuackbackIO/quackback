@@ -8,7 +8,7 @@
  */
 import type { IntlShape } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState, type FocusEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { ConversationId, TicketId } from '@quackback/ids'
@@ -27,6 +27,9 @@ export type ConversationAttributesEditorTarget =
   { conversationId: ConversationId } | { ticketId: TicketId }
 import { Badge } from '@/components/ui/badge'
 import { MENU_LABEL } from '@/components/ui/menu'
+import { useSetTicketFieldValue } from '@/lib/client/mutations/inbox'
+import type { TicketFormField } from '@/lib/shared/tickets'
+import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -43,9 +46,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { DetailRow as Row } from '@/components/shared/detail-row'
+import { ticketAnswerLabel } from './inbox-labels'
 import { toastError } from '@/lib/client/error-notice'
 
-const NONE = '__none__'
+const NONE = ''
 
 /** Human hint for where the current value came from. */
 function provenanceTitle(intl: IntlShape, raw: unknown): string | undefined {
@@ -62,24 +66,55 @@ function provenanceTitle(intl: IntlShape, raw: unknown): string | undefined {
     : undefined
 }
 
-/** Commit-on-blur/Enter text or number input (avoids a write per keystroke). */
+/** Commit-on-blur/Enter input (avoids a write per keystroke, or per digit of a year). */
 function InlineValueInput({
   type,
+  label,
   value,
   onCommit,
 }: {
-  type: 'text' | 'number'
+  type: 'text' | 'long_text' | 'number' | 'date'
+  label: string
   value: string
   onCommit: (next: string) => void
 }) {
   const [draft, setDraft] = useState(value)
-  // Re-sync when another writer (workflow, another agent) changes the value.
-  useEffect(() => setDraft(value), [value])
-  const commit = () => {
-    if (draft !== value) onCommit(draft)
+  const settled = useRef(value)
+  // Re-sync when another writer (workflow, another agent) changes the value,
+  // but never over something still being typed.
+  useEffect(() => {
+    const before = settled.current
+    settled.current = value
+    setDraft((typed) => (typed === before ? value : typed))
+  }, [value])
+  const commit = (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    // A half-typed number or date reads as empty. It must not clear the answer.
+    if (e.target.validity.badInput) {
+      e.target.value = value
+      setDraft(value)
+      return
+    }
+    if (draft === value) return
+    settled.current = draft
+    onCommit(draft)
+  }
+  if (type === 'long_text') {
+    return (
+      <Textarea
+        aria-label={label}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setDraft(value)
+        }}
+        className="max-h-40 w-36 text-sm"
+      />
+    )
   }
   return (
     <Input
+      aria-label={label}
       type={type}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
@@ -98,17 +133,22 @@ function AttributeEditor({
   raw,
   onSet,
 }: {
-  definition: ConversationAttributeItem
+  definition: Pick<ConversationAttributeItem, 'label' | 'options'> & {
+    fieldType: ConversationAttributeItem['fieldType'] | 'long_text'
+    required?: boolean
+  }
   raw: unknown
-  onSet: (value: unknown) => void
+  onSet: (value: string | number | boolean | string[] | null) => void
 }) {
   const intl = useOptionalIntl()
   const value = readAttributeValue(raw)?.v
   switch (definition.fieldType) {
     case 'text':
+    case 'long_text':
       return (
         <InlineValueInput
-          type="text"
+          type={definition.fieldType}
+          label={definition.label}
           value={typeof value === 'string' ? value : ''}
           onCommit={(next) => onSet(next.trim() === '' ? null : next)}
         />
@@ -117,6 +157,7 @@ function AttributeEditor({
       return (
         <InlineValueInput
           type="number"
+          label={definition.label}
           value={typeof value === 'number' ? String(value) : ''}
           onCommit={(next) => onSet(next.trim() === '' ? null : Number(next))}
         />
@@ -125,11 +166,11 @@ function AttributeEditor({
       return <Switch checked={value === true} onCheckedChange={(checked) => onSet(checked)} />
     case 'date':
       return (
-        <Input
+        <InlineValueInput
           type="date"
+          label={definition.label}
           value={typeof value === 'string' ? value.slice(0, 10) : ''}
-          onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)}
-          className="h-7 w-36 text-sm"
+          onCommit={(next) => onSet(next === '' ? null : next)}
         />
       )
     case 'select': {
@@ -139,7 +180,7 @@ function AttributeEditor({
           value={typeof value === 'string' && value !== '' ? value : NONE}
           onValueChange={(next) => onSet(next === NONE ? null : next)}
         >
-          <SelectTrigger size="sm" className="w-36">
+          <SelectTrigger aria-label={definition.label} size="sm" className="w-36">
             <SelectValue
               placeholder={intl.formatMessage({
                 id: 'admin.inbox.conversationAttributesEditor.none',
@@ -148,12 +189,14 @@ function AttributeEditor({
             />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE}>
-              {intl.formatMessage({
-                id: 'admin.inbox.conversationAttributesEditor.none',
-                defaultMessage: 'None',
-              })}
-            </SelectItem>
+            {!definition.required && (
+              <SelectItem value={NONE}>
+                {intl.formatMessage({
+                  id: 'admin.inbox.conversationAttributesEditor.none',
+                  defaultMessage: 'None',
+                })}
+              </SelectItem>
+            )}
             {options.map((o) => (
               <SelectItem key={o.id} value={o.id} title={o.description ?? undefined}>
                 {o.label}
@@ -202,6 +245,58 @@ function AttributeEditor({
       )
     }
   }
+}
+
+export function TicketFieldEditor({
+  ticketId,
+  field,
+  value,
+  onChanged,
+}: {
+  ticketId: TicketId
+  field: TicketFormField
+  value: unknown
+  onChanged: () => void
+}) {
+  const intl = useOptionalIntl()
+  const mutation = useSetTicketFieldValue()
+  // A checkbox answer has three states: yes, no and unanswered.
+  const checkbox = field.type === 'checkbox'
+  const options = checkbox
+    ? [true, false]
+        .filter((v) => v || !field.required)
+        .map((v) => ({ id: String(v), label: ticketAnswerLabel(intl, v) }))
+    : (field.options?.map((label) => ({ id: label, label })) ?? null)
+
+  return (
+    <AttributeEditor
+      key={mutation.failureCount}
+      definition={{
+        label: field.label,
+        fieldType: checkbox ? 'select' : field.type,
+        options,
+        required: field.required,
+      }}
+      raw={checkbox && typeof value === 'boolean' ? String(value) : value}
+      onSet={(next) => {
+        if (Array.isArray(next)) return
+        mutation.mutate(
+          { ticketId, key: field.key, value: checkbox && next !== null ? next === 'true' : next },
+          {
+            onSuccess: onChanged,
+            onError: (e) =>
+              toastError(
+                e,
+                intl.formatMessage({
+                  id: 'admin.inbox.conversationAttributesEditor.updateFailed',
+                  defaultMessage: 'Failed to update attribute',
+                })
+              ),
+          }
+        )
+      }}
+    />
+  )
 }
 
 export const ConversationAttributesEditor = memo(function ConversationAttributesEditor({
@@ -304,6 +399,7 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
                   </Badge>
                 )}
                 <AttributeEditor
+                  key={setValue.variables?.key === def.key ? setValue.failureCount : 0}
                   definition={def}
                   raw={raw}
                   onSet={(value) => setValue.mutate({ key: def.key, value })}

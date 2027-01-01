@@ -39,11 +39,15 @@ import { toViewerFile } from '@/components/shared/files/types'
 
 import { useCopilotTabGate } from '@/lib/client/hooks/use-copilot-tab-gate'
 import { formatSlaCountdown, dueCountdownTone } from '@/lib/shared/conversation/sla'
+import { ticketAnswerLabel } from '@/components/admin/conversation/inbox-labels'
 import { PriorityControl } from '@/components/admin/conversation/priority-control'
 import { ConversationTeamRow } from './conversation-team-row'
 import { AssigneeControl } from '@/components/admin/conversation/assignee-control'
 import { ConversationTagsEditor } from '@/components/admin/conversation/conversation-tags-editor'
-import { ConversationAttributesEditor } from '@/components/admin/conversation/conversation-attributes-editor'
+import {
+  ConversationAttributesEditor,
+  TicketFieldEditor,
+} from '@/components/admin/conversation/conversation-attributes-editor'
 import { StatusControl } from '@/components/admin/conversation/status-control'
 import { UnreachableBadge, CHANNEL_LABEL } from '@/components/admin/conversation/channel-badge'
 import { getChannelDescriptor, githubIssueRefFromUrl } from '@/lib/shared/channels'
@@ -408,6 +412,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
     ...conversationPanelQueries.assistantActivity(conversation?.id as ConversationId),
     enabled: isVisible && !isTicketItem && !!conversation,
   })
+  const canEditTicketFields = usePermission(PERMISSIONS.TICKET_SET_STATUS)
   // The live registry (convergence Phase 4): the ticket card joins the type's
   // fields[] client-side to render the ticket's custom-field answers.
   const { data: registryTypes } = useQuery({
@@ -852,28 +857,24 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                 chip above but its field rows return with a restore. */}
             {ticketTypeFields.map((field) => {
               const raw = (ticket.fieldValues ?? ticket.customAttributes)[field.key]
-              if (raw === undefined || raw === null || raw === '') return null
-              const display =
-                field.type === 'checkbox' ? (
-                  raw === true ? (
-                    intl.formatMessage({
-                      id: 'admin.inbox.inboxDetailPanel.yes',
-                      defaultMessage: 'Yes',
-                    })
-                  ) : (
-                    intl.formatMessage({
-                      id: 'admin.inbox.inboxDetailPanel.no',
-                      defaultMessage: 'No',
-                    })
-                  )
-                ) : field.type === 'date' && typeof raw === 'string' ? (
-                  <CalendarDate value={raw} options={DETAIL_DATE} />
-                ) : (
-                  String(raw)
-                )
               return (
-                <Row key={field.key} icon={PuzzlePieceIcon} label={field.label}>
-                  <span className="text-sm font-medium text-foreground break-words">{display}</span>
+                <Row key={ticket.id + field.key} icon={PuzzlePieceIcon} label={field.label}>
+                  {canEditTicketFields ? (
+                    <TicketFieldEditor
+                      ticketId={ticket.id}
+                      field={field}
+                      value={raw}
+                      onChanged={onChanged}
+                    />
+                  ) : (
+                    <span className="text-sm font-medium text-foreground break-words">
+                      {field.type === 'date' && typeof raw === 'string' && raw ? (
+                        <CalendarDate value={raw} options={DETAIL_DATE} />
+                      ) : (
+                        ticketAnswerLabel(intl, raw)
+                      )}
+                    </span>
+                  )}
                 </Row>
               )
             })}

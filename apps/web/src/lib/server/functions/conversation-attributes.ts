@@ -73,6 +73,29 @@ export const listTicketAttributeDefinitionsFn = createServerFn({ method: 'GET' }
     return listConversationAttributes()
   })
 
+export const setTicketFieldValueFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      ticketId: z.string().min(1),
+      key: z.string().min(1).max(64),
+      value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+    })
+  )
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_SET_STATUS })
+    if (!isValidTypeId(data.ticketId, 'ticket')) {
+      throw new ValidationError('VALIDATION_ERROR', 'Invalid ticket id')
+    }
+    const { setTicketFieldValue } =
+      await import('@/lib/server/domains/tickets/ticket-field.service')
+    return setTicketFieldValue(
+      data.ticketId as TicketId,
+      data.key,
+      data.value,
+      await policyActorFromAuth(ctx)
+    )
+  })
+
 export const createConversationAttributeFn = createServerFn({ method: 'POST' })
   .validator(createAttributeSchema)
   .handler(async ({ data }) => {

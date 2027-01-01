@@ -4,12 +4,13 @@
  * shows it like its other dates ("Oct 1, 2026"), as the day it names for
  * every agent: read as a moment it would be Sep 30 west of UTC.
  */
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { TicketId, TicketTypeId } from '@quackback/ids'
 import type { TicketDTO } from '@/lib/server/domains/tickets'
+import { applyTicketDetail } from '@/lib/client/mutations/inbox'
 import { ticketKeys } from '@/lib/client/queries/inbox'
 import { restoreRuntimeLocale, setRuntimeLocale } from '@/test/runtime-locale'
 
@@ -32,19 +33,24 @@ vi.mock('@/lib/server/functions/conversation', () => ({
   listConversationsForUserFn: vi.fn().mockResolvedValue({ conversations: [], hasMore: false }),
   getConversationAssistantActivityFn: vi.fn().mockResolvedValue(null),
 }))
+vi.mock('@/lib/server/functions/admin', () => ({
+  getPortalUserFn: vi.fn().mockResolvedValue(null),
+}))
+const context = vi.hoisted(() => ({ permissions: [] as string[] }))
 vi.mock('@/lib/server/functions/conversation-attributes', () => ({
   listTicketAttributeDefinitionsFn: async () => [
     { id: 'conv_attr_day', key: 'incident_day', label: 'Incident', fieldType: 'text' },
     { id: 'conv_attr_tier', key: 'tier', label: 'Tier', fieldType: 'text' },
   ],
-}))
-vi.mock('@/lib/server/functions/admin', () => ({
-  getPortalUserFn: vi.fn().mockResolvedValue(null),
+  setTicketFieldValueFn: async ({ data }: { data: { key: string; value: string } }) => ({
+    ...ticket,
+    fieldValues: { [data.key]: data.value },
+  }),
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
   useRouteContext: (opts?: { select?: (context: object) => unknown }) =>
-    opts?.select ? opts.select({}) : {},
+    opts?.select ? opts.select(context) : {},
 }))
 
 import { InboxDetailPanel } from '../inbox-detail-panel'
@@ -84,18 +90,44 @@ const ticket = {
 } as unknown as TicketDTO
 
 afterEach(() => {
+  context.permissions = []
   cleanup()
   restoreRuntimeLocale()
 })
 
 describe('InboxDetailPanel ticket date field', () => {
-  it.each([false, true])('separates form and workspace values west of UTC (%s)', async (shared) => {
+  function panel(shared: boolean) {
     setRuntimeLocale('en-US', 'America/Los_Angeles')
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(ticketKeys.types(), [
       {
         id: TYPE_ID,
         fields: [
+          {
+            key: 'browser',
+            label: 'Browser',
+            type: 'text',
+            required: false,
+            visibleToCustomer: false,
+            order: 1,
+          },
+          {
+            key: 'notes',
+            label: 'Notes',
+            type: 'long_text',
+            required: false,
+            visibleToCustomer: false,
+            order: 2,
+          },
+          {
+            key: 'size',
+            label: 'Size',
+            type: 'select',
+            options: ['Small', 'Large'],
+            required: true,
+            visibleToCustomer: false,
+            order: 3,
+          },
           {
             key: 'incident_day',
             label: 'Day it happened',
@@ -139,10 +171,71 @@ describe('InboxDetailPanel ticket date field', () => {
       </IntlProvider>
     )
 
-    const row = screen.getByText('Day it happened').closest('div')!.parentElement!
-    expect(row.textContent).toContain('Oct 1, 2026')
-    const [day, tier] = await screen.findAllByRole('textbox')
-    expect(day).toHaveValue(shared ? '2026-10-02' : '')
-    expect(tier).toHaveValue(shared ? '' : 'legacy')
+    return client
+  }
+
+  it('lets teammates fill empty fields and uses the bare answer for a shared date', async () => {
+    context.permissions = ['ticket.view', 'ticket.set_status']
+    const client = panel(true)
+    expect(screen.getByLabelText('Day it happened')).toHaveValue('2026-10-01')
+    expect(screen.getByLabelText('Notes').tagName).toBe('TEXTAREA')
+    expect(screen.getByRole('combobox', { name: 'Size' })).toHaveTextContent('None')
+    const input = screen.getByRole('textbox', { name: 'Browser' })
+    expect(input).toHaveValue('')
+    fireEvent.change(input, { target: { value: 'Sample' } })
+    fireEvent.blur(input)
+    await waitFor(() =>
+      expect(client.getQueryData(ticketKeys.detail(ticket.id))).toMatchObject({
+        fieldValues: { browser: 'Sample' },
+      })
+    )
   })
+
+  it('saves a typed date once, on leaving the field', async () => {
+    context.permissions = ['ticket.view', 'ticket.set_status']
+    const client = panel(true)
+    const day = screen.getByLabelText('Day it happened')
+    for (const typed of ['0002-10-01', '0202-10-01', '2027-10-01']) {
+      fireEvent.change(day, { target: { value: typed } })
+      expect(day).toHaveValue(typed)
+    }
+    expect(client.isMutating()).toBe(0)
+    expect(client.getMutationCache().getAll()).toHaveLength(0)
+    fireEvent.blur(day)
+    await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(1))
+    expect(client.getMutationCache().getAll()[0]!.state.variables).toMatchObject({
+      key: 'incident_day',
+      value: '2027-10-01',
+    })
+  })
+
+  it('refreshes the detail and history caches on a ticket update from another tab', () => {
+    const client = new QueryClient()
+    const activity = ['activity', 'ticket', ticket.id]
+    client.setQueryData(activity, [])
+    client.setQueryData(ticketKeys.detail(ticket.id), ticket)
+    const updated = { ...ticket, fieldValues: { browser: 'Sample' } }
+    applyTicketDetail(client, updated)
+    expect(client.getQueryData(ticketKeys.detail(ticket.id))).toEqual(updated)
+    expect(client.getQueryState(activity)?.isInvalidated).toBe(true)
+    // An answer to an earlier edit that arrives late does not replace a newer one.
+    applyTicketDetail(client, { ...ticket, updatedAt: '2026-09-19T10:00:00.000Z' })
+    expect(client.getQueryData(ticketKeys.detail(ticket.id))).toEqual(updated)
+    expect(client.getQueryState(ticketKeys.detail(ticket.id))?.isInvalidated).toBe(true)
+  })
+
+  it.each([false, true])(
+    'shows read-only empty fields and the date west of UTC (shared key: %s)',
+    async (shared) => {
+      context.permissions = ['ticket.view']
+      panel(shared)
+      expect(screen.getByText('Browser')).toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Browser' })).toBeNull()
+      expect(screen.queryByLabelText('Day it happened')).toBeNull()
+      const row = screen.getByText('Day it happened').closest('div')!.parentElement!
+      expect(row.textContent).toContain('Oct 1, 2026')
+      expect(await screen.findByLabelText('Incident')).toHaveValue(shared ? '2026-10-02' : '')
+      expect(screen.getByLabelText('Tier')).toHaveValue(shared ? '' : 'legacy')
+    }
+  )
 })

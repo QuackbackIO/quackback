@@ -165,3 +165,17 @@ describe('validateTicketIntakeValues', () => {
     if (customer.ok) expect('internal' in customer.values).toBe(false)
   })
 })
+
+it('validates a single edit without coercing unrelated types or replacing clear with false', () => {
+  const edit = (type: TicketFormField['type'], value: unknown) =>
+    validateTicketIntakeValues(
+      [field({ key: 'answer', type, options: ['1'] })],
+      { answer: value },
+      { edit: true }
+    )
+  expect(edit('checkbox', null)).toEqual({ ok: true, values: {} })
+  expect(edit('checkbox', 'yes').ok).toBe(false)
+  expect(edit('text', 123).ok).toBe(false)
+  expect(edit('long_text', false).ok).toBe(false)
+  expect(edit('select', 1).ok).toBe(false)
+})
