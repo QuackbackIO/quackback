@@ -706,7 +706,7 @@ export interface ScheduleTickResult {
    *
    * Distinct from `enqueued` on purpose. `enqueued` is what the database
    * accepted, so it is 0 when another replica won the same slot — a normal,
-   * healthy race. `attempted` is this scheduler's own decision, and it is the
+   * healthy race — or when an earlier slot is still waiting to run. `attempted` is this scheduler's own decision, and it is the
    * only way to tell "another replica got there first" apart from "this
    * scheduler never considered the slot due at all", which is what shared
    * scheduler state produced across workspaces.
@@ -848,7 +848,9 @@ function scheduleView(
  *
  * Only the slot bracketing `now` is emitted — never a backlog. A tier that was
  * down for three hours runs an hourly sweep once on restart rather than three
- * times, which is what the BullMQ repeatable jobs did.
+ * times, which is what the BullMQ repeatable jobs did. The same holds for a
+ * worker that is up but behind: a slot is not written while an earlier slot of
+ * its schedule still waits (`skipWhileSlotWaits`).
  *
  * "Now" is this scheduler's own: `now` less its offset for the schedule
  * (`scheduleOffsetMs`), so each pooled workspace starts a slot at its own point
@@ -893,6 +895,7 @@ export async function runScheduleTick(
         dedupeKey: slotKey(dedupeName, slot),
         payload: { ...payload, scheduledFor: slot.toISOString() },
         maxAttempts: maxAttemptsFor(def),
+        skipWhileSlotWaits: true,
       })
       state.seen.set(stateKey, slot.getTime())
       if (result.inserted) {
