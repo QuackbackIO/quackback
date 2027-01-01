@@ -110,6 +110,7 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   add_note: 'green',
   set_ticket_status: 'green',
   convert_to_ticket: 'blue',
+  add_ticket_watcher: 'green',
   send_webhook: 'green',
   notify_team: 'green',
   post_to_chat: 'green',
@@ -300,6 +301,8 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       return [
         { label: named(action.statusId, labels.ticketStatuses, t(CARD_MESSAGES.chooseStatus)) },
       ]
+    case 'add_ticket_watcher':
+      return [{ label: named(action.principalId, labels.members, 'Choose a teammate…') }]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
     case 'notify_team':

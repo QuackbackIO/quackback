@@ -138,6 +138,8 @@ vi.mock('@/lib/server/domains/tickets/ticket-conversation-link.service', () => (
   linkTicketToConversation,
 }))
 vi.mock('@/lib/server/domains/inbox/inbox.query', () => ({ getLinkedCustomerTicket }))
+const { addTicketWatcher } = vi.hoisted(() => ({ addTicketWatcher: vi.fn() }))
+vi.mock('@/lib/server/domains/tickets/ticket-watchers.service', () => ({ addTicketWatcher }))
 
 // CSAT-over-email itself now lives in conversation.notify.ts's
 // notifyCsatRequestEmail (action.executor.ts's send_block csat case only
@@ -1180,6 +1182,47 @@ describe('applyAction', () => {
         applyAction({ type: 'set_ticket_status', statusId: 'ticket_status_1' as never }, ctx)
       ).rejects.toThrow(NotFoundError)
       expect(setTicketStatus).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('add_ticket_watcher', () => {
+    it('adds the teammate to the linked ticket under a widened service actor', async () => {
+      getLinkedCustomerTicket.mockResolvedValue({ id: 'ticket_1' })
+      addTicketWatcher.mockResolvedValue({ added: true })
+      const engineActor = {
+        principalId: null,
+        role: 'admin',
+        principalType: 'service',
+        permissions: new Set(['conversation.view']),
+      } as unknown as Actor
+
+      const result = await applyAction(
+        { type: 'add_ticket_watcher', principalId: 'principal_mate' as never },
+        { conversationId, actor: engineActor }
+      )
+      expect(result).toMatchObject({ label: 'watcher added' })
+      const [ticketIdArg, principalArg, actorArg] = addTicketWatcher.mock.calls[0]!
+      expect(ticketIdArg).toBe('ticket_1')
+      expect(principalArg).toBe('principal_mate')
+      expect(actorArg.permissions.has('ticket.assign')).toBe(true)
+    })
+
+    it('reports an existing watch rather than adding it twice', async () => {
+      getLinkedCustomerTicket.mockResolvedValue({ id: 'ticket_1' })
+      addTicketWatcher.mockResolvedValue({ added: false })
+      const result = await applyAction(
+        { type: 'add_ticket_watcher', principalId: 'principal_mate' as never },
+        ctx
+      )
+      expect(result).toMatchObject({ label: 'already watching' })
+    })
+
+    it('throws when the conversation has no linked ticket', async () => {
+      getLinkedCustomerTicket.mockResolvedValue(null)
+      await expect(
+        applyAction({ type: 'add_ticket_watcher', principalId: 'principal_mate' as never }, ctx)
+      ).rejects.toThrow(NotFoundError)
+      expect(addTicketWatcher).not.toHaveBeenCalled()
     })
   })
 
