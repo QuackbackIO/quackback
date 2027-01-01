@@ -5,6 +5,7 @@
  * Runs on post.created events to analyze and index content.
  */
 
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { HookHandler, HookResult, HookRunContext } from '../hook-types'
 import type { EventData } from '../types'
 import { analyzeSentiment, saveSentiment } from '@/lib/server/domains/sentiment/sentiment.service'
@@ -94,7 +95,7 @@ export const aiHook: HookHandler = {
 
       return { success: true }
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown error'
+      const errorMsg = errorMessageForLog(error, 'Unknown error')
       log.error({ err: error, post_id: postId }, 'post analysis failed')
       const retryable = isRetryableError(error)
       if (retryable) await releaseHookDelivery(ctx?.jobId)

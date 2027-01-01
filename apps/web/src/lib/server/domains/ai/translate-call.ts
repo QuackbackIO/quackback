@@ -23,7 +23,7 @@ import { isAiClientConfigured, structuredOutputProviderOptions } from './config'
 import { createUsageLoggingMiddleware } from './usage-middleware'
 import { getAiBudgetStatus } from './ai-budget'
 import { getChatModel, type ChatFeature } from './models'
-import { oneShotThreadId } from './thread-id'
+import { oneShotChatOptions } from './chat-options'
 import { abortControllerFor } from './abort'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 import { logger } from '@/lib/server/logger'
@@ -131,7 +131,7 @@ export async function callTranslationModel<T>(input: TranslateCallInput<T>): Pro
   // `z.ZodType<T>` (it resolves to `unknown`); the schema the caller passed
   // is the T contract.
   const result = await chat({
-    threadId: oneShotThreadId(),
+    ...oneShotChatOptions(),
     adapter: openaiCompatibleText(model, {
       baseURL: config.openaiBaseUrl!,
       apiKey: config.openaiApiKey!,

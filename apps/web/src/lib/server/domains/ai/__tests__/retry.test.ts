@@ -4,6 +4,9 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { withRetry, isRetryableError } from '../retry'
+import { lines } from './capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('./capture-logs'))
 
 describe('retry', () => {
   beforeEach(() => {
@@ -31,6 +34,27 @@ describe('retry', () => {
 
       expect(out).toEqual({ result: 'ok', retryCount: 2 })
       expect(fn).toHaveBeenCalledTimes(3)
+    })
+
+    it('retries on the original message but only logs provider diagnostics', async () => {
+      const error = Object.assign(new Error('429 private-prompt'), {
+        status: 429,
+        code: 'rate_limit_exceeded',
+        requestID: 'req_0123456789abcdef0123456789abcdef',
+        error: { message: 'private-body' },
+      })
+      const fn = vi.fn().mockRejectedValueOnce(error).mockResolvedValue('ok')
+      expect(await withRetry(fn, { maxDelayMs: 1 })).toEqual({ result: 'ok', retryCount: 1 })
+      expect(lines.join()).not.toContain('private-')
+      expect(JSON.parse(lines[0])).toMatchObject({
+        attempt: 1,
+        ai_error: {
+          class: 'rate_limited',
+          status: 429,
+          code: 'rate_limit_exceeded',
+          request_id: error.requestID,
+        },
+      })
     })
 
     it('should attach retryCount to error on final failure', async () => {

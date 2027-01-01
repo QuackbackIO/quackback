@@ -1633,18 +1633,6 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'a second .exec() site, or an await inside that loop, is a visible diff.',
   },
   {
-    file: 'apps/web/src/lib/server/jobs/dormant-usage-report.ts',
-    name: 'checked',
-    category: 'workspace-scoped-key',
-    keyedBy: 'workspaceKey',
-    reason:
-      'Which month this worker process last asked a parked workspace to queue its usage report, ' +
-      'keyed by workspaceKey, so each parked workspace is asked once a month rather than every ' +
-      'refresh. Written only by the worker\u2019s refresh; the ask itself runs inside that ' +
-      'workspace\u2019s own scope. A wrong entry would skip or repeat one workspace\u2019s ask, and ' +
-      'repeating is harmless because the report\u2019s dedupe key coalesces it.',
-  },
-  {
     file: 'apps/web/src/lib/server/jobs/worker.ts',
     name: 'loops',
     category: 'workspace-scoped-key',
@@ -1674,14 +1662,55 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'workspace-scoped-key',
     keyedBy: 'workspaceKey',
     reason:
-      'The next instant each parked workspace has clock-driven work, as the probe that parked it ' +
-      'found it, so the refresh pass can start that workspace loop when the work falls due. One ' +
+      'The next instant each parked workspace has clock-driven work, as the worker last asked it, ' +
+      'so the refresh pass can start that workspace loop when the work falls due. One ' +
       'entry per parked workspace, deleted when the loop wakes or the workspace leaves the active ' +
       'set. Per-process and safe to lose on restart: the dormancy marks are in memory too, so a ' +
-      'boot treats every idle workspace as unprobed and re-learns the schedule with one probe each. ' +
+      'boot asks every idle workspace again, one at a time on the clock lane. ' +
       'Each replica holds the schedule for the loops it runs, so replicas never need to agree on it. ' +
       'A wrong entry costs one extra probe if it is early, and delays that workspace clock-driven ' +
       'work until the stored instant if it is late.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'clockQuestions',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      'A token for the latest question each parked workspace was asked about its clock-driven ' +
+      'work, so a slow answer is dropped instead of undoing a later one. Never read for another ' +
+      'workspace, removed when the workspace leaves the active set, and safe to lose on restart, ' +
+      'when every idle workspace is asked again.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'unansweredProbes',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      'Workspaces whose last question about clock-driven work timed out and is still waiting on ' +
+      'their own database, so no second one is added behind it. An entry goes when that question ' +
+      'ends. Until then only that workspace is treated as having work, which keeps its loop.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'visitLane',
+    category: 'process-lifetime',
+    reason:
+      'The one lane this worker process visits parked workspaces on, made by startJobWorker and ' +
+      'dropped by stopJobWorker. One per process is the point: it is what keeps visits to one at a ' +
+      'time. Which month each workspace was visited for lives inside the lane, keyed by ' +
+      'workspaceKey, and each visit runs inside that workspace\u2019s own scope.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'clockLane',
+    category: 'process-lifetime',
+    reason:
+      'The one lane this worker process asks workspaces it parked unopened on, made by ' +
+      'startJobWorker and dropped by stopJobWorker. One per process is the point: it keeps those ' +
+      'questions to one at a time. Which workspaces still wait lives inside the lane, keyed by ' +
+      'workspaceKey, and each question runs inside that workspace\u2019s own scope.',
   },
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',
@@ -1772,6 +1801,43 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'turns',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'Turns in use: how many workspaces run scheduled work at once in this process. Being ' +
+      'shared across workspaces is its purpose. A turn holds a count and its expiry timer, never ' +
+      'a payload or a workspace identity.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'turnLine',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'Job pools waiting for a turn. Shared because the limit is per process. Each pool stays ' +
+      'bound to its own workspace, a call only asks it to look for work again, and a closed pool ' +
+      'leaves the line.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'turnLoggedAt',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'When the process last logged that scheduled work is waiting for a turn, so the line is ' +
+      'logged at most once a minute. A timestamp only.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'recall',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'The one timer that calls the line again while turns are free. Holds a timer handle only.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
     name: 'cronCache',
     category: 'content-addressed',
     owner: 'Piece 6 (saas/queue-lease)',
@@ -1843,6 +1909,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'One store per process is required so db.transaction wrapping and enqueueJob see the same ' +
       'frame. What it holds is per-async-context, never a cross-workspace value: each frame is ' +
       'a Set of workspace keys recorded during that transaction.',
+  },
+  {
+    file: 'apps/web/src/lib/server/workspaces/after-commit.ts',
+    name: 'holds',
+    category: 'process-lifetime',
+    reason:
+      'AsyncLocalStorage that marks code whose durable work does not ring the scheduler. What it ' +
+      'holds is one open/closed flag per async context, closed when the code it was made for ' +
+      'settles, never a workspace value.',
   },
   {
     file: 'apps/web/src/lib/server/workspaces/after-commit.ts',

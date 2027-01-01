@@ -96,7 +96,7 @@ function NotificationsPage() {
     <div className="mx-auto max-w-6xl w-full px-4 sm:px-6 py-8">
       {/* Page Header */}
       <header className="mb-8 animate-in fade-in duration-200 fill-mode-backwards">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10">
               <BellIcon className="h-6 w-6 text-primary-ink" />
@@ -118,7 +118,7 @@ function NotificationsPage() {
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-3">
             <Tabs
               value={unreadOnly ? 'unread' : 'all'}
               onValueChange={(value) => {

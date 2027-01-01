@@ -12,6 +12,7 @@
  * downstream; this hook only bridges the event bus into it (WO-18 may collapse
  * the bridge further once the legacy branch is gone).
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { HookHandler, HookResult } from '../hook-types'
 import type { EventData } from '../types'
 import { logger } from '@/lib/server/logger'
@@ -45,7 +46,7 @@ export const workflowHook: HookHandler = {
       // idempotent on the event id.
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'workflow dispatch failed',
+        error: errorMessageForLog(error, 'workflow dispatch failed'),
         shouldRetry: true,
       }
     }

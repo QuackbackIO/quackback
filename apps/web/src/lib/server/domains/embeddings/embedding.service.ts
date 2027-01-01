@@ -12,6 +12,7 @@ import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
 import { withRetry } from '@/lib/server/domains/ai/retry'
 import { embeddingUsage, withUsageLogging } from '@/lib/server/domains/ai/usage-log'
 import { isTestPost } from '@/lib/server/test-data'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 
@@ -73,7 +74,11 @@ export async function generateEmbedding(
       return null
     }
     log.error(
-      { pipeline_step: logContext?.pipelineStep, post_id: logContext?.postId, err: error },
+      {
+        pipeline_step: logContext?.pipelineStep,
+        post_id: logContext?.postId,
+        ai_error: safeAiError(error),
+      },
       'embedding generation failed'
     )
     return null
@@ -132,7 +137,7 @@ export async function generatePostEmbedding(
       if (err instanceof TierLimitError) {
         log.info({ post_id: postId, err }, 'merge check skipped: ai budget unavailable')
       } else {
-        log.error({ post_id: postId, err }, 'merge check failed')
+        log.error({ post_id: postId, ai_error: safeAiError(err) }, 'merge check failed')
       }
     })
 

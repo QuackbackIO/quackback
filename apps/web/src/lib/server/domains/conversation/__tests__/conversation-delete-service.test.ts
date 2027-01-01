@@ -28,6 +28,10 @@ const emit = vi.hoisted(() => ({
 }))
 vi.mock('../conversation.webhooks', () => emit)
 
+vi.mock('@/lib/server/domains/tickets/pair-thread.service', () => ({
+  resolvePairTicketIdForConversation: async () => null,
+}))
+
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationEvent: (...a: unknown[]) => publishConversationEvent(...a),
   publishAgentConversationEvent: (...a: unknown[]) => publishAgentConversationEvent(...a),

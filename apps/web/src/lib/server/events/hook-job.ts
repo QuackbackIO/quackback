@@ -23,6 +23,11 @@
  *    failures — counting retries would disable a flaky endpoint after ~17
  *    events. That distinction is `onFailure`'s `permanent` argument.
  */
+import {
+  databaseErrorForLog,
+  errorMessageForDisplay,
+  errorMessageForLog,
+} from '@quackback/logger/errors'
 import { getHook } from './registry'
 import { getIntegration } from '@/lib/server/integrations'
 import { isRetryableError } from './hook-utils'
@@ -38,6 +43,7 @@ import {
   handleMaintenanceStart,
   handleMaintenanceComplete,
 } from '@/lib/server/domains/status/status.maintenance'
+import { rethrowSafeAiError } from '@/lib/server/domains/ai/safe-error'
 import { checkPostForMergeCandidates } from '@/lib/server/domains/merge-suggestions/merge-check.service'
 import {
   HELD_STATUS_NOTICE_HANDLER,
@@ -128,7 +134,10 @@ export async function runHookJob(job: ClaimedJob): Promise<void> {
   } catch (error) {
     // A handler that names its own retry delay keeps it.
     if (error instanceof RetryAfterError || isRetryableError(error)) throw error
-    throw new TerminalJobError(error instanceof Error ? error.message : 'Unknown error')
+    if (hookType === 'webhook' && databaseErrorForLog(error)) {
+      throw new TerminalJobError(errorMessageForDisplay(error, 'Unknown error'), { cause: error })
+    }
+    throw new TerminalJobError(errorMessageForLog(error, 'Unknown error'))
   }
 
   if (result.success) return
@@ -165,10 +174,10 @@ export async function onHookJobFailure(
   if (permanent) log.error(fields, 'hook failed')
   else log.warn(fields, 'hook failed')
   if (!permanent || data.hookType !== 'webhook') return
-  await updateWebhookFailureCount(
-    data,
-    error instanceof Error ? error.message : String(error)
-  ).catch((err) => log.error({ err }, 'failed to update webhook failure count'))
+  const reason = errorMessageForDisplay(error, error instanceof Error ? 'Unknown error' : undefined)
+  await updateWebhookFailureCount(data, reason).catch((err) =>
+    log.error({ err }, 'failed to update webhook failure count')
+  )
 }
 
 /**
@@ -247,6 +256,6 @@ async function handlePostMergeRecheck(hookConfig: Record<string, unknown>): Prom
   const postId = hookConfig.postId as string | undefined
   if (!postId) return
 
-  await checkPostForMergeCandidates(postId as PostId)
+  await checkPostForMergeCandidates(postId as PostId).catch(rethrowSafeAiError)
   log.debug({ post_id: postId }, 'post-merge recheck complete')
 }

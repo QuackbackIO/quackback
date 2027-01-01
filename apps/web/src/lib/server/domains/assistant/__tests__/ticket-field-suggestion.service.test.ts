@@ -14,6 +14,9 @@ import type { ConversationId, TicketId, TicketTypeId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import type { TicketFormField } from '@/lib/shared/tickets'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockIsFeatureEnabled = vi.fn()
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
@@ -297,6 +300,8 @@ describe('suggestTicketFieldValues', () => {
     mockChat.mockRejectedValue(new Error('provider 500'))
     const result = await suggestTicketFieldValues(CONVERSATION_ID, TICKET_TYPE_ID, ACTOR)
     expect(result).toEqual({ unavailable: true })
+    expect(lines.join()).toContain('ticket field suggestion completion failed')
+    expect(lines.join()).not.toContain('provider 500')
   })
 
   it('returns unavailable when the model output fails field validation (poisoned out-of-enum)', async () => {

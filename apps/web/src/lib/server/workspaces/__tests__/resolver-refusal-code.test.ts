@@ -25,6 +25,12 @@ describe('the code of a refused workspace', () => {
     vi.clearAllMocks()
   })
 
+  it('omits bound values from the stored refusal detail', async () => {
+    expect(
+      await refusalFor(new Error('Failed query: select $1\nparams: private-9fb4'))
+    ).toMatchObject({ detail: 'Failed query: select $1' })
+  })
+
   it('names a database that is not there when the error has no code of its own', async () => {
     const refused = Object.assign(new Error('Failed query: select 1'), {
       name: 'DrizzleQueryError',
