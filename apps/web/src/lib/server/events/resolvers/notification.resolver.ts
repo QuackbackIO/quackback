@@ -28,9 +28,11 @@ import {
   getTicketRepliedTargets,
   getTicketNoteAddedTargets,
   getTicketExternalStatusChangedTargets,
+  getTicketSubscriberAddedTargets,
   getMessageCreatedTargets,
   getTicketCreatedEmailTargets,
   getTicketRepliedEmailTargets,
+  getTicketSharedEmailTargets,
   getTicketResolvedEmailTargets,
   getTicketAssignedEmailTargets,
   getSlaEmailTargets,
@@ -74,6 +76,7 @@ const BELL_BUILDERS: Record<string, BellBuilder> = {
   'ticket.replied': getTicketRepliedTargets,
   'ticket.note_added': getTicketNoteAddedTargets,
   'ticket.external_status_changed': getTicketExternalStatusChangedTargets,
+  'ticket.subscriber_added': getTicketSubscriberAddedTargets,
   'message.created': getMessageCreatedTargets,
 }
 
@@ -91,6 +94,7 @@ const EMAIL_BUILDERS: Record<string, EmailBuilder> = {
   'ticket.replied': getTicketRepliedEmailTargets,
   'ticket.status_changed': getTicketResolvedEmailTargets,
   'ticket.assigned': getTicketAssignedEmailTargets,
+  'ticket.subscriber_added': getTicketSharedEmailTargets,
   'sla.approaching_breach': getSlaEmailTargets,
   'sla.breached': getSlaEmailTargets,
   'conversation.note_mentioned': getConversationNoteMentionedEmailTargets,

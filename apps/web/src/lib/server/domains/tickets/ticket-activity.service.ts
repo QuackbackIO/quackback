@@ -1,7 +1,8 @@
 /**
  * Ticket activity service — the ticket-side activity log (mirrors the post
  * domain's activity.service). Records meaningful state changes on tickets:
- * creation, status transitions, assignment moves, priority changes, reopens.
+ * creation, status transitions, assignment moves, priority changes, reopens,
+ * and a teammate adding or removing someone else as a watcher.
  *
  * Inserts are fire-and-forget and never block or fail the parent operation;
  * reads resolve actors through the shared author loader, as the inbox shows
@@ -26,6 +27,8 @@ export type TicketActivityType =
   | 'ticket.assigned'
   | 'priority.changed'
   | 'ticket.reopened'
+  | 'watcher.added'
+  | 'watcher.removed'
 
 export interface RecordTicketActivityOpts {
   ticketId: TicketId

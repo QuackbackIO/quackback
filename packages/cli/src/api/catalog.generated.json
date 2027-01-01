@@ -3428,6 +3428,14 @@
         "description": "Filter by company ID"
       },
       {
+        "name": "watcherPrincipalId",
+        "in": "query",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Only tickets this teammate watches"
+      },
+      {
         "name": "sort",
         "in": "query",
         "schema": {
@@ -8056,6 +8064,8 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
+              "ticket.subscriber_added",
+              "ticket.subscriber_removed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -8179,6 +8189,8 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
+              "ticket.subscriber_added",
+              "ticket.subscriber_removed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -15228,6 +15240,23 @@
                             "properties": {
                               "type": {
                                 "type": "string",
+                                "const": "add_ticket_watcher"
+                              },
+                              "principalId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "principalId"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
                                 "const": "notify_team"
                               },
                               "principalIds": {
@@ -17047,6 +17076,23 @@
                             },
                             "required": [
                               "type"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "add_ticket_watcher"
+                              },
+                              "principalId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "principalId"
                             ]
                           },
                           {
@@ -31333,6 +31379,86 @@
       200
     ],
     "result": "object"
+  },
+  "GET /tickets/{ticketId}/participants": {
+    "summary": "List a ticket's participants",
+    "description": "The customers a customer ticket is shared with, besides its requester. Empty for a ticket that cannot be shared.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "success": [
+      200
+    ],
+    "result": "array"
+  },
+  "POST /tickets/{ticketId}/participants": {
+    "summary": "Share a ticket with a customer",
+    "description": "Share a customer ticket with someone by email: they can read and reply on its thread from the portal and the widget, they follow it, and they get an email saying it was shared. Only a customer ticket with a conversation thread can be shared, with up to 20 people. Sharing with someone who already has it changes nothing.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "The person's email address: their account, a contact we already have, or a new contact",
+          "example": "grace@example.com"
+        }
+      },
+      "required": [
+        "email"
+      ]
+    },
+    "success": [
+      200,
+      201
+    ],
+    "result": "array"
+  },
+  "DELETE /tickets/{ticketId}/participants/{principalId}": {
+    "summary": "Stop sharing a ticket with a customer",
+    "description": "Take someone off a shared ticket: they lose the thread and stop following it. Succeeds whether or not it was shared with them.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      },
+      {
+        "name": "principalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "The participant's principal ID"
+      }
+    ],
+    "success": [
+      204
+    ],
+    "result": "empty"
   },
   "GET /conversations/{conversationId}/participants": {
     "summary": "List additional customers receiving replies",

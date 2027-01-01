@@ -31,6 +31,8 @@ import {
   dispatchTicketReplied,
   dispatchTicketNoteAdded,
   dispatchTicketExternalStatusChanged,
+  dispatchTicketSubscriberAdded,
+  dispatchTicketSubscriberRemoved,
 } from '@/lib/server/events/dispatch'
 import { contentJsonToMarkdown, mentionDirectivesToText } from '@/lib/server/markdown-tiptap'
 import { logger } from '@/lib/server/logger'
@@ -231,6 +233,47 @@ export async function emitTicketNoteAdded(
       'agent',
       ticket.title,
       message.author?.displayName ?? null
+    )
+  )
+}
+
+/**
+ * A watch changed by hand: `actor` is whoever changed it, `subscriberPrincipalId`
+ * whose watch it is (the same person for a self watch or unwatch). Automatic
+ * watches never come through here.
+ */
+export async function emitTicketSubscriberAdded(
+  actor: Actor,
+  ticket: Ticket,
+  subscriberPrincipalId: string,
+  reason: string | null,
+  /** Who added them, as the person added sees it (the shared-ticket email). */
+  actorName?: string | null
+): Promise<void> {
+  await safe('ticket.subscriber_added', () =>
+    dispatchTicketSubscriberAdded(
+      { ...toEventActor(actor), ...(actorName ? { displayName: actorName } : {}) },
+      ticketRef(ticket),
+      ticket.title,
+      subscriberPrincipalId,
+      reason
+    )
+  )
+}
+
+export async function emitTicketSubscriberRemoved(
+  actor: Actor,
+  ticket: Ticket,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await safe('ticket.subscriber_removed', () =>
+    dispatchTicketSubscriberRemoved(
+      toEventActor(actor),
+      ticketRef(ticket),
+      ticket.title,
+      subscriberPrincipalId,
+      reason
     )
   )
 }

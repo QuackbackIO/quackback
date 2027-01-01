@@ -299,6 +299,16 @@ export const WEBHOOK_EVENT_CONFIG = [
     label: 'Linked Issue Status Changed',
     description: 'When a tracker issue linked to a ticket changes status on the external platform',
   },
+  {
+    id: 'ticket.subscriber_added',
+    label: 'Ticket Watcher Added',
+    description: 'When someone starts watching a ticket, or a teammate adds them as a watcher',
+  },
+  {
+    id: 'ticket.subscriber_removed',
+    label: 'Ticket Watcher Removed',
+    description: 'When someone stops watching a ticket, or a teammate removes them as a watcher',
+  },
 ] as const satisfies ReadonlyArray<{ id: WebhookEventType; label: string; description: string }>
 
 // ============================================

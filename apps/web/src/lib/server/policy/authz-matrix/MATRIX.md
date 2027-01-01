@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 873 surfaces
+### Server functions (`requireAuth`) — 884 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -914,6 +914,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/tickets.ts`::createMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/tickets.ts`::watchMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/tickets.ts`::unwatchMyTicketFn | END_USER (any authenticated) |
+| `lib/server/functions/tickets.ts`::getMyTicketSharingFn | END_USER (any authenticated) |
+| `lib/server/functions/tickets.ts`::listMyTicketColleaguesFn | END_USER (any authenticated) |
+| `lib/server/functions/tickets.ts`::shareMyTicketFn | END_USER (any authenticated) |
+| `lib/server/functions/tickets.ts`::removeMyTicketShareFn | END_USER (any authenticated) |
+| `lib/server/functions/tickets.ts`::listTicketParticipantsFn | ticket.view |
+| `lib/server/functions/tickets.ts`::addTicketParticipantFn | ticket.reply |
+| `lib/server/functions/tickets.ts`::removeTicketParticipantFn | ticket.reply |
 | `lib/server/functions/tickets.ts`::searchTicketIssuesFn | ticket.assign |
 | `lib/server/functions/try-it.ts`::tryFeedbackFn | post.set_status |
 | `lib/server/functions/try-it.ts`::tryMessengerFn | conversation.reply |
@@ -961,6 +968,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/widget/tickets.ts`::widgetCreateMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/tickets.ts`::widgetWatchMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/tickets.ts`::widgetUnwatchMyTicketFn | END_USER (any authenticated) |
+| `lib/server/functions/widget/tickets.ts`::widgetGetMyTicketSharingFn | END_USER (any authenticated) |
+| `lib/server/functions/widget/tickets.ts`::widgetListMyTicketColleaguesFn | END_USER (any authenticated) |
+| `lib/server/functions/widget/tickets.ts`::widgetShareMyTicketFn | END_USER (any authenticated) |
+| `lib/server/functions/widget/tickets.ts`::widgetRemoveMyTicketShareFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/user.ts`::widgetGetUserStatsFn | END_USER (any authenticated) |
 | `lib/server/functions/workflow-chat-apps.ts`::listWorkflowChatAppsFn | integration.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowEffectivenessFn | routing.manage |
@@ -983,7 +994,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-wipe.ts`::previewWorkspaceDeletionFn | END_USER (any authenticated) |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 636 surfaces
+### Public REST API (`withApiKeyAuth`) — 639 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1544,6 +1555,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/tickets/$ticketId.messages.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.mute.ts`::POST | ticket.view + write:account |
 | `routes/api/v1/tickets/$ticketId.note.ts`::POST | ticket.note |
+| `routes/api/v1/tickets/$ticketId.participants.$principalId.ts`::DELETE | ticket.reply |
+| `routes/api/v1/tickets/$ticketId.participants.ts`::GET | ticket.view |
+| `routes/api/v1/tickets/$ticketId.participants.ts`::POST | ticket.reply |
 | `routes/api/v1/tickets/$ticketId.priority.ts`::POST | ticket.set_status |
 | `routes/api/v1/tickets/$ticketId.provenance.ts`::GET | ticket.view + conversation.view |
 | `routes/api/v1/tickets/$ticketId.read.ts`::POST | ticket.set_status + ticket.view |
@@ -1645,7 +1659,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-69 tools. "Team" = requires an admin/member role in addition to the scope.
+77 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1653,6 +1667,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | add_comment | write:feedback | · |
 | add_status_incident_update | write:feedback | ✓ |
 | add_ticket_note | write:chat | ✓ |
+| add_ticket_participant | write:chat | ✓ |
+| add_ticket_watcher | write:chat | ✓ |
 | create_article | write:article | ✓ |
 | create_changelog | write:changelog | ✓ |
 | create_knowledge_snippet | write:feedback | ✓ |
@@ -1683,6 +1699,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | list_knowledge_snippets | read:feedback | ✓ |
 | list_monitors | read:feedback | ✓ |
 | list_status_incidents | read:feedback | ✓ |
+| list_ticket_participants | read:chat | ✓ |
+| list_ticket_watchers | read:chat | ✓ |
 | list_tickets | read:chat | ✓ |
 | manage_category | write:article | ✓ |
 | merge_post | write:feedback | ✓ |
@@ -1690,6 +1708,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | post_status_incident | write:feedback | ✓ |
 | proxy_vote | write:feedback | ✓ |
 | react_to_comment | write:feedback | · |
+| remove_ticket_participant | write:chat | ✓ |
+| remove_ticket_watcher | write:chat | ✓ |
 | reply_to_conversation | write:chat | ✓ |
 | reply_to_ticket | write:chat | ✓ |
 | restore_post | write:feedback | ✓ |
@@ -1708,6 +1728,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | triage_post | write:feedback | ✓ |
 | unlink_ticket | write:chat | ✓ |
 | unmerge_post | write:feedback | ✓ |
+| unwatch_ticket | write:chat | ✓ |
 | update_article | write:article | ✓ |
 | update_changelog | write:changelog | ✓ |
 | update_comment | write:feedback | · |
@@ -1717,6 +1738,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | upload_file | write:chat | ✓ |
 | upload_knowledge_document | write:feedback | ✓ |
 | vote_post | write:feedback | · |
+| watch_ticket | write:chat | ✓ |
 | widget_install_status | read:feedback | ✓ |
 
 ### MCP scope holdings by class
@@ -1731,7 +1753,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-287 of 1758 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+287 of 1772 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

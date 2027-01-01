@@ -446,6 +446,18 @@ export const P = {
     externalStatus: z.string(),
     transition: z.enum(['closed', 'reopened']).nullable(),
   }),
+  'ticket.subscriber_added': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
+  'ticket.subscriber_removed': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
   // assistant + sla
   'assistant.handed_off': z.looseObject({ conversationId: id, reason: z.string() }),
   'assistant.resolved': z.looseObject({ conversationId: id, outcome: z.string() }),

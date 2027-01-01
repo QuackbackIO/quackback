@@ -1,6 +1,7 @@
 export function needsTicket(action: { type: string; target?: string }) {
   return (
     action.type === 'set_ticket_status' ||
+    action.type === 'add_ticket_watcher' ||
     (action.type === 'apply_sla' && action.target === 'ticket')
   )
 }

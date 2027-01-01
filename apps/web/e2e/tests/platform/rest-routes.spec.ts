@@ -92,6 +92,7 @@ GET tickets/$ticketId/issue-operations/$operationId ticket.view
 GET tickets/$ticketId/issue-preview ticket.view
 GET tickets/$ticketId/issues ticket.view
 GET tickets/$ticketId/links ticket.view
+GET tickets/$ticketId/participants ticket.view
 POST tickets/$ticketId/mute ticket.view
 GET tickets/$ticketId/provenance ticket.view
 GET tickets/$ticketId/transcript ticket.view
@@ -340,6 +341,8 @@ POST tickets/$ticketId/issues ticket.assign
 DELETE tickets/$ticketId/issues/$issueLinkId ticket.assign
 POST tickets/$ticketId/links ticket.assign
 DELETE tickets/$ticketId/links ticket.assign
+POST tickets/$ticketId/participants ticket.reply
+DELETE tickets/$ticketId/participants/$principalId ticket.reply
 POST tickets/$ticketId/read ticket.set_status
 POST tickets/$ticketId/unread ticket.set_status
 POST tickets/$ticketId/watchers ticket.assign

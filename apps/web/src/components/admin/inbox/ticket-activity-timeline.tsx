@@ -7,6 +7,8 @@ import {
   FlagIcon,
   TrashIcon,
   UserIcon,
+  EyeIcon,
+  EyeSlashIcon,
 } from '@heroicons/react/16/solid'
 import type { IntlShape } from 'react-intl'
 import type { TicketId } from '@quackback/ids'
@@ -171,6 +173,30 @@ function rowContent(intl: IntlShape, item: TicketActivityItem): RowContent | nul
               defaultMessage: 'Reopened by a requester reply',
             }),
         details: [fromTo(intl, str(m.fromName), str(m.toName))],
+      }
+    case 'watcher.added':
+      return {
+        icon: EyeIcon,
+        label: intl.formatMessage(
+          {
+            id: 'admin.ticketActivity.watcherAdded',
+            defaultMessage: '{actor} added {name} as a watcher',
+          },
+          { actor, name: str(m.watcherName) ?? '-' }
+        ),
+        details: [],
+      }
+    case 'watcher.removed':
+      return {
+        icon: EyeSlashIcon,
+        label: intl.formatMessage(
+          {
+            id: 'admin.ticketActivity.watcherRemoved',
+            defaultMessage: '{actor} removed {name} as a watcher',
+          },
+          { actor, name: str(m.watcherName) ?? '-' }
+        ),
+        details: [],
       }
     case 'ticket.deleted':
       return {
