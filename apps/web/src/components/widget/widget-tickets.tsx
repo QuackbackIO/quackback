@@ -130,6 +130,14 @@ export function WidgetTickets({
                         <span className="font-mono text-[11px] text-muted-foreground/60">
                           {t.reference}
                         </span>
+                        {t.relation === 'participant' && (
+                          <span className="text-[11px] text-muted-foreground/70">
+                            <FormattedMessage
+                              id="widget.messages.sharedWithYou"
+                              defaultMessage="Shared with you"
+                            />
+                          </span>
+                        )}
                         {changed && (
                           <span className="text-[11px] text-muted-foreground">
                             <FormattedMessage

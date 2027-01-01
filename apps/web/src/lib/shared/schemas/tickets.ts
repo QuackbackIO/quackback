@@ -23,3 +23,27 @@ export const createMyTicketSchema = z.object({
   email: z.string().optional(),
 })
 export type CreateMyTicketInput = z.infer<typeof createMyTicketSchema>
+
+/** List the colleagues the requester may share a ticket with (names only). */
+export const ticketColleaguesSchema = z.object({
+  ticketId: z.string(),
+  query: z.string().max(100).optional(),
+})
+
+/** Share a ticket with a colleague, picked from the list or typed by email. */
+export const shareMyTicketSchema = z
+  .object({
+    ticketId: z.string(),
+    principalId: z.string().optional(),
+    email: z.string().max(320).optional(),
+  })
+  .refine((d) => Boolean(d.principalId) !== Boolean(d.email), {
+    message: 'Pass exactly one of principalId or email',
+  })
+export type ShareMyTicketInput = z.infer<typeof shareMyTicketSchema>
+
+/** Take someone off a shared ticket (yourself, to leave it). */
+export const removeMyTicketShareSchema = z.object({
+  ticketId: z.string(),
+  principalId: z.string(),
+})

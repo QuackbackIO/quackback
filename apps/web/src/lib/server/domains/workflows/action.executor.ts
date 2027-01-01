@@ -63,6 +63,13 @@
  * tickets domain's createTicketCore. The new ticket and its link commit
  * together. The link checks ticket creation and conversation scope. Both are
  * class-agnostic fire-and-continue side effects, like close/add_note.
+ *
+ * `add_ticket_watcher` resolves the same linked ticket as set_ticket_status
+ * (a run without one records the skip and goes on) and adds
+ * the chosen teammate through the inbox's own add path (ticket-watchers.service's
+ * addTicketWatcher), so a teammate who cannot see the ticket is refused there
+ * and the run logs action_failed. The watcher's bell and the timeline entry
+ * attribute the add to the workflow.
  */
 import type {
   ConversationId,
@@ -143,6 +150,7 @@ import {
   resolveCategoryDefaultType,
 } from '@/lib/server/domains/tickets/ticket-type.service'
 import { getLinkedCustomerTicket } from '@/lib/server/domains/inbox/inbox.query'
+import { addTicketWatcher } from '@/lib/server/domains/tickets/ticket-watchers.service'
 
 const log = logger.child({ component: 'workflow-action-executor' })
 
@@ -351,6 +359,9 @@ export type WorkflowAction =
   // Optional ticketTypeId (Phase 4): absent = the customer-category default
   // type; existing graphs convert exactly as before.
   | { type: 'convert_to_ticket'; ticketTypeId?: string }
+  // A teammate who can see the linked customer ticket starts watching it
+  // (ticket-watchers.service's addTicketWatcher, the inbox's own add path).
+  | { type: 'add_ticket_watcher'; principalId: PrincipalId }
   | StatusWorkflowAction
 
 /**
@@ -961,6 +972,22 @@ export async function applyAction(
       }
       await ticketService.setTicketStatus(ticketId, action.statusId, ticketActionActor(actor))
       return label('ticket status updated')
+    }
+    case 'add_ticket_watcher': {
+      const ticketId = await linkedTicketId(ctx)
+      if (!ticketId) {
+        if (ctx.onTarget) return label(null)
+        throw new NotFoundError('NOT_FOUND', 'This conversation has no linked ticket')
+      }
+      // A teammate the ticket is hidden from (or anyone not on the team) is
+      // refused by addTicketWatcher: the engine logs that as action_failed and
+      // moves on, like a stale tag.
+      const { added } = await addTicketWatcher(
+        ticketId,
+        action.principalId,
+        ticketActionActor(actor)
+      )
+      return label(added ? 'watcher added' : 'already watching')
     }
     case 'notify_team':
     case 'post_to_chat':

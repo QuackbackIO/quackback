@@ -112,7 +112,7 @@ import { crossPostTicketNote } from './ticket-conversation-link.service'
 import { messageCanMoveFirstResponse, recomputeTicketFirstResponse } from './ticket-first-response'
 import { assertTicketVisible, loadTicketOr404 } from './ticket.service'
 import { emitTicketReplied, emitTicketNoteAdded } from './ticket.webhooks'
-import { safeSubscribeToTicket } from './ticket-subscription.service'
+import { safeSubscribeToTicket, watchAgainOnCustomerReply } from './ticket-subscription.service'
 import { finishRedirectedMessage, publishTicketMessage } from './ticket-reply'
 import { can } from '@/lib/server/policy/authorize'
 import type { Actor } from '@/lib/server/policy/types'
@@ -477,7 +477,15 @@ async function sendViaPairConversation(
   return { message, ticket: await finishRedirectedMessage(ticket, message, !!opts.agentReply) }
 }
 
-/** A visitor reply written straight on the pair's conversation. */
+/**
+ * A visitor reply written straight on the pair's conversation (the widget,
+ * the portal Messages thread, an email reply to the conversation's address).
+ * Bumps `tickets.updatedAt` (listMyTickets orders by it), makes the requester
+ * who replied a watcher again (reason 'requester', as appendRequesterReply
+ * does) and a customer the ticket was shared with likewise (reason
+ * 'participant'); an existing row and its mute are left alone. Then signals
+ * `ticket.replied`.
+ */
 export async function emitPairTicketReplied(
   conversationId: ConversationId,
   actor: Actor,
@@ -488,6 +496,9 @@ export async function emitPairTicketReplied(
   const updatedAt = new Date(message.createdAt)
   await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticketId))
   const ticket = { ...(await loadTicketOr404(ticketId)), updatedAt }
+  if (message.senderType === 'visitor' && actor.principalId) {
+    await watchAgainOnCustomerReply(ticket, conversationId, actor.principalId)
+  }
   await emitTicketReplied(actor, ticket, message)
 }
 

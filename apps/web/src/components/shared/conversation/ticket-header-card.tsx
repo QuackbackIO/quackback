@@ -3,7 +3,8 @@
  * rendered as a conversation with a ticket "hat"): compact stage chip + title +
  * reference + watch bell on top, the full StageTracker under it, and a
  * collapsed Details disclosure holding what the old ticket page's rail showed
- * (type, opened date, intake answers). Rendered by VisitorConversationThread
+ * (type, opened date, intake answers), and who the ticket is shared with
+ * (TicketPeople). Rendered by VisitorConversationThread
  * whenever the conversation carries a linked customer ticket — one
  * implementation for the portal and the widget, like the thread itself.
  *
@@ -26,6 +27,7 @@ import { cn } from '@/lib/shared/utils'
 import { formatCalendarDate } from '@/lib/shared/utils/date'
 import { ticketIntakeFormQuery } from '@/lib/client/queries/visitor-ticket-form'
 import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
+import { TicketPeople } from './ticket-people'
 
 const NO_HEADERS = (): Record<string, string> => ({})
 
@@ -62,10 +64,13 @@ export function formatIntakeValue(
 export function TicketHeaderCard({
   ticket,
   getAuthHeaders = NO_HEADERS,
+  onLeft,
 }: {
   ticket: RequesterTicketDTO
   /** Widget passes its Bearer-token headers; portal rides on cookies. */
   getAuthHeaders?: () => Record<string, string>
+  /** The viewer left a ticket shared with them: the thread is no longer theirs. */
+  onLeft?: () => void
 }) {
   const intl = useIntl()
   const queryClient = useQueryClient()
@@ -178,6 +183,8 @@ export function TicketHeaderCard({
           </span>
         )}
       </button>
+
+      <TicketPeople ticketId={id} getAuthHeaders={getAuthHeaders} onLeft={onLeft} />
 
       {expanded && (
         <div className="mt-2 space-y-2 rounded-md border border-border/40 bg-background/60 px-2.5 py-2">
