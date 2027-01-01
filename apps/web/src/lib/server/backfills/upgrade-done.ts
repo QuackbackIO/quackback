@@ -100,6 +100,8 @@ export function upgradeJob(handler: JobHandler): JobHandler {
  * nothing here waits for them.
  */
 export async function enqueueUpgradeWork(): Promise<void> {
-  await Promise.all([enqueueBackfillPass(), enqueueDeferredIndexBuilds()])
+  // Both have ended when this throws, so neither writes a row after the caller has moved on.
+  const passes = await Promise.allSettled([enqueueBackfillPass(), enqueueDeferredIndexBuilds()])
+  for (const pass of passes) if (pass.status === 'rejected') throw pass.reason
   await noteUpgradeWorkDone()
 }

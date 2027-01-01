@@ -144,7 +144,8 @@ async function bootJobWorker(
     visitParkedWorkspace: async (visit: ParkedVisit) => {
       const { workspaceKey, month } = visit
       dormancy?.visits?.push({ workspaceKey, month, at: Date.now() })
-      return (await dormancy?.onVisit?.(visit)) ?? { settled: true }
+      const { settled } = (await dormancy?.onVisit?.(visit)) ?? { settled: true }
+      return { reported: settled, settled }
     },
   }))
   vi.doMock('@/lib/server/workspaces/fleet', () => ({
@@ -814,6 +815,27 @@ describe('pooled job worker', () => {
           await handle.wake('ws_idle_0')
           expect(handle.loops()).toEqual(['ws_idle_0', 'ws_idle_1', 'ws_idle_2'])
           expect(mayContinue()).toBe(false)
+        } finally {
+          release()
+        }
+      })
+
+      it('wakes the workspace for work that a hanging visit committed', async () => {
+        vi.useFakeTimers()
+        const dormancy = parkedFleet(1)
+        let release!: () => void
+        const hang = new Promise<void>((resolve) => (release = resolve))
+        dormancy.onVisit = async () => {
+          dormancy.pendingJobAt = new Date()
+          await hang
+          return { settled: true }
+        }
+        handle = await bootJobWorker({ claimed: 0 }, dormancy)
+        try {
+          await vi.advanceTimersByTimeAsync(9 * 60_000)
+          expect(handle.loops()).toEqual([])
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(handle.loops()).toEqual(['ws_idle_0'])
         } finally {
           release()
         }

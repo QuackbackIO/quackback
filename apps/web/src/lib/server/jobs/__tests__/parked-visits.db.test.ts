@@ -61,6 +61,18 @@ vi.mock('../runner', async (importOriginal) => {
     },
   }
 })
+/** Runs before a spent report is cancelled, to hold one visit there. */
+const beforeCancel = vi.hoisted(() => ({ run: null as null | (() => Promise<void>) }))
+vi.mock('../job-queue', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../job-queue')>()
+  return {
+    ...real,
+    cancelJob: async (...args: Parameters<typeof real.cancelJob>) => {
+      await beforeCancel.run?.()
+      return real.cancelJob(...args)
+    },
+  }
+})
 vi.mock('@/lib/server/workspaces/resolver', () => ({
   listServedWorkspaces: async () => ({
     workspaces: [{ ...workspace(), lastActiveAt: new Date(0) }],
@@ -109,8 +121,10 @@ import {
   createWorkspaceScope,
   runWithWorkspaceScope,
 } from '@/lib/server/workspaces/workspace-context'
+import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
+import { latestSlotAtOrBefore, parseCron, slotKey } from '../cron'
 import { JOB_DEFINITIONS, __setJobDefinitionsForTests } from '../definitions'
-import { enqueueJob, type ClaimedJob } from '../job-queue'
+import { enqueueJob, type ClaimedJob, type EnqueueJobInput } from '../job-queue'
 import { UPKEEP_QUEUES, visitParkedWorkspace } from '../parked-visits'
 import {
   createJobPool,
@@ -164,6 +178,9 @@ function oneAttemptEach() {
   )
 }
 
+const enqueueInWorkspace = (job: EnqueueJobInput) =>
+  withWorkspaceScopeById(KEY, 'queue', () => enqueueJob(job))
+
 const settleTime = () => new Promise((resolve) => setTimeout(resolve, 300))
 
 const visit = (mayContinue = () => true) =>
@@ -184,6 +201,7 @@ beforeEach(async () => {
   report.months.length = 0
   report.onReport = null
   mailed.length = 0
+  beforeCancel.run = null
   ledger.missing.clear()
   pools.length = 0
   __setBackfillsForTests([])
@@ -243,28 +261,69 @@ describe('a visit to a parked workspace', () => {
   })
 
   it('reports nothing twice: a second visit finds the month done', async () => {
-    expect(await visit()).toEqual({ settled: true })
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
     expect(report.months).toEqual([MONTH])
   })
 
   it('is not settled while the report waits for a retry, and is once a later visit runs it', async () => {
     report.onReport = () => Promise.reject(new Error('billing is away'))
-    expect(await visit()).toEqual({ settled: false })
+    expect(await visit()).toMatchObject({ settled: false })
     expect(await reportRow()).toMatchObject({ status: 'pending', attempts: 1 })
 
     report.onReport = null
     await testSql()`UPDATE job_queue SET run_at = now() WHERE status = 'pending'`
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
     expect(report.months).toEqual([MONTH])
   })
 
   it('queues a report that failed for good afresh', async () => {
     await visit()
     await testSql()`UPDATE job_queue SET status = 'failed' WHERE queue = 'usage-report'`
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
     expect(await reportRow()).toMatchObject({ status: 'succeeded' })
     expect(report.months).toEqual([MONTH, MONTH])
+  })
+
+  it('does not replace a report that another worker replaced and sent meanwhile', async () => {
+    await visit()
+    await testSql()`UPDATE job_queue SET status = 'failed' WHERE queue = 'usage-report'`
+    report.months.length = 0
+
+    let arrived!: () => void
+    const held = new Promise<void>((resolve) => (arrived = resolve))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    beforeCancel.run = () => {
+      beforeCancel.run = null
+      arrived()
+      return gate
+    }
+    const slow = visit()
+    await held
+    expect(await visit()).toMatchObject({ settled: true })
+    release()
+    expect(await slow).toMatchObject({ settled: true })
+    expect(report.months).toEqual([MONTH])
+  })
+
+  it('queues no partition slot behind one that still waits', async () => {
+    const queue = 'page-view-partitions'
+    const cron = parseCron(JOB_DEFINITIONS.find((d) => d.name === queue)!.cron!)
+    const slot = latestSlotAtOrBefore(cron, new Date(Date.now() - 48 * 3_600_000))!
+    const dedupeKey = slotKey(queue, slot)
+    await enqueueInWorkspace({ queue, dedupeKey, payload: { scheduledFor: slot.toISOString() } })
+    await visit()
+    expect((await rowsFor(queue)).map((r) => [r.dedupe_key, r.status])).toEqual([
+      [dedupeKey, 'succeeded'],
+    ])
+  })
+
+  it('runs no job of another queue, and is settled without it', async () => {
+    await enqueueInWorkspace({ queue: MAIL })
+    expect(await visit()).toMatchObject({ settled: true })
+    expect(mailed).toEqual([])
+    expect((await rowsFor(MAIL)).map((r) => r.status)).toEqual(['pending'])
   })
 
   it('leaves a report another worker runs, and reclaims it once that lease expires', async () => {
@@ -275,23 +334,23 @@ describe('a visit to a parked workspace', () => {
               ${JSON.stringify({ month: MONTH })}::text::jsonb, 'running', 1, 10, gen_random_uuid(),
               now() + interval '1 minute', 'a worker that died')
     `
-    expect(await visit()).toEqual({ settled: false })
+    expect(await visit()).toMatchObject({ settled: false })
     expect(report.months).toEqual([])
 
     await expireLease('usage-report')
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
     expect(report.months).toEqual([MONTH])
   })
 
   it('claims nothing more once the workspace has woken', async () => {
     let woken = false
     report.onReport = async () => {
-      await enqueueJob({ queue: MAIL })
+      await enqueueJob({ queue: 'page-view-partitions', dedupeKey: 'late' })
       woken = true
     }
     await visit(() => !woken)
-    expect(mailed).toEqual([])
-    expect((await rowsFor(MAIL)).map((r) => r.status)).toEqual(['pending'])
+    const late = (await rowsFor('page-view-partitions')).find((r) => r.dedupe_key === 'late')
+    expect(late?.status).toBe('pending')
   })
 
   it('parks a workspace with upkeep left pending when the worker starts', async () => {
@@ -315,9 +374,9 @@ describe('a visit to a parked workspace', () => {
     await settleTime()
     expect(getJobWorkerStatus()).toMatchObject({ workspaces: [], dormant: 1 })
 
-    expect(await visit()).toEqual({ settled: false })
+    expect(await visit()).toMatchObject({ settled: false })
     await testSql()`UPDATE job_queue SET run_at = now() WHERE status = 'pending'`
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
   })
 
   it('wakes the workspace for other work an upgrade job leaves pending', async () => {
@@ -340,10 +399,10 @@ describe('a visit to a parked workspace', () => {
   it('is not settled while a backfill waits for its migration', async () => {
     await oneBackfill('migrating', { followUp: false })
     ledger.missing.add(MIGRATION)
-    expect(await visit()).toEqual({ settled: false })
+    expect(await visit()).toMatchObject({ settled: false })
     expect(await rowsFor('startup-backfill')).toEqual([])
     ledger.missing.clear()
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
   })
 
   it('is not settled by a backfill that failed for good, unless backfills are paused', async () => {
@@ -352,10 +411,28 @@ describe('a visit to a parked workspace', () => {
       followUp: false,
       onStep: () => Promise.reject(new Error('the step failed')),
     })
-    expect(await visit()).toEqual({ settled: false })
+    expect(await visit()).toMatchObject({ settled: false })
     expect((await rowsFor('startup-backfill')).map((r) => r.status)).toEqual(['failed'])
     process.env.QUACKBACK_DISABLED_JOBS = 'startup-backfill'
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
+  })
+
+  it('asks about walks and follow-ups apart, so pausing one does not hide the other', async () => {
+    await oneBackfill('apart')
+    ledger.missing.add(MIGRATION)
+    process.env.QUACKBACK_DISABLED_JOBS = 'ticket-frt-reconcile'
+    expect(await visit()).toMatchObject({ settled: false })
+    // With the walk paused and not done, the follow-up has nothing to run.
+    process.env.QUACKBACK_DISABLED_JOBS = 'startup-backfill'
+    expect(await visit()).toMatchObject({ settled: true })
+
+    ledger.missing.clear()
+    process.env.QUACKBACK_DISABLED_JOBS = 'ticket-frt-reconcile'
+    expect(await visit()).toMatchObject({ settled: true })
+    await testSql()`DELETE FROM job_queue WHERE queue = 'ticket-frt-reconcile'`
+    ledger.missing.add(MIGRATION)
+    process.env.QUACKBACK_DISABLED_JOBS = 'startup-backfill'
+    expect(await visit()).toMatchObject({ settled: false })
   })
 
   it('is not settled by an index build that failed for good, unless builds are paused', async () => {
@@ -367,10 +444,10 @@ describe('a visit to a parked workspace', () => {
         ddl: 'CREATE INDEX CONCURRENTLY parked_visit_idx ON posts (id)',
       },
     ])
-    expect(await visit()).toEqual({ settled: false })
+    expect(await visit()).toMatchObject({ settled: false })
     expect((await rowsFor('deferred-index-build')).map((r) => r.status)).toEqual(['failed'])
     process.env.QUACKBACK_DISABLED_JOBS = 'deferred-index-build'
-    expect(await visit()).toEqual({ settled: true })
+    expect(await visit()).toMatchObject({ settled: true })
   })
 
   describe('with every turn for scheduled work taken', () => {
@@ -395,7 +472,7 @@ describe('a visit to a parked workspace', () => {
       expect(done).toBe(false)
       expect(report.months).toEqual([])
       release()
-      expect(await visiting).toEqual({ settled: true })
+      expect(await visiting).toMatchObject({ settled: true })
       expect(report.months).toEqual([MONTH])
     })
 
@@ -405,7 +482,7 @@ describe('a visit to a parked workspace', () => {
       const visiting = visit(() => may)
       await vi.waitFor(() => expect(pools.some(isWaitingForTurn)).toBe(true))
       may = false
-      expect(await visiting).toEqual({ settled: false })
+      expect(await visiting).toMatchObject({ settled: false })
       expect(pools.some(isWaitingForTurn)).toBe(false)
       release()
     })

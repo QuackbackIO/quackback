@@ -601,11 +601,9 @@ while the workspace is idle. That exception is shared with the fleet passes in
 the same process. A workspace with no stamp at all is treated as active;
 `WORKSPACE_DORMANT_AFTER_HOURS=0` switches the policy off.
 
-Known trade-off: `usage-report` is one of the parked crons. Its CP snapshot is
-keyed by month and overwritten on every receipt, so a workspace parked across a
-month boundary posts nothing for the new month until it wakes. Zero-usage
-trials — the population this exists for — report zero either way; a paid
-workspace resumes within the hour of its first request.
+A parked workspace still gets its monthly usage report, the background work of an
+upgrade and its page-view partitions: the worker visits it for them without
+starting its loop (`jobs/JOBS.md` §7).
 
 ### 5.2b Uptime checks keep their state in the registry database
 

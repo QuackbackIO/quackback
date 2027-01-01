@@ -504,7 +504,7 @@ export interface CancelJobOpts {
    * Only free a spent row (`succeeded` / `failed`). Pending and running stay,
    * which is what a coalescing enqueue wants: in-flight work is one job.
    */
-  terminalOnly?: boolean
+  terminalOnly?: boolean | 'failed'
 }
 
 /**
@@ -520,7 +520,8 @@ export interface CancelJobOpts {
  * silent behaviour change.
  *
  * `terminalOnly` narrows that: only spent rows go, so a later enqueue can
- * reuse the key after success without cancelling an in-flight job.
+ * reuse the key after success without cancelling an in-flight job. `'failed'`
+ * narrows it further, to a row that failed for good.
  *
  * Returns how many rows were removed.
  */
@@ -535,7 +536,7 @@ export async function cancelJob(
         DELETE FROM job_queue
         WHERE queue = ${queue}
           AND dedupe_key = ${dedupeKey}
-          AND status IN ('succeeded', 'failed')
+          AND status = ANY(${textArray(opts.terminalOnly === 'failed' ? ['failed'] : ['succeeded', 'failed'])})
         RETURNING id
       `)
     : await executor.execute(sql`

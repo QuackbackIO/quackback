@@ -310,36 +310,48 @@ for it would start every schedule the workspace has.
 
 So the worker **visits** (`parked-visits.ts`). A visit reclaims expired leases,
 queues the upkeep under its usual dedupe keys, runs what is due on a pool of its
-own, and leaves the workspace parked. Claims, leases, `concurrency` and
-`fleetConcurrency` are those of a loop, so a visit racing a loop is safe.
+own, and leaves the workspace parked.
 
+- **Upkeep queues only.** `concurrency` is counted per pool, and a loop that
+  starts during a visit has a pool of its own. A queue that depends on that count
+  for its order is therefore never run by a visit. Two pools may run the upkeep
+  queues of one workspace at once, as two worker processes may: a batch of a
+  backfill takes a lock, an index build and a report each have one row under one
+  key, and the partition job only creates what is missing.
 - **One at a time.** The next visit starts after a rest of four times the last
   one, between 30 seconds and 10 minutes, so a slow database slows the lane. The
   refresh pass never waits for a visit.
 - **A long visit is left behind.** After 10 minutes a visit claims nothing more
-  and the lane moves on, with a warning. Only then can a second visit be in
-  flight in one process, and never to the same workspace.
+  and the lane moves on, with a warning. Its job is not cancelled and keeps its
+  `fleetConcurrency` slot. With two such visits unfinished
+  (`VISITS_LEFT_BEHIND_MAX`) the lane logs a warning and visits nobody until one
+  of them ends. No workspace has two visits at once.
 - **Scheduled work waits for a turn (§10).** When other workspaces have every
   turn, the visit waits in line, within those 10 minutes.
 - **Once per reported month and process.** A visit that fails, or leaves upkeep
   unfinished, is made again after an hour, and the wait doubles each time in a row
   up to a day. Workspaces not yet visited go first, in random order.
-- **Settled means done.** The report's job row has succeeded, every backfill has
-  its done marker, no background index is missing, and no row of these queues is
-  waiting. A paused queue is not asked about. A report that failed for good is
-  queued afresh by the next visit.
+- **A month is owed until it is reported.** A retry is made for the month of the
+  visit before it, also after the next month begins. Once that report is sent,
+  the current month is due as usual.
+- **Settled means done.** The report's job row has succeeded, every backfill and
+  follow-up has its done marker, no background index is missing, and no row of
+  these queues is waiting. A paused queue is not asked about, which hides nothing
+  of the others. A report that failed for good is queued afresh by the next visit.
 - **No wake for upkeep.** What the visit queues does not ring the scheduler
   (`withWorkSignalHeld`), nor does what an upgrade job enqueues: the delayed
   follow-up of a backfill waits for the next visit. A job any other handler
   enqueues wakes the workspace as it always would.
 - **The clock is asked again.** A job can create a deadline (the report checks
-  plan limits), so the visit ends by recording when the workspace is next due.
+  plan limits) or leave other work pending. So when a visit is left behind, and
+  again when it ends, the worker asks when the workspace is next due. Work a
+  hanging job commits after the first of these waits for the second.
   Upkeep left pending does not count, there or when a starting worker decides
   which idle workspaces to park: the lane comes back for it.
 - **A wake wins.** A workspace that wakes before its visit is skipped. One that
   wakes during it gets its loop at once, and the visit claims nothing more.
 - **Stopping waits.** `stopJobWorker()` starts no further visit and waits for
-  any in flight, as it does for running jobs.
+  any in flight, those left behind included, as it does for running jobs.
 
 ## 8. Configuration
 

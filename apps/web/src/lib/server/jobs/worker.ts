@@ -576,26 +576,15 @@ function isParked(workspaceKey: string): boolean {
 }
 
 /**
- * One visit to a parked workspace, then the question parking it asked: when is
- * its next clock-driven work? The visit can have moved that (the usage report
- * checks plan limits, which can start a grace with a deadline of its own).
+ * Ask a visited workspace what parking it asked: when is its next clock-driven
+ * work? The visit can have moved that (the usage report checks plan limits, which
+ * can start a grace with a deadline of its own).
  *
  * Upkeep the visit left unfinished is not such work: the lane comes back for it,
  * and waking the loop for a retry is what the visit is there to avoid.
  */
-async function visitAndRecord(
-  workspaceKey: string,
-  month: string,
-  cfg: RunnerConfig,
-  mayContinue: () => boolean
-): Promise<boolean> {
-  const { settled } = await visitParkedWorkspace({
-    workspaceKey,
-    month,
-    config: cfg,
-    mayContinue: () => mayContinue() && running && isParked(workspaceKey),
-  })
-  if (!running || !isParked(workspaceKey)) return settled
+async function recordClockWork(workspaceKey: string): Promise<void> {
+  if (!running || !isParked(workspaceKey)) return
   const clock = await probeClockWork(workspaceKey, Date.now(), UPKEEP_QUEUES)
   const recorded = await withLoopSet(() => {
     if (!running || !isParked(workspaceKey)) return false
@@ -607,7 +596,6 @@ async function visitAndRecord(
     return true
   })
   if (recorded && clock.standing) await wakeWorkspace(workspaceKey, [])
-  return settled
 }
 
 /**
@@ -786,7 +774,13 @@ export async function startJobWorker(): Promise<void> {
     parked: listDormantWorkspaces,
     isParked,
     visit: (workspaceKey, month, mayContinue) =>
-      visitAndRecord(workspaceKey, month, cfg, mayContinue),
+      visitParkedWorkspace({
+        workspaceKey,
+        month,
+        config: cfg,
+        mayContinue: () => mayContinue() && running && isParked(workspaceKey),
+      }),
+    recordClockWork,
   })
   await refreshWorkspaceLoops(cfg)
   scheduleWorkspaceRefresh(cfg)

@@ -16,7 +16,9 @@ import {
   VISIT_REST_MIN_MS,
   VISIT_RETRY_MAX_MS,
   VISIT_RETRY_MIN_MS,
+  VISITS_LEFT_BEHIND_MAX,
   type ParkedVisitLane,
+  type VisitOutcome,
 } from '../parked-visits'
 
 const START = new Date('2026-10-01T00:05:00Z')
@@ -32,7 +34,10 @@ let lane: ParkedVisitLane
 let parked: string[]
 let visits: Visit[]
 /** What each visit does; settles at once unless a test says otherwise. */
-let onVisit: (key: string, mayContinue: () => boolean) => Promise<boolean>
+let onVisit: (key: string, mayContinue: () => boolean) => Promise<boolean | VisitOutcome>
+/** When the lane asked for clock-driven work, and how long the answer takes. */
+let asked: number[]
+let onAsk: () => Promise<void>
 
 const keys = () => visits.map((v) => v.key)
 const since = (visit: Visit) => visit.at - START.getTime()
@@ -53,12 +58,19 @@ beforeEach(() => {
   parked = ['ws_a', 'ws_b', 'ws_c']
   visits = []
   onVisit = async () => true
+  asked = []
+  onAsk = async () => {}
   lane = createParkedVisitLane({
     parked: () => parked,
     isParked: (key) => parked.includes(key),
-    visit: (key, month, mayContinue) => {
+    visit: async (key, month, mayContinue) => {
       visits.push({ key, month, at: Date.now() })
-      return onVisit(key, mayContinue)
+      const outcome = await onVisit(key, mayContinue)
+      return typeof outcome === 'boolean' ? { reported: outcome, settled: outcome } : outcome
+    },
+    recordClockWork: () => {
+      asked.push(Date.now() - START.getTime())
+      return onAsk()
     },
   })
 })
@@ -145,6 +157,40 @@ describe('the visit lane', () => {
     await stopping
   })
 
+  it('asks for clock-driven work when it leaves a visit behind, and again after it ends', async () => {
+    parked = ['ws_a']
+    let release!: (settled: boolean) => void
+    onVisit = () => new Promise((resolve) => (release = resolve))
+    let answer!: () => void
+    onAsk = () => new Promise((resolve) => (answer = resolve))
+    await runFor(VISIT_LIMIT_MS - MINUTE)
+    expect(asked).toEqual([])
+    await runFor(2 * MINUTE)
+    expect(asked).toEqual([VISIT_LIMIT_MS])
+
+    // The first answer is still on its way, and must not overwrite the second.
+    release(true)
+    await runFor(MINUTE)
+    expect(asked).toHaveLength(1)
+    answer()
+    await runFor(MINUTE)
+    expect(asked).toHaveLength(2)
+    answer()
+  })
+
+  it('waits for one to end when too many visits are left behind', async () => {
+    parked = ['ws_a', 'ws_b', 'ws_c', 'ws_d']
+    const release: Array<(settled: boolean) => void> = []
+    onVisit = () => new Promise((resolve) => void release.push(resolve))
+    await runFor(10 * VISIT_LIMIT_MS)
+    expect(VISITS_LEFT_BEHIND_MAX).toBe(2)
+    expect(keys()).toEqual(['ws_a', 'ws_b'])
+    release[0]!(true)
+    await runFor(2 * MINUTE)
+    expect(keys()).toEqual(['ws_a', 'ws_b', 'ws_c'])
+    for (const end of release) end(true)
+  })
+
   it('takes the result of a visit it left behind', async () => {
     parked = ['ws_a']
     onVisit = async () => {
@@ -181,6 +227,26 @@ describe('the visit lane', () => {
 
   it('visits again when a new month is due', async () => {
     parked = ['ws_a']
+    await runFor(MINUTE)
+    vi.setSystemTime(new Date('2026-11-01T00:00:30Z'))
+    await runFor(MINUTE)
+    expect(visits.map((v) => v.month)).toEqual(['2026-09', '2026-10'])
+  })
+
+  it('retries for the month it owes, then visits for the month that began since', async () => {
+    parked = ['ws_a']
+    onVisit = async () => false
+    await runFor(MINUTE)
+    vi.setSystemTime(new Date('2026-11-01T00:00:30Z'))
+    await runFor(MINUTE)
+    onVisit = async () => true
+    await runFor(3 * VISIT_RETRY_MIN_MS)
+    expect(visits.map((v) => v.month)).toEqual(['2026-09', '2026-09', '2026-09', '2026-10'])
+  })
+
+  it('does not hold up the new month for other upkeep of the last', async () => {
+    parked = ['ws_a']
+    onVisit = async () => ({ reported: true, settled: false })
     await runFor(MINUTE)
     vi.setSystemTime(new Date('2026-11-01T00:00:30Z'))
     await runFor(MINUTE)
