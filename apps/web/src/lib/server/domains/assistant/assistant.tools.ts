@@ -21,6 +21,7 @@ import { toolPermissions } from './tool-permissions'
 import { createHash } from 'node:crypto'
 import { toolDefinition } from '@tanstack/ai'
 import { can } from '@/lib/server/policy/authorize'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { assistantAttribution, runWithAuditAttribution } from '@/lib/server/audit/attribution'
 import type { ConversationId, TicketId } from '@quackback/ids'
@@ -413,7 +414,7 @@ async function executeAndFinalize(
     return { ok: true, result }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    log.error({ err: error, tool: spec.name }, 'assistant tool execution failed')
+    log.error({ ai_error: safeAiError(error), tool: spec.name }, 'assistant tool execution failed')
     if (claimed) {
       await finalizeToolCall(claimed.id, {
         status: 'failed',

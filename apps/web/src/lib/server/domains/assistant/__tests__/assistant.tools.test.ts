@@ -79,11 +79,12 @@ vi.mock('../pending-actions.service', () => ({
 }))
 
 const mockLoggerWarn = vi.fn()
+const mockLoggerError = vi.fn()
 vi.mock('@/lib/server/logger', () => ({
   logger: {
     child: () => ({
       warn: (...args: unknown[]) => mockLoggerWarn(...args),
-      error: vi.fn(),
+      error: (...args: unknown[]) => mockLoggerError(...args),
       info: vi.fn(),
     }),
   },
@@ -780,6 +781,7 @@ describe('assembleAssistantToolset: write-tool pipeline (autonomous mode)', () =
     const out = (await tool.execute({ reason: 'resolved' }, toolCtx(c))) as { status: string }
 
     expect(out.status).toBe('failed')
+    expect(mockLoggerError.mock.calls[0][0]).not.toHaveProperty('err')
     expect(mockFinalizeToolCall).toHaveBeenCalledWith(
       'assistant_tool_call_1',
       expect.objectContaining({ status: 'failed', error: expect.stringContaining('boom') })
