@@ -6,7 +6,7 @@
  * unit-testable without the job queue: the queue's job handler is a thin call into
  * `runWorkspaceExportJob`.
  */
-import { errorMessageForLog } from '@quackback/logger/errors'
+import { errorMessageForDisplay } from '@quackback/logger/errors'
 import type { ExportRunId } from '@quackback/ids'
 import { buildWorkspaceExport, cleanupExpiredExports } from './workspace-export'
 import { markExportRunRunning, completeExportRun, failExportRun } from './export-run.service'
@@ -34,7 +34,7 @@ export async function runWorkspaceExportJob(data: WorkspaceExportJobData): Promi
     await completeExportRun(runId, result)
   } catch (error) {
     log.error({ err: error, run_id: runId }, 'workspace export job failed')
-    await failExportRun(runId, errorMessageForLog(error, 'Export failed'))
+    await failExportRun(runId, errorMessageForDisplay(error, 'Export failed'))
   }
 
   try {

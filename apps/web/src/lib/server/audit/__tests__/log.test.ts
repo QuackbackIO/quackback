@@ -49,8 +49,8 @@ it('omits bound values from failed sign-in settings audits', async () => {
     )
   ).rejects.toThrow('private-9fb4')
   expect(mockInsertValues.mock.calls.map(([row]) => row.metadata.reason)).toEqual([
-    'Failed query: select $1',
-    'Failed query: select $1',
+    'UNEXPECTED',
+    'UNEXPECTED',
   ])
 })
 
@@ -315,7 +315,7 @@ describe('withAuditEvent', () => {
         throw error
       })
     ).rejects.toBe(error)
-    expect(mockInsertValues.mock.calls[0][0].metadata.reason).toBe('Failed query: select $1')
+    expect(mockInsertValues.mock.calls[0][0].metadata.reason).toBe('UNEXPECTED')
   })
 
   it('caps reason length to keep PII out of unbounded error messages', async () => {

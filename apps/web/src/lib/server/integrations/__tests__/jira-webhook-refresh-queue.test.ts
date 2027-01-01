@@ -332,7 +332,7 @@ describe.skipIf(!fixture.available)('Jira webhook refresh job', () => {
       .select({ lastError: integrations.lastError })
       .from(integrations)
       .where(eq(integrations.id, row.id))
-    expect(stored.lastError).toBe(`${ERROR_PREFIX}Failed query: select $1`)
+    expect(stored.lastError).toBe(`${ERROR_PREFIX}Database error`)
   })
 
   it('records a failure, backs off, and does not throw out of the job', async () => {

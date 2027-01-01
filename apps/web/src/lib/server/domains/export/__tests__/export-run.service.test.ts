@@ -84,7 +84,7 @@ it('omits bound values from a failed export', async () => {
   const { runWorkspaceExportJob } = await import('../export-run-processor')
   await runWorkspaceExportJob({ runId: 'export_run_1' as never, workspaceSlug: 'test' })
   expect(hoisted.updateSet).toHaveBeenCalledWith(
-    expect.objectContaining({ status: 'failed', error: 'Failed query: select $1' })
+    expect.objectContaining({ status: 'failed', error: 'Export failed' })
   )
 })
 

@@ -116,7 +116,14 @@ describe('runImportCommitJob', () => {
       new Error('Failed query: select $1\nparams: private-9fb4')
     )
     await runImportCommitJob({ runId: 'import_run_1' as never, source: 'csv', input: BASE_INPUT })
-    expect(hoisted.failImportRun).toHaveBeenCalledWith('import_run_1', 'Failed query: select $1')
+    expect(hoisted.failImportRun).toHaveBeenCalledWith('import_run_1', 'Import failed')
+  })
+
+  it('keeps a plain failure sentence in the report', async () => {
+    const cause = new Error('Failed query: select $1\nparams: private-9fb4')
+    hoisted.processImport.mockRejectedValue(new Error('Could not save posts', { cause }))
+    await runImportCommitJob({ runId: 'import_run_1' as never, source: 'csv', input: BASE_INPUT })
+    expect(hoisted.failImportRun).toHaveBeenCalledWith('import_run_1', 'Could not save posts')
   })
 
   it('fails the run when the pipeline throws', async () => {

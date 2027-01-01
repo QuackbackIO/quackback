@@ -1,4 +1,5 @@
 import { afterAll, expect, it, vi } from 'vitest'
+import { sql } from 'drizzle-orm'
 import { db, jobQueue } from '@/lib/server/db'
 import { cleanupQueues, closeHarness, rowsFor, uniqueQueue } from './harness'
 import { __setJobDefinitionsForTests } from '../definitions'
@@ -21,11 +22,12 @@ vi.mock('@/lib/server/db', async (original) => {
 })
 
 const queue = uniqueQueue('insert-error')
+const timeoutQueue = uniqueQueue('timeout-error')
 
 afterAll(async () => {
   __setJobDefinitionsForTests(null)
   resetJobHandlers()
-  await cleanupQueues([queue])
+  await cleanupQueues([queue, timeoutQueue])
   await closeHarness()
 })
 
@@ -54,5 +56,27 @@ it('keeps SQL and the violated constraint without the bound value in either reco
     expect.soft(record).toContain('$1')
     expect.soft(record).toContain('23505')
     expect.soft(record).toContain('job_queue_job_id_idx')
+  }
+})
+
+it('keeps the reason for a cancelled statement in the job and log', async () => {
+  __setJobDefinitionsForTests([
+    {
+      name: timeoutQueue,
+      handler: async () => async () => {
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`set local statement_timeout = '30ms'`)
+          await tx.execute(sql`select pg_sleep(${2})`)
+        })
+      },
+    },
+  ])
+  const { jobId } = await enqueueJob({ queue: timeoutQueue })
+  const job = await claimById(jobId, 30_000)
+  expect(await runJob(job!)).toBe('failed')
+  const [row] = await rowsFor(timeoutQueue)
+  for (const record of [row?.last_error, lines.join('')]) {
+    expect(record).toContain('57014')
+    expect(record).toContain('statement timeout')
   }
 })

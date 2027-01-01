@@ -1,4 +1,4 @@
-import { errorMessageForLog } from '@quackback/logger/errors'
+import { errorMessageForDisplay } from '@quackback/logger/errors'
 import { recordAuditEvent, type AuditActor, type AuditEventType } from '@/lib/server/audit/log'
 import type { SignInMethodGuard } from '@/lib/server/auth/sign-in-method-availability'
 import type { UpdateAuthConfigActionInput } from '@/lib/shared/schemas/sign-in'
@@ -113,7 +113,7 @@ export async function changeSignInMethods(
           actor,
           headers,
           metadata: {
-            reason: errorMessageForLog(error, 'UNEXPECTED').slice(0, 200),
+            reason: errorMessageForDisplay(error, 'UNEXPECTED').slice(0, 200),
           },
         })
       }
@@ -126,7 +126,7 @@ export async function changeSignInMethods(
         headers,
         metadata: {
           fields: Object.keys(data.ssoOidc ?? {}),
-          reason: errorMessageForLog(error, 'UNEXPECTED').slice(0, 200),
+          reason: errorMessageForDisplay(error, 'UNEXPECTED').slice(0, 200),
         },
       })
     }

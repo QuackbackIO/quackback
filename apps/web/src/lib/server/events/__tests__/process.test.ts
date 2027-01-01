@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { PostCreatedEvent } from '../types'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
@@ -373,9 +374,9 @@ describe('Event processing', () => {
       mockGetHook.mockReturnValue({
         run: vi.fn().mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4')),
       })
-      await expect(runHookJob(makeJob())).rejects.toMatchObject({
-        message: 'Failed query: select $1',
-      })
+      const err = await runHookJob(makeJob()).catch((error: unknown) => error)
+      expect(err).toMatchObject({ message: 'Unknown error' })
+      expect(errorMessageForLog(err)).toBe('Unknown error: Failed query: select $1')
     })
 
     it('wraps non-retryable errors from hook.run as terminal', async () => {

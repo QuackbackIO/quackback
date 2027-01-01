@@ -23,7 +23,11 @@
  *    failures — counting retries would disable a flaky endpoint after ~17
  *    events. That distinction is `onFailure`'s `permanent` argument.
  */
-import { errorMessageForLog } from '@quackback/logger/errors'
+import {
+  databaseErrorForLog,
+  errorMessageForDisplay,
+  errorMessageForLog,
+} from '@quackback/logger/errors'
 import { getHook } from './registry'
 import { getIntegration } from '@/lib/server/integrations'
 import { isRetryableError } from './hook-utils'
@@ -129,6 +133,9 @@ export async function runHookJob(job: ClaimedJob): Promise<void> {
   } catch (error) {
     // A handler that names its own retry delay keeps it.
     if (error instanceof RetryAfterError || isRetryableError(error)) throw error
+    if (hookType === 'webhook' && databaseErrorForLog(error)) {
+      throw new TerminalJobError(errorMessageForDisplay(error, 'Unknown error'), { cause: error })
+    }
     throw new TerminalJobError(errorMessageForLog(error, 'Unknown error'))
   }
 
@@ -166,7 +173,8 @@ export async function onHookJobFailure(
   if (permanent) log.error(fields, 'hook failed')
   else log.warn(fields, 'hook failed')
   if (!permanent || data.hookType !== 'webhook') return
-  await updateWebhookFailureCount(data, errorMessageForLog(error)).catch((err) =>
+  const reason = errorMessageForDisplay(error, error instanceof Error ? 'Unknown error' : undefined)
+  await updateWebhookFailureCount(data, reason).catch((err) =>
     log.error({ err }, 'failed to update webhook failure count')
   )
 }

@@ -149,7 +149,16 @@ function defaultLevel(): LogLevel {
   return fallback
 }
 
-function serializeErrorField(value: unknown) {
+// Database error redaction covers the message and the err, error, reason and cause keys.
+function serializeErrorField(value: unknown, seen?: Set<unknown[]>): unknown {
+  if (Array.isArray(value)) {
+    seen ??= new Set()
+    if (seen.has(value)) return '[Circular]'
+    seen.add(value)
+    const items = value.map((item) => serializeErrorField(item, seen))
+    seen.delete(value)
+    return items
+  }
   return typeof value === 'string'
     ? errorMessageForLog(value)
     : (databaseErrorForLog(value) ?? value)

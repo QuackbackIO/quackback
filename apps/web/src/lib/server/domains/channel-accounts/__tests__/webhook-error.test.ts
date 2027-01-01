@@ -37,8 +37,5 @@ vi.mock('@/lib/server/integrations/webhook-registration', () => ({
 
 it('omits bound values when saving webhook identifiers fails', async () => {
   await expect(syncGitHubWebhookEvents()).rejects.toThrow('private-9fb4')
-  expect(record).toHaveBeenCalledWith(
-    'integration_1',
-    'Webhook update failed: Failed query: select $1'
-  )
+  expect(record).toHaveBeenCalledWith('integration_1', 'Webhook update failed: Database error')
 })
