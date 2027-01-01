@@ -1663,13 +1663,24 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     keyedBy: 'workspaceKey',
     reason:
       'The next instant each parked workspace has clock-driven work, as the worker last asked it, ' +
-      ' so the refresh pass can start that workspace loop when the work falls due. One ' +
+      'so the refresh pass can start that workspace loop when the work falls due. One ' +
       'entry per parked workspace, deleted when the loop wakes or the workspace leaves the active ' +
       'set. Per-process and safe to lose on restart: the dormancy marks are in memory too, so a ' +
       'boot asks every idle workspace again, one at a time on the clock lane. ' +
       'Each replica holds the schedule for the loops it runs, so replicas never need to agree on it. ' +
       'A wrong entry costs one extra probe if it is early, and delays that workspace clock-driven ' +
       'work until the stored instant if it is late.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'clockQuestions',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      'A token for the latest question each parked workspace was asked about its clock-driven ' +
+      'work, so a slow answer is dropped instead of undoing a later one. Never read for another ' +
+      'workspace, removed when the workspace leaves the active set, and safe to lose on restart, ' +
+      'when every idle workspace is asked again.',
   },
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',

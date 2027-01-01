@@ -306,12 +306,17 @@ workspaces in use and parks the idle ones as they are, without opening their
 databases. The **clock lane** (`clock-lane.ts`) then asks each parked one whether
 it has a delayed job or a deadline, and the workspace is woken in time for it.
 
-It asks one workspace at a time, with a rest of twice the last question, between
-half a second and 30 seconds, so a start does not open every idle database at
-once and a slow database slows the lane. The price is that work which fell due
-while no worker ran can wait for its workspace's turn: about a second and a half
-per idle workspace when a question takes half a second. A request that counts as
-use, or a job-wake, still starts a parked loop without waiting for the lane.
+It asks one workspace at a time, in random order, with a rest of twice the last
+question, between half a second and 30 seconds, so a start does not open every
+idle database at once and a slow database slows the lane. A workspace that cannot
+answer, or takes longer than a minute, is woken. A slow answer never replaces a
+later one.
+
+The price is that work in an idle workspace that falls due before its turn waits
+for that turn, whether it was overdue at the start or came due since. With
+questions of half a second a turn is a second and a half, so 400 idle workspaces
+take about ten minutes. A job-wake still starts a parked loop at once, and a
+request that counts as use starts it on the next refresh pass.
 
 ### A parked workspace is visited, not woken, for its upkeep
 
@@ -364,8 +369,8 @@ own, and leaves the workspace parked.
   plan limits) or leave other work pending. So when a visit is left behind, and
   again when it ends, the worker asks when the workspace is next due. Work a
   hanging job commits after the first of these waits for the second.
-  Upkeep left pending does not count, there or when a starting worker decides
-  which idle workspaces to park: the lane comes back for it.
+  Upkeep left pending does not count, there or when the clock lane asks: the
+  visit lane comes back for it.
 - **A wake wins.** A workspace that wakes before its visit is skipped. One that
   wakes during it gets its loop at once, and the visit claims nothing more.
 - **Stopping waits.** `stopJobWorker()` starts no further visit and waits for

@@ -1,10 +1,9 @@
 /**
  * The lane that asks workspaces parked unopened when their next work is due:
- * one at a time, at a pace, and never stuck behind one of them.
+ * one at a time, at a pace, in random order.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  ASK_LIMIT_MS,
   ASK_REST_FACTOR,
   ASK_REST_MAX_MS,
   ASK_REST_MIN_MS,
@@ -23,6 +22,8 @@ const addAll = () => parked.forEach((key) => lane.add(key))
 
 beforeEach(() => {
   vi.useFakeTimers()
+  // Always the first one waiting, so a test can name the order.
+  vi.spyOn(Math, 'random').mockReturnValue(0)
   parked = new Set(['ws_a', 'ws_b', 'ws_c'])
   asked = []
   onAsk = async () => {}
@@ -35,8 +36,9 @@ beforeEach(() => {
   })
 })
 
-afterEach(async () => {
-  await lane.stop()
+afterEach(() => {
+  lane.stop()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -71,7 +73,6 @@ describe('the clock lane', () => {
     expect(keys()).toHaveLength(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(keys()).toHaveLength(3)
-    await vi.advanceTimersByTimeAsync(40_000)
   })
 
   it('does not ask a workspace that woke before its turn', async () => {
@@ -92,31 +93,39 @@ describe('the clock lane', () => {
     expect(lane.isWaiting('ws_a')).toBe(false)
   })
 
-  it('goes on to the others when a question fails or never ends', async () => {
-    let release = () => {}
+  it('goes on to the others when a question fails', async () => {
     onAsk = async (key) => {
       if (key === 'ws_a') throw new Error('no connection')
-      if (key === 'ws_b') await new Promise<void>((resolve) => (release = resolve))
     }
     addAll()
-    await vi.advanceTimersByTimeAsync(ASK_REST_MIN_MS + ASK_LIMIT_MS + ASK_REST_MAX_MS)
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(keys()).toEqual(['ws_a', 'ws_b', 'ws_c'])
-    expect(lane.isWaiting('ws_b')).toBe(true)
-    release()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(lane.isWaiting('ws_b')).toBe(false)
   })
 
-  it('asks no more once stopped, and waits for the question in flight', async () => {
+  it('asks again a workspace that was parked anew while it was being asked', async () => {
+    onAsk = () => wait(1_000)
+    lane.add('ws_a')
+    await vi.advanceTimersByTimeAsync(500)
+    lane.add('ws_a')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(keys()).toEqual(['ws_a', 'ws_a'])
+    expect(lane.isWaiting('ws_a')).toBe(false)
+  })
+
+  it('takes the workspaces in random order', async () => {
+    vi.mocked(Math.random).mockReturnValue(0.99)
+    addAll()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(keys()).toEqual(['ws_c', 'ws_b', 'ws_a'])
+  })
+
+  it('asks no more once stopped', async () => {
     onAsk = () => wait(1_000)
     addAll()
     await vi.advanceTimersByTimeAsync(0)
-    let stopped = false
-    void lane.stop().then(() => (stopped = true))
-    await vi.advanceTimersByTimeAsync(999)
-    expect(stopped).toBe(false)
+    lane.stop()
+    lane.add('ws_d')
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(stopped).toBe(true)
     expect(keys()).toEqual(['ws_a'])
   })
 })
