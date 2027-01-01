@@ -307,6 +307,33 @@ export async function dispatchPostOwnerAssigned(
   })
 }
 
+/** A post subscription changed by hand: see PostSubscriberChangedPayload. */
+export async function dispatchPostSubscriberAdded(
+  actor: EventActor,
+  post: EventPostRef,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'post.subscriber_added',
+    data: { post, subscriberPrincipalId, reason },
+  })
+}
+
+export async function dispatchPostSubscriberRemoved(
+  actor: EventActor,
+  post: EventPostRef,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'post.subscriber_removed',
+    data: { post, subscriberPrincipalId, reason },
+  })
+}
+
 export async function dispatchPostUpdated(
   actor: EventActor,
   post: EventPostRef & { attachments?: EventAttachment[] },
@@ -766,6 +793,35 @@ export async function dispatchTicketReplied(
   await dispatchEvent(event)
 }
 
+/** A watch changed by hand: see TicketSubscriberChangedPayload. */
+export async function dispatchTicketSubscriberAdded(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.subscriber_added',
+    data: { ticket, title, subscriberPrincipalId, reason },
+  })
+}
+
+export async function dispatchTicketSubscriberRemoved(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.subscriber_removed',
+    data: { ticket, title, subscriberPrincipalId, reason },
+  })
+}
+
 export async function dispatchTicketExternalStatusChanged(
   actor: EventActor,
   ticket: EventTicketRef,
@@ -788,6 +844,35 @@ export async function dispatchTicketExternalStatusChanged(
       externalStatus,
       transition,
     },
+  })
+}
+
+/** A ticket field was edited (today: the title). */
+export async function dispatchTicketUpdated(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  previousTitle: string,
+  changedKeys: string[]
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.updated',
+    data: { ticket, title, previousTitle, changedKeys },
+  })
+}
+
+export async function dispatchTicketPriorityChanged(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  previousPriority: string,
+  newPriority: string
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.priority_changed',
+    data: { ticket, title, previousPriority, newPriority },
   })
 }
 

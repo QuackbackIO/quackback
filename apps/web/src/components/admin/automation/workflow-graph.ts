@@ -995,6 +995,11 @@ export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
     id: 'admin.automation.graph.action.convertToTicket',
     defaultMessage: 'Convert to ticket',
   },
+  // A teammate who can see the linked ticket starts watching it.
+  add_ticket_watcher: {
+    id: 'admin.automation.graph.action.addTicketWatcher',
+    defaultMessage: 'Add ticket watcher',
+  },
   // Outbound POST of the event payload to a URL — see action.executor.ts's
   // `send_webhook` doc for the delivery + SSRF-guard policy.
   send_webhook: { id: 'admin.automation.graph.action.sendWebhook', defaultMessage: 'Send webhook' },
@@ -1536,6 +1541,8 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type, statusId: '' }
     case 'convert_to_ticket':
       return { type }
+    case 'add_ticket_watcher':
+      return { type, principalId: '' }
     case 'send_webhook':
       return { type, url: '' }
     case 'notify_team':
@@ -1922,6 +1929,8 @@ function validateAction(v: unknown, where: string): string | null {
       return nonEmptyString(v.body) ? null : `${where}: write the note`
     case 'set_ticket_status':
       return nonEmptyString(v.statusId) ? null : `${where}: choose a ticket status`
+    case 'add_ticket_watcher':
+      return nonEmptyString(v.principalId) ? null : `${where}: choose a teammate to add`
     case 'convert_to_ticket':
       return null
     case 'send_webhook':
@@ -3032,6 +3041,10 @@ const ACTION_SUMMARY = {
   },
   ticket: { id: 'admin.automation.graph.summary.ticket', defaultMessage: 'ticket' },
   convert: { id: 'admin.automation.graph.summary.convert', defaultMessage: 'Convert to a ticket' },
+  addTicketWatcher: {
+    id: 'admin.automation.graph.summary.addTicketWatcher',
+    defaultMessage: 'Add {name} as a ticket watcher',
+  },
   webhookTo: {
     id: 'admin.automation.graph.summary.webhookTo',
     defaultMessage: 'Send webhook to {url}',
@@ -3124,6 +3137,10 @@ export function actionSummary(
             name: named(action.ticketTypeId, labels.ticketTypes, t(ACTION_SUMMARY.ticket)),
           })
         : t(ACTION_SUMMARY.convert)
+    case 'add_ticket_watcher':
+      return t(ACTION_SUMMARY.addTicketWatcher, {
+        name: named(action.principalId, labels.members, t(ACTION_SUMMARY.aTeammate)),
+      })
     case 'send_webhook':
       return action.url
         ? t(ACTION_SUMMARY.webhookTo, { url: truncate(action.url, 40) })
@@ -3668,6 +3685,10 @@ export const STEP_ISSUE_MESSAGES = {
     id: 'admin.automation.graph.issue.chooseTicketStatus',
     defaultMessage: 'Choose a ticket status',
   },
+  chooseWatcher: {
+    id: 'admin.automation.graph.issue.chooseWatcher',
+    defaultMessage: 'Choose a teammate to add',
+  },
   webhookUrl: {
     id: 'admin.automation.graph.issue.webhookUrl',
     defaultMessage: 'Enter a valid HTTPS webhook URL',
@@ -3757,6 +3778,8 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
       return action.body.trim() ? null : STEP_ISSUE_MESSAGES.writeNote
     case 'set_ticket_status':
       return isSetRef(action.statusId) ? null : STEP_ISSUE_MESSAGES.chooseTicketStatus
+    case 'add_ticket_watcher':
+      return isSetRef(action.principalId) ? null : STEP_ISSUE_MESSAGES.chooseWatcher
     case 'send_webhook':
       return isLikelyUrl(action.url) ? null : STEP_ISSUE_MESSAGES.webhookUrl
     case 'notify_team':

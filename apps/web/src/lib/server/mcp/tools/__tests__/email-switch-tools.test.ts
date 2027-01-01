@@ -102,7 +102,7 @@ describe('email switch MCP tools', () => {
     const { switches } = JSON.parse(text(result)) as {
       switches: Array<{ id: string; canChange: boolean }>
     }
-    expect(switches).toHaveLength(37)
+    expect(switches).toHaveLength(38)
     expect(switches).toContainEqual(
       expect.objectContaining({ id: 'support.workflow_message', mode: 'switch', on: true })
     )

@@ -42,3 +42,24 @@ export const ticketExternalStatusChanged = decl(
   { webhook: true, notification: 'ticket_external_status_changed' },
   S
 )
+// A watch changed by hand. The bell on an add tells the person a teammate
+// added them (never on their own watch); the webhook lets an integration keep
+// its own follower list in step.
+export const ticketSubscriberAdded = decl(
+  'ticket.subscriber_added',
+  'ticket',
+  { webhook: true, notification: 'ticket_subscriber_added' },
+  S
+)
+export const ticketSubscriberRemoved = decl(
+  'ticket.subscriber_removed',
+  'ticket',
+  { webhook: true },
+  S
+)
+// The title was renamed. `changedKeys` leaves room for further editable
+// ticket fields without a new event per field. Webhook-only: the teammate
+// who renamed it already knows, and the inbox re-renders off realtime.
+export const ticketUpdated = decl('ticket.updated', 'ticket', { webhook: true }, S)
+// Triage priority moved (mirrors conversation.priority_changed).
+export const ticketPriorityChanged = decl('ticket.priority_changed', 'ticket', { webhook: true }, S)

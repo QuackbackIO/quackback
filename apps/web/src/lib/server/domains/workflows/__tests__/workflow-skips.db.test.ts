@@ -132,11 +132,13 @@ async function setup(...actions: WorkflowAction[]) {
 
 const ticketStatus = { type: 'set_ticket_status', statusId: createId('ticket_status') } as const
 const ticketSla = { type: 'apply_sla', target: 'ticket', policyId: createId('sla_policy') } as const
+const ticketWatcher = { type: 'add_ticket_watcher', principalId: createId('principal') } as const
 const close = { type: 'close' } as const
 
 it.each([
   [ticketStatus, 'ticket_skipped:no_ticket'],
   [ticketSla, 'ticket_skipped:no_ticket'],
+  [ticketWatcher, 'ticket_skipped:no_ticket'],
   [
     { type: 'assign_agent', principalId: createId('principal') },
     'assignment_skipped:missing_agent',

@@ -3428,6 +3428,14 @@
         "description": "Filter by company ID"
       },
       {
+        "name": "watcherPrincipalId",
+        "in": "query",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Only tickets this teammate watches"
+      },
+      {
         "name": "sort",
         "in": "query",
         "schema": {
@@ -3870,6 +3878,40 @@
       },
       "required": [
         "priority"
+      ]
+    },
+    "success": [
+      200
+    ],
+    "result": "object"
+  },
+  "POST /tickets/{ticketId}/title": {
+    "summary": "Rename a ticket",
+    "description": "Change the title of a ticket. Fires the ticket.updated webhook.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The new title, trimmed. Renaming to the current title changes nothing",
+          "example": "Cannot log in with SSO"
+        }
+      },
+      "required": [
+        "title"
       ]
     },
     "success": [
@@ -8024,6 +8066,8 @@
               "post.mentioned",
               "post.owner_assigned",
               "post.voted",
+              "post.subscriber_added",
+              "post.subscriber_removed",
               "comment.created",
               "comment.updated",
               "comment.deleted",
@@ -8056,6 +8100,10 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
+              "ticket.subscriber_added",
+              "ticket.subscriber_removed",
+              "ticket.updated",
+              "ticket.priority_changed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -8147,6 +8195,8 @@
               "post.mentioned",
               "post.owner_assigned",
               "post.voted",
+              "post.subscriber_added",
+              "post.subscriber_removed",
               "comment.created",
               "comment.updated",
               "comment.deleted",
@@ -8179,6 +8229,10 @@
               "ticket.replied",
               "ticket.note_added",
               "ticket.external_status_changed",
+              "ticket.subscriber_added",
+              "ticket.subscriber_removed",
+              "ticket.updated",
+              "ticket.priority_changed",
               "assistant.handed_off",
               "assistant.resolved",
               "article.translation_published",
@@ -15228,6 +15282,23 @@
                             "properties": {
                               "type": {
                                 "type": "string",
+                                "const": "add_ticket_watcher"
+                              },
+                              "principalId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "principalId"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
                                 "const": "notify_team"
                               },
                               "principalIds": {
@@ -17047,6 +17118,23 @@
                             },
                             "required": [
                               "type"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "add_ticket_watcher"
+                              },
+                              "principalId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "principalId"
                             ]
                           },
                           {
@@ -24023,6 +24111,10 @@
               "maximum": 9007199254740991
             },
             "hasDuplicates": {
+              "type": "boolean",
+              "const": true
+            },
+            "following": {
               "type": "boolean",
               "const": true
             },
@@ -31334,6 +31426,86 @@
     ],
     "result": "object"
   },
+  "GET /tickets/{ticketId}/participants": {
+    "summary": "List a ticket's participants",
+    "description": "The customers a customer ticket is shared with, besides its requester. Empty for a ticket that cannot be shared.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "success": [
+      200
+    ],
+    "result": "array"
+  },
+  "POST /tickets/{ticketId}/participants": {
+    "summary": "Share a ticket with a customer",
+    "description": "Share a customer ticket with someone by email: they can read and reply on its thread from the portal and the widget, they follow it, and they get an email saying it was shared. Only a customer ticket with a conversation thread can be shared, with up to 20 people. Sharing with someone who already has it changes nothing.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "The person's email address: their account, a contact we already have, or a new contact",
+          "example": "grace@example.com"
+        }
+      },
+      "required": [
+        "email"
+      ]
+    },
+    "success": [
+      200,
+      201
+    ],
+    "result": "array"
+  },
+  "DELETE /tickets/{ticketId}/participants/{principalId}": {
+    "summary": "Stop sharing a ticket with a customer",
+    "description": "Take someone off a shared ticket: they lose the thread and stop following it. Succeeds whether or not it was shared with them.",
+    "parameters": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Ticket ID"
+      },
+      {
+        "name": "principalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "The participant's principal ID"
+      }
+    ],
+    "success": [
+      204
+    ],
+    "result": "empty"
+  },
   "GET /conversations/{conversationId}/participants": {
     "summary": "List additional customers receiving replies",
     "description": "",
@@ -32242,6 +32414,95 @@
       200
     ],
     "result": "object"
+  },
+  "GET /posts/{postId}/subscribers": {
+    "summary": "List a post's subscribers",
+    "description": "Everyone who follows the post's thread (the post and the posts merged into it), with why and at what level.",
+    "parameters": [
+      {
+        "name": "postId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Post ID"
+      }
+    ],
+    "success": [
+      200
+    ],
+    "result": "array"
+  },
+  "POST /posts/{postId}/subscribers": {
+    "summary": "Subscribe someone to a post",
+    "description": "Subscribe someone to the post, so they get its comments and status changes. They must have an account and be able to see the post. They are notified that they were subscribed. Subscribing someone who already follows the thread changes nothing.",
+    "parameters": [
+      {
+        "name": "postId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Post ID"
+      }
+    ],
+    "body": {
+      "type": "object",
+      "properties": {
+        "principalId": {
+          "type": "string",
+          "description": "Someone with an account who can see the post",
+          "example": "principal_01h455vb4pex5vsknk084sn02q"
+        },
+        "level": {
+          "description": "What they are notified about; all by default",
+          "example": "all",
+          "type": "string",
+          "enum": [
+            "all",
+            "status_only"
+          ]
+        }
+      },
+      "required": [
+        "principalId"
+      ]
+    },
+    "success": [
+      200,
+      201
+    ],
+    "result": "array"
+  },
+  "DELETE /posts/{postId}/subscribers/{principalId}": {
+    "summary": "Unsubscribe someone from a post",
+    "description": "Unsubscribe someone from the post's thread, whatever made them follow it. Succeeds whether or not they were subscribed.",
+    "parameters": [
+      {
+        "name": "postId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Post ID"
+      },
+      {
+        "name": "principalId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "The subscriber's principal ID"
+      }
+    ],
+    "success": [
+      204
+    ],
+    "result": "empty"
   },
   "POST /boards/{boardId}/tag-backfill": {
     "summary": "Apply configured AI tags to a batch of untagged posts",

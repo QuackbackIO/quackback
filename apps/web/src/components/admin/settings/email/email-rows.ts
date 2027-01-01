@@ -242,6 +242,20 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     group: 'support',
     tickets: true,
   },
+  {
+    key: 'ticket-shared',
+    name: {
+      id: 'admin.settings.workspace.email.rows.ticketShared',
+      defaultMessage: 'Ticket shared',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.ticketSharedWhen',
+      defaultMessage: 'When a teammate shares a ticket with a customer',
+    },
+    purposes: ['tickets.shared'],
+    group: 'support',
+    tickets: true,
+  },
 
   // Changelog
   {

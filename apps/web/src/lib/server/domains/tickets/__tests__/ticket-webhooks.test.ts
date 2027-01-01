@@ -13,6 +13,8 @@ const dispatch = vi.hoisted(() => ({
   dispatchTicketAssigned: vi.fn().mockResolvedValue(undefined),
   dispatchTicketReplied: vi.fn().mockResolvedValue(undefined),
   dispatchTicketNoteAdded: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketUpdated: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketPriorityChanged: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('@/lib/server/events/dispatch', () => dispatch)
 
@@ -32,6 +34,8 @@ import {
   emitTicketAssigned,
   emitTicketReplied,
   emitTicketNoteAdded,
+  emitTicketUpdated,
+  emitTicketPriorityChanged,
 } from '../ticket.webhooks'
 import { applySyncedTicketStatus } from '../ticket-status-sync'
 import { ticketExternalStatusChanged } from '@/lib/server/events/catalogue/ticket'
@@ -162,6 +166,36 @@ describe('ticket.webhooks emit helpers', () => {
     expect(previousPrincipalId).toBeNull()
     expect(assignedTeamId).toBe('team_1')
     expect(previousTeamId).toBeNull()
+  })
+})
+
+describe('ticket.webhooks rename + priority emit helpers', () => {
+  beforeEach(() => Object.values(dispatch).forEach((m) => m.mockClear()))
+
+  it('emitTicketUpdated carries the new and previous title and the changed field', async () => {
+    await emitTicketUpdated(agentActor, baseTicket, 'Login broken')
+    const [actor, ref, title, previousTitle, changedKeys] =
+      dispatch.dispatchTicketUpdated.mock.calls[0]
+    expect(actor).toEqual({ type: 'user', principalId: 'principal_a' })
+    expect(ref).toMatchObject({ id: 'ticket_1', number: 42 })
+    expect(title).toBe('Cannot log in')
+    expect(previousTitle).toBe('Login broken')
+    expect(changedKeys).toEqual(['title'])
+  })
+
+  it('emitTicketPriorityChanged reports the ticket priority as new and passes the previous', async () => {
+    await emitTicketPriorityChanged(agentActor, baseTicket, 'low')
+    const [, ref, title, previousPriority, newPriority] =
+      dispatch.dispatchTicketPriorityChanged.mock.calls[0]
+    expect(ref).toMatchObject({ priority: 'high' })
+    expect(title).toBe('Cannot log in')
+    expect(previousPriority).toBe('low')
+    expect(newPriority).toBe('high')
+  })
+
+  it('swallows a dispatch failure so the write it reports never breaks', async () => {
+    dispatch.dispatchTicketUpdated.mockRejectedValueOnce(new Error('bus down'))
+    await expect(emitTicketUpdated(agentActor, baseTicket, 'Old')).resolves.toBeUndefined()
   })
 })
 
