@@ -18,7 +18,7 @@ import {
   type InboxTriageFacet,
 } from '@/lib/shared/inbox/items'
 import { TicketIcon, BuildingOffice2Icon, RectangleStackIcon } from '@heroicons/react/24/outline'
-import type { ConversationSort } from '@/lib/shared/conversation/views'
+import type { InboxOrder, SortField } from '@/lib/shared/conversation/field-sort'
 import type { TicketType } from '@/lib/shared/db-types'
 import { NewConversationDialog } from '@/components/admin/conversation/new-conversation-dialog'
 import { SearchSnippet } from '@/components/admin/conversation/search-snippet'
@@ -43,7 +43,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { cn } from '@/lib/shared/utils'
-import { SPAM_REASON_LABELS, formatLabel, previewText } from './inbox-labels'
+import { SPAM_REASON_LABELS, formatLabel, previewText, ticketAnswerLabel } from './inbox-labels'
 import { emptyStateMessage } from './inbox-empty-words'
 import { useActivationAction } from '@/lib/client/hooks/use-activation-action'
 
@@ -147,8 +147,8 @@ interface ConversationListColumnProps {
   /** The company refinement; offered only when the workspace has companies. */
   dateFilter?: DateFilter
   companyFilter?: CompanyFilter
-  sort: ConversationSort
-  onSort: (value: ConversationSort) => void
+  sort: InboxOrder
+  onSort: (value: InboxOrder) => void
   loading: boolean
   /** Unified inbox rows — a conversation (optionally wearing a linked-ticket
    *  chip) or a ticket (UNIFIED-INBOX-SPEC.md §2.1's one-row rule). */
@@ -629,6 +629,30 @@ function assigneeColumn(c: ConversationDTO, intl: IntlShape) {
   )
 }
 
+function SortedValue({ field }: { field: SortField }) {
+  const intl = useOptionalIntl()
+  const value =
+    field.type === 'date'
+      ? intl.formatDate(String(field.value) + 'T00:00:00Z', {
+          timeZone: 'UTC',
+          month: 'short',
+          day: 'numeric',
+        })
+      : ticketAnswerLabel(intl, field.value)
+  return (
+    <span
+      className={cn(
+        'max-w-28 truncate text-xs',
+        field.overdue ? 'text-destructive' : 'text-muted-foreground'
+      )}
+      title={value}
+    >
+      <span className="sr-only">{field.label} </span>
+      {value}
+    </span>
+  )
+}
+
 export const ConversationRow = memo(function ConversationRow({
   item,
   id,
@@ -678,6 +702,7 @@ export const ConversationRow = memo(function ConversationRow({
               {c.visitor.displayName ?? intl.formatMessage(VISITOR)}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {item.sortField && <SortedValue field={item.sortField} />}
               {c.unreadCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
                   {c.unreadCount}
@@ -780,6 +805,7 @@ const TicketRow = memo(function TicketRow({
               {t.title}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {item.sortField && <SortedValue field={item.sortField} />}
               <TicketAssigneeGlyph assignee={t.assignee} />
               {item.unreadCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">

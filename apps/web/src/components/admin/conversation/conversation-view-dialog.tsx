@@ -33,6 +33,8 @@ import {
 } from '@/lib/shared/conversation/views'
 import { conversationViewFiltersSchema } from '@/lib/shared/conversation/view-rules'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
+import { isFieldSort, type FieldSort } from '@/lib/shared/conversation/field-sort'
+import { fieldSortOptions } from './field-sort-options'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
 import {
   useConversationTagsWithCounts,
@@ -216,7 +218,8 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
 
   const [name, setName] = useState('')
   const [rules, setRules] = useState<DraftRule[]>([])
-  const [sort, setSort] = useState<TermlessConversationSort | ''>('')
+  const fieldOptions = fieldSortOptions(attributes, supportTickets ? ticketTypes : [])
+  const [sort, setSort] = useState<TermlessConversationSort | FieldSort | ''>('')
   const [isShared, setIsShared] = useState(true)
 
   // Seed from the edited view on open (or reset for a create).
@@ -225,7 +228,8 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
     if (editing) {
       setName(editing.name)
       setRules(editing.filters.rules.map(ruleToDraft))
-      setSort(editing.sort ?? '')
+      const fieldSort = editing.filters.fieldSort
+      setSort(isFieldSort(fieldSort) ? fieldSort : (editing.sort ?? ''))
       setIsShared(editing.isShared)
     } else {
       setName('')
@@ -246,11 +250,12 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
       // tag/team picker or an attribute rule with no value yet); the zod
       // schema is the same one the server enforces.
       const parsed = conversationViewFiltersSchema.safeParse({
+        ...(isFieldSort(sort) && { fieldSort: sort }),
         rules: rules.map(draftToRule).filter((r): r is ConversationViewRule => r !== null),
       })
       if (!parsed.success) throw new Error('This view has an invalid rule')
       const filters = parsed.data
-      const sortValue = sort === '' ? null : sort
+      const sortValue = sort === '' || isFieldSort(sort) ? null : sort
       if (editing) {
         await updateConversationViewFn({
           data: { id: editing.id, name: name.trim(), filters, sort: sortValue, isShared },
@@ -509,8 +514,12 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
               })}
             </Label>
             <Select
-              value={sort || 'recent'}
-              onValueChange={(v) => setSort(v as TermlessConversationSort)}
+              value={
+                isFieldSort(sort) && !fieldOptions.some((o) => o.value === sort)
+                  ? 'recent'
+                  : sort || 'recent'
+              }
+              onValueChange={(v) => setSort(v as TermlessConversationSort | FieldSort)}
             >
               <SelectTrigger id="view-sort" className="w-48">
                 <SelectValue />
@@ -519,6 +528,11 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                 {TERMLESS_CONVERSATION_SORTS.map((s) => (
                   <SelectItem key={s} value={s}>
                     {intl.formatMessage(SORT_LABELS[s])}
+                  </SelectItem>
+                ))}
+                {fieldOptions.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
                   </SelectItem>
                 ))}
               </SelectContent>

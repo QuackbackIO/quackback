@@ -101,3 +101,9 @@ describe('saved post views', () => {
     }
   )
 })
+
+it('keeps the legacy cursor length limit for ordinary sorts', async () => {
+  await expect(listInbox(auth, url('cursor=' + 'x'.repeat(1025)))).rejects.toMatchObject({
+    code: 'VALIDATION_ERROR',
+  })
+})

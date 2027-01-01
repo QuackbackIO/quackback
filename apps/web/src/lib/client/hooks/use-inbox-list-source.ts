@@ -8,6 +8,7 @@
  * The loader keeps its own `usesUnifiedInboxList` call (server context, no
  * hooks available there), but reads the exact same predicate this hook does.
  */
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import { useMemo } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import type { CompanyId } from '@quackback/ids'
@@ -15,7 +16,6 @@ import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import type { Channel } from '@/lib/shared/channels'
 import {
   viewFiltersToListParams,
-  type ConversationSort,
   type ConversationViewFilters,
 } from '@/lib/shared/conversation/views'
 import {
@@ -35,7 +35,7 @@ export interface UseInboxListSourceParams {
   priorityFilter: ConversationPriority | 'all'
   search: string
   companyId?: CompanyId
-  sort: ConversationSort
+  sort: InboxOrder
   /** The tickets-branch registry-type dropdown (Phase 4) — only applied on the
    *  Tickets-section scopes (see buildInboxListParams). */
   ticketTypeId?: string
@@ -97,7 +97,8 @@ export function useInboxListSource({
   const countsFromToday = activeViewFilters?.rules.some(
     (rule) => 'operator' in rule && isDateOperator(rule.operator) && typeof rule.value === 'number'
   )
-  const connectedInterval = countsFromToday ? 5 * 60_000 : false
+  // A field value can also change without a ticket event, and turns overdue at midnight.
+  const connectedInterval = countsFromToday || isFieldSort(sort) ? 5 * 60_000 : false
 
   const { data: unifiedData, isLoading: unifiedLoading } = useQuery({
     ...inboxQueries.itemList(
@@ -148,6 +149,7 @@ export function useInboxListSource({
     return (legacyData?.conversations ?? []).map((conversation) => ({
       kind: 'conversation' as const,
       conversation,
+      sortField: legacyData?.sortFields?.[conversation.id],
       linkedTicket: null,
       searchSnippet: legacyData?.searchSnippets?.[conversation.id] ?? null,
     }))

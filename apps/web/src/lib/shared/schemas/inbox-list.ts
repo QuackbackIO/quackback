@@ -11,6 +11,7 @@ import {
 import { MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
 import {
   conversationAttributeFilterSchema,
+  fieldSortSchema,
   ticketFieldFilterSchema,
 } from '@/lib/shared/conversation/view-rules'
 import { INBOX_TRIAGE_FACETS } from '@/lib/shared/inbox/items'
@@ -73,6 +74,7 @@ const inboxListInput = z.object({
   assignee: z.string().optional(),
   teamId: z.string().optional(),
   companyId: z.string().optional(),
+  fieldSort: fieldSortSchema.optional(),
   sort: inboxSortSchema.optional(),
   limit: PageLimitMinOneSchema,
   cursor: z.string().optional(),

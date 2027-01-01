@@ -16,6 +16,7 @@ import type {
   TicketId,
   TicketStatusId,
 } from '@quackback/ids'
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { conversationIdOf, type ConversationPriority } from '@/lib/shared/conversation/types'
 import {
@@ -24,7 +25,6 @@ import {
   isConversationSort,
   defaultConversationSort,
   explicitConversationSort,
-  type ConversationSort,
   type ConversationViewDTO,
 } from '@/lib/shared/conversation/views'
 import {
@@ -99,6 +99,7 @@ import {
   normalizeTriageFacet,
   normalizeInboxChannel,
   facetToStatusFilter,
+  refreshAfterTicketUpdate,
   buildInboxListParams,
   usesUnifiedInboxList,
   ticketTypeForView,
@@ -216,7 +217,7 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
         ? search.viewId
         : undefined,
     // Inbox ordering; only a canonical sort is accepted (else the default).
-    sort: isConversationSort(search.sort) ? search.sort : undefined,
+    sort: isConversationSort(search.sort) || isFieldSort(search.sort) ? search.sort : undefined,
     // The triage facet (open/waiting/closed/all), accepting the legacy
     // 'snoozed' value as 'waiting'.
     status: normalizeTriageFacet(search.status),
@@ -598,6 +599,7 @@ function InboxPage() {
       ),
     [urlTag, urlSegment, urlTeam, urlViewId, urlView, conversationsEnabled]
   )
+  const { data: navViews } = useConversationViews()
   // Per-scope memory: each scope (view / tag / segment, keyed by inboxNavKey)
   // remembers the item last open in it, so returning to a scope resumes where
   // you left off instead of carrying a now-out-of-scope thread across or
@@ -610,20 +612,24 @@ function InboxPage() {
   // resumes that scope's last-open item (or clears to the empty state when
   // there's nothing remembered).
   const setNav = useCallback(
-    (item: InboxNavItem) =>
+    (item: InboxNavItem, savedSort?: boolean) =>
       updateSearch({
         view: item.kind === 'view' ? item.view : undefined,
         tag: item.kind === 'tag' ? item.tagId : undefined,
         segment: item.kind === 'segment' ? item.segmentId : undefined,
         team: item.kind === 'team' ? item.teamId : undefined,
         viewId: item.kind === 'custom' ? item.viewId : undefined,
+        ...(item.kind === 'custom' &&
+          (savedSort ||
+            isFieldSort(urlSort) ||
+            navViews?.find((v) => v.id === item.viewId)?.filters.fieldSort) && { sort: undefined }),
         // A scope without refinements has no company control, so the filter
         // does not follow the agent into it.
         ...(!inboxScopeHasRefinements(item) && { company: undefined, dates: undefined }),
         i: scopeMemory.current.get(inboxNavKey(item)),
         m: undefined,
       }),
-    [updateSearch]
+    [updateSearch, navViews, urlSort]
   )
 
   const facet: InboxTriageFacet = urlStatus ?? 'open'
@@ -655,13 +661,6 @@ function InboxPage() {
     updateSearch({ q: search || undefined })
   }, [search, updateSearch])
 
-  // Only a sort OTHER than the list's implicit default reaches the URL, and a
-  // searched list's implicit default is relevance — so pinning "Most recent"
-  // while searching is an explicit choice that has to be recorded.
-  const setSort = useCallback(
-    (s: ConversationSort) => updateSearch({ sort: explicitConversationSort(s, !!search) }),
-    [updateSearch, search]
-  )
   // The active selection, discriminated by kind (a conversation or a ticket).
   const selectedRef = useMemo(() => (urlI ? inboxItemRefFromId(urlI) : null), [urlI])
   const selectedId: string | null = selectedRef?.id ?? null
@@ -699,7 +698,6 @@ function InboxPage() {
   const { data: navTags } = useConversationTagsWithCounts()
   const { data: navSegments } = useInboxSegmentsWithCounts()
   const { data: navTeams } = useInboxTeams()
-  const { data: navViews } = useConversationViews()
   const scopeLabel = scopeLabelFor(
     (m) => intl.formatMessage(m),
     nav,
@@ -743,6 +741,7 @@ function InboxPage() {
   const dateFilter = useMemo(
     () => ({
       ticketTypes: ticketTypeOptions ?? registryTypes,
+      attributes,
       fields: attributes?.filter((def) => def.fieldType === 'date') ?? [],
       rules: urlDates ?? [],
       onChange: (rules: ConversationViewAttributeRule[]) =>
@@ -752,7 +751,18 @@ function InboxPage() {
   )
   // Ordering: URL sort wins; else a custom view's saved sort; else the list's
   // implicit default (relevance while searching, most-recent otherwise).
-  const sort: ConversationSort = urlSort ?? activeView?.sort ?? defaultConversationSort(!!search)
+  const saved = activeView?.filters.fieldSort
+  const sort: InboxOrder =
+    urlSort ?? (isFieldSort(saved) ? saved : activeView?.sort) ?? defaultConversationSort(!!search)
+
+  // Even the implicit default can override a saved field sort.
+  const setSort = useCallback(
+    (s: InboxOrder) =>
+      updateSearch({
+        sort: isFieldSort(s) || saved ? s : explicitConversationSort(s, !!search),
+      }),
+    [updateSearch, search, saved]
+  )
 
   // Custom-view dialog (create / edit), reachable from the nav "+" and per-view
   // menu. The route owns it so a save can select the new view.
@@ -799,8 +809,7 @@ function InboxPage() {
   // the `assignTicketMutation`/etc comment below) — so `refreshInbox` below
   // stays their one call. The SSE handler is pickier: it reuses the reducer's
   // own predicates to invalidate only when an event could actually have
-  // moved that surface, and patches `ticket_updated` directly instead of
-  // invalidating at all (see `patchTicketInInboxLists`).
+  // moved that surface. A ticket patch alone covers an unfiltered activity list.
   const refreshInboxList = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentConversations() })
     void queryClient.invalidateQueries({ queryKey: inboxKeys.items() })
@@ -869,8 +878,8 @@ function InboxPage() {
   useEffect(() => () => scopeRefetch.cancel(), [scopeRefetch])
 
   const removals = useMemo(
-    () => createInboxRemovalHandler(queryClient, refreshInboxCounts),
-    [queryClient, refreshInboxCounts]
+    () => createInboxRemovalHandler(queryClient, refreshInboxCounts, refreshInboxList),
+    [queryClient, refreshInboxCounts, refreshInboxList]
   )
   useEffect(() => () => removals.cancel(), [removals])
 
@@ -937,8 +946,7 @@ function InboxPage() {
       // regardless of whether THIS ticket is the active item — it may be the
       // active conversation's linked ticket instead), and the matching row(s)
       // in every cached item-list page (`patchTicketInInboxLists`). The patch
-      // IS the up-to-date row, so only a saved view, whose rules may no longer
-      // match, refetches.
+      // updates the ticket but cannot decide field ordering or view membership.
       if (evt.kind === 'ticket_updated') {
         // Seed the event DTO, then reapply after any in-flight detail prefetch
         // so its older snapshot cannot overwrite this and stay fresh for 60s.
@@ -948,7 +956,7 @@ function InboxPage() {
         )
         patchTicketInInboxLists(queryClient, evt.ticket)
         // A saved view or field filter can use the property that just changed.
-        if (nav.kind === 'custom' || urlDates) refreshInboxList()
+        if (refreshAfterTicketUpdate(nav, sort, urlDates)) refreshInboxList()
       } else if (evt.kind === 'read' && evt.side === 'agent') {
         // An agent-side read moves only the row's unread badge, so the row is
         // patched in each cached list; a list the patch cannot be sure of
@@ -1752,7 +1760,7 @@ function InboxPage() {
   // handlers stable so a list or thread update does not render them again.
   const runInboxAction = useStableCallback(onInboxAction)
   const openSavedView = useStableCallback((viewId: ConversationViewId) =>
-    setNav({ kind: 'custom', viewId })
+    setNav({ kind: 'custom', viewId }, true)
   )
   const selectCreatedTicket = useStableCallback((id: TicketId) => setSelectedId(id))
   const clearCloseBlocked = useCallback(() => setCloseBlocked(null), [])

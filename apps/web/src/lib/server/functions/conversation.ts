@@ -47,6 +47,7 @@ import {
 import { CONVERSATION_SORTS, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
 import {
   conversationAttributeFilterSchema,
+  fieldSortSchema,
   ticketFieldFilterSchema,
 } from '@/lib/shared/conversation/view-rules'
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
@@ -122,6 +123,7 @@ const listConversationsSchema = z.object({
   waitingOnly: z.boolean().optional(),
   // Inbox ordering; omitted = 'recent'. The canonical list lives in shared
   // views so the sort menu and this boundary can never drift.
+  fieldSort: fieldSortSchema.optional(),
   sort: z.enum(CONVERSATION_SORTS).optional(),
   search: z.string().max(200).optional(),
   // Filter to conversations carrying ANY of these labels.
@@ -1089,6 +1091,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
         source: data.source,
         channel: data.channel,
         waitingOnly: data.waitingOnly,
+        fieldSort: data.fieldSort,
         sort: data.sort,
         search: data.search,
         tagIds: data.tagIds as ConversationTagId[] | undefined,

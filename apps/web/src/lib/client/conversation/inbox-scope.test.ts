@@ -8,6 +8,7 @@ import type {
 } from '@quackback/ids'
 import {
   navFromSearch,
+  refreshAfterTicketUpdate,
   buildListParams,
   buildInboxListParams,
   usesUnifiedInboxList,
@@ -700,4 +701,19 @@ it('keeps the type and key together on tag, ticket and saved scopes', () => {
       { rules }
     )
   ).toMatchObject(params)
+})
+
+it('sends field ordering separately from legacy sorts on both list paths', () => {
+  const sort = 'asc:attribute:due'
+  const nav = { kind: 'view', view: 'all' } as const
+  for (const build of [buildListParams, buildInboxListParams]) {
+    const params = build(nav, 'open', 'all', 'hello', undefined, sort)
+    expect(params).toHaveProperty('fieldSort', sort)
+    expect(params.sort).toBeUndefined()
+  }
+})
+
+it('refreshes field order after a ticket changes even without rules', () => {
+  expect(refreshAfterTicketUpdate({ kind: 'view', view: 'all' }, 'asc:attribute:due')).toBe(true)
+  expect(refreshAfterTicketUpdate({ kind: 'view', view: 'all' }, 'recent')).toBe(false)
 })

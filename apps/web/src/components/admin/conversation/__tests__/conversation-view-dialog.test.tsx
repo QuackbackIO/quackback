@@ -399,3 +399,22 @@ it('can pick ticket fields without conversation attributes and cannot save a bla
   fireEvent.change(ruleSelects()[2], { target: { value: '__none__' } })
   expect(create).toBeDisabled()
 })
+
+it('opens a view with its field and direction selected', () => {
+  renderDialog({
+    id: 'view_1' as ConversationViewDTO['id'],
+    name: 'Due',
+    sort: null,
+    filters: { rules: [], fieldSort: 'desc:attribute:due' },
+    isShared: true,
+    isPinned: false,
+  })
+  expect(screen.getByRole('option', { name: 'Due date ↓', selected: true })).toBeInTheDocument()
+})
+
+it('offers ticket fields under the type name in the sort menu', async () => {
+  render(<Toolbar />)
+  fireEvent.click(screen.getByRole('button', { name: /Sort: Most recent/ }))
+  expect(await screen.findByText('Request / Needed by ↑')).toBeInTheDocument()
+  expect(screen.getByText('Request / Tree ↓')).toBeInTheDocument()
+})

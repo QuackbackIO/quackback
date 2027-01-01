@@ -1,4 +1,6 @@
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
+import type { InboxOrder } from '@/lib/shared/conversation/field-sort'
+import { fieldSortOptions, type SortAttribute } from './field-sort-options'
 import { useState } from 'react'
 import {
   BuildingOffice2Icon,
@@ -16,7 +18,6 @@ import {
   type ConversationViewAttributeRule,
   CONVERSATION_SORTS,
   TERMLESS_CONVERSATION_SORTS,
-  type ConversationSort,
 } from '@/lib/shared/conversation/views'
 import { PriorityMenuItems } from '@/components/admin/conversation/priority-control'
 import { FilterChip } from '@/components/shared/filter-chip'
@@ -54,6 +55,7 @@ import { isDateOperator, validDateTarget } from '@/lib/shared/conversation/date-
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 
 export interface DateFilter {
+  attributes?: SortAttribute[]
   ticketTypes?: TicketRuleType[]
   fields: { key: string; label: string }[]
   rules: ConversationViewAttributeRule[]
@@ -84,8 +86,8 @@ export interface ConversationListToolbarProps {
   onChannelFilter?: (value: Channel | undefined) => void
   dateFilter?: DateFilter
   companyFilter?: CompanyFilter
-  sort: ConversationSort
-  onSort: (value: ConversationSort) => void
+  sort: InboxOrder
+  onSort: (value: InboxOrder) => void
 }
 
 /**
@@ -150,9 +152,12 @@ export function ConversationListToolbar({
       {/* Sort applies to every scope. Best match ranks a searched list by
           default and is offered only while a term is active. */}
       <SortMenu
-        options={sorts.map((s) => ({ value: s, label: intl.formatMessage(SORT_LABELS[s]) }))}
+        options={[
+          ...sorts.map((s) => ({ value: s, label: intl.formatMessage(SORT_LABELS[s]) })),
+          ...fieldSortOptions(dateFilter?.attributes ?? [], ticketTypes),
+        ]}
         value={sort}
-        onChange={(next) => onSort(next as ConversationSort)}
+        onChange={(next) => onSort(next as InboxOrder)}
         formatLabel={(label) => intl.formatMessage(STATUS_WORDS.sortBy, { label })}
       />
 

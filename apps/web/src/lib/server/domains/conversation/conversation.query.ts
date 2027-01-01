@@ -64,6 +64,15 @@ import {
   resolveTicketFieldCondition,
   type ViewFilters,
 } from '@/lib/server/messages/view-filters'
+import {
+  fieldCursor,
+  fieldOrdering,
+  fieldWindow,
+  fieldPage,
+  resolveFieldOrder,
+  type FieldPage,
+} from '@/lib/server/messages/field-sort'
+import { ticketFilter } from '@/lib/server/policy/tickets'
 import { hasLinkedCustomerTicketSql, type PairedTicketRules } from '@/lib/server/messages/pair-link'
 import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
@@ -1604,7 +1613,7 @@ function cursorConditionForSort(sort: ConversationSort, c: ConversationCursor) {
   }
 }
 
-export interface ConversationListPage {
+export interface ConversationListPage extends FieldPage {
   conversations: ConversationDTO[]
   hasMore: boolean
   nextCursor: string | null
@@ -1726,13 +1735,17 @@ export async function listConversationsForAgent(
 ): Promise<ConversationListPage> {
   const today = await viewToday(filter)
   const ticketFieldCondition = await resolveTicketFieldCondition(filter, today)
+  const fieldOrder = filter.fieldOrder ?? (await resolveFieldOrder(filter.fieldSort, today))
+  const ordering = fieldOrder
+    ? fieldOrdering(fieldOrder, true, filter.fieldCursor ?? filter.before)
+    : undefined
   const limit = Math.min(filter.limit ?? INBOX_PAGE_SIZE, 100)
   const search = filter.search?.trim()
   // Relevance is the DEFAULT order for a searched list, never an override:
   // "most recent" is the right default for browsing an inbox and the wrong one
   // for finding a thread, but a pinned sort still wins so the matches can be
   // scanned chronologically.
-  const sort = filter.sort ?? defaultConversationSort(!!search)
+  const sort = ordering ? 'recent' : (filter.sort ?? defaultConversationSort(!!search))
   const searchCondition = search ? await conversationSearchCondition(search, sort) : undefined
   // The relevance score, live only when the list both carries a term and is
   // ordered by it. One clock instant anchors the score's recency term for the
@@ -1742,7 +1755,7 @@ export async function listConversationsForAgent(
   // The Mentions view's own order joins one grouped row per mentioned
   // conversation (its latest mention), which is also the list's filter.
   const mentionTimes =
-    filter.mentionedPrincipalId && filter.mentionOrder && !relevance
+    filter.mentionedPrincipalId && filter.mentionOrder && !ordering && !relevance
       ? conversationMentionTimesSql(filter.mentionedPrincipalId, actor)
       : null
 
@@ -1755,7 +1768,12 @@ export async function listConversationsForAgent(
   let cursor: ConversationCursor | null = null
   let cursorRelevance = 0
   // The mention order's cursor carries its own position (afterMention).
-  if (filter.before && !mentionTimes) {
+  if (
+    filter.before &&
+    !mentionTimes &&
+    !ordering &&
+    (!filter.fieldSort || isValidTypeId(filter.before, 'conversation'))
+  ) {
     const [row] = await db
       .select({
         row: {
@@ -1814,22 +1832,35 @@ export async function listConversationsForAgent(
       detectedCustomerLanguage: conversations.detectedCustomerLanguage,
       translationDismissedAt: conversations.translationDismissedAt,
       isTest: isTestThreadSql(conversations.visitorPrincipalId).mapWith(Boolean),
+      ...ordering?.select,
       mentionedAtMicros: mentionTimes
         ? sql<number>`${mentionTimeMicrosSql}::float8`
         : sql<number | null>`NULL::float8`,
     })
     .from(conversations)
     .$dynamic()
+  if (fieldOrder?.ticketTypeId) {
+    listQuery = listQuery
+      .leftJoin(
+        ticketConversations,
+        and(
+          eq(ticketConversations.conversationId, conversations.id),
+          eq(ticketConversations.ticketType, 'customer')
+        )
+      )
+      .leftJoin(tickets, and(eq(tickets.id, ticketConversations.ticketId), ticketFilter(actor)))
+  }
   if (mentionTimes) {
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(conversations.id))
   }
-  const rows = await listQuery
+  const fetched = await listQuery
     // The owner's principal is joined once, so whether it is a removed
     // teammate is read from the join and never looked up per row.
     .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
     .where(
       and(
         conversationFilter(actor, { ownerJoined: true }),
+        ordering?.after,
         filter.testOnly ? isTestThreadSql(conversations.visitorPrincipalId) : undefined,
         // Spam lifecycle: a spam-ended thread is out of every triage view.
         // The Spam view (spamOnly) is the single list that surfaces them.
@@ -1962,19 +1993,27 @@ export async function listConversationsForAgent(
       )
     )
     .orderBy(
-      ...(relevance
-        ? relevanceOrderBy(relevance)
-        : mentionTimes
-          ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
-          : orderByForSort(sort))
+      ...(ordering?.orderBy ??
+        (relevance
+          ? relevanceOrderBy(relevance)
+          : mentionTimes
+            ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
+            : orderByForSort(sort)))
     )
-    .limit(limit + 1)
+    .limit(limit + 1 + (ordering?.previous.length ?? 0))
 
+  const { rows, movedIds } = fieldWindow(fetched, ordering?.previous, (r) => r.id)
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
 
   if (page.length === 0) {
-    return { conversations: [], hasMore: false, nextCursor: null }
+    // The merged list may still have tickets to page through, so it needs these.
+    return {
+      conversations: [],
+      hasMore: false,
+      nextCursor: null,
+      ...(ordering && { movedIds }),
+    }
   }
 
   // Authors for all visitors + assigned agents in one batch.
@@ -2015,7 +2054,11 @@ export async function listConversationsForAgent(
   const tagMap = await loadConversationTagsForConversations(ids)
   const automaticLanguages = await automaticTranslationLanguages()
 
+  const fields = fieldOrder ? fieldPage(fieldOrder, page, (c) => c.id) : undefined
+  const lastId = page[page.length - 1].id
   return {
+    ...fields,
+    ...(ordering && { movedIds }),
     conversations: page.map((c) => ({
       ...toConversationDTO(
         c,
@@ -2039,8 +2082,9 @@ export async function listConversationsForAgent(
       isTest: c.isTest,
     })),
     hasMore,
-    // Opaque keyset cursor: the last conversation id, re-resolved on the next call.
-    nextCursor: page[page.length - 1].id,
+    nextCursor: fieldOrder
+      ? fieldCursor(fieldOrder, ids, fields?.fieldKeys ?? {}, movedIds)
+      : lastId,
     ...(mentionTimes
       ? {
           mentionedAtMicros: Object.fromEntries(

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { TICKET_TYPES, TICKET_STATUS_CATEGORIES, TICKET_STAGES } from '@/lib/shared/db-types'
 import { ticketTypeIdSchema } from '@/lib/shared/schemas/ticket-settings'
 import { DATE_OPERATORS, isDateOperator, validDateTarget } from './date-rules'
+import { isFieldSort } from './field-sort'
 import { MAX_VIEW_RULES, VALUELESS_ATTRIBUTE_OPERATORS } from './views'
 
 // ── Attribute rules (C2.7 / AI-ATTRIBUTES-PARITY-SPEC.md Phase 4) ──────────
@@ -109,7 +110,11 @@ export type ConversationViewAttributeRule = Extract<
   { field: 'attribute' | 'ticket_field' }
 >
 
+export const fieldSortSchema = z.string().max(160).refine(isFieldSort)
+
 export const conversationViewFiltersSchema = z.object({
+  // Older inboxes ignore this property and still understand the sort column.
+  fieldSort: fieldSortSchema.optional(),
   rules: z.array(conversationViewRuleSchema).max(MAX_VIEW_RULES),
 })
 export type ConversationViewFilters = z.infer<typeof conversationViewFiltersSchema>

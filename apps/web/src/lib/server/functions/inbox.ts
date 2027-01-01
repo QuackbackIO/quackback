@@ -68,6 +68,7 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
         data.companyId && isValidTypeId(data.companyId, 'company')
           ? (data.companyId as CompanyId)
           : undefined,
+      fieldSort: data.fieldSort,
       sort: data.sort,
       limit: data.limit,
       cursor: data.cursor,
