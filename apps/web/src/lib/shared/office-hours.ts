@@ -442,3 +442,9 @@ export function officeHoursSnapshot(
       withinOfficeHours === false ? (nextOpenAt(schedule, now)?.toISOString() ?? null) : null,
   }
 }
+
+/** The calendar day it is in a time zone. */
+export function workspaceDay(timezone: string, at: Date): string {
+  const { year, month, day } = zonedParts(timezone, at)
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10)
+}

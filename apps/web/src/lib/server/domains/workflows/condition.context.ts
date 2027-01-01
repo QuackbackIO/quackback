@@ -29,6 +29,8 @@
  */
 import {
   db,
+  sql,
+  conversationAttributeDefinitions,
   and,
   eq,
   conversations,
@@ -42,6 +44,7 @@ import type { ConversationId, PrincipalId } from '@quackback/ids'
 import { listTagsForConversation } from '@/lib/server/domains/conversation/conversation-tag.service'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
+import { workspaceDay } from '@/lib/shared/office-hours'
 import { isWithinOfficeHours } from '@/lib/shared/office-hours'
 import { parseUserAttributes } from '@/lib/server/domains/users/user.attributes'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -221,6 +224,10 @@ export async function resolveConditionContext(
       csatRating: conversations.csatRating,
       visitorPrincipalId: conversations.visitorPrincipalId,
       customAttributes: conversations.customAttributes,
+      dateAttributeKeys: sql<string[]>`ARRAY(
+        SELECT key FROM ${conversationAttributeDefinitions}
+        WHERE field_type = 'date' AND ${conversations.customAttributes} ? key
+      )`,
       assignedTeamId: conversations.assignedTeamId,
       assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
       spamReason: conversations.spamReason,
@@ -276,6 +283,8 @@ export async function resolveConditionContext(
     company: personCompany.company,
     ticket,
     officeHours,
+    today: workspaceDay(officeHoursSchedule.timezone, at),
+    dateAttributeKeys: conv.dateAttributeKeys,
     csatRating: conv.csatRating ?? null,
     blockAnswer: opts.blockAnswer ?? null,
     assistantOutcome: opts.assistantOutcome ?? null,

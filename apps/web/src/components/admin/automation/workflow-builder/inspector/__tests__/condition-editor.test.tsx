@@ -22,6 +22,14 @@ import type { GraphCondition } from '../../../workflow-graph'
 
 const ATTRIBUTES = [
   {
+    id: 'attr_due',
+    key: 'due',
+    label: 'Due date',
+    fieldType: 'date',
+    archivedAt: null,
+    options: null,
+  },
+  {
     id: 'attr_plan',
     key: 'plan',
     label: 'Plan',
@@ -314,4 +322,14 @@ describe('ConditionEditor — ticket.type field', () => {
     renderEditor({ field: 'ticket.type', op: 'is_empty' })
     expect(document.querySelectorAll('select, input')).toHaveLength(2)
   })
+})
+
+it('edits a date condition without converting the offset to a fixed day', async () => {
+  renderEditor({ field: 'conversation.attr.due', op: 'after', value: -4 })
+  await within(fieldSelect()).findByText('Due date')
+  expect(screen.getByRole('spinbutton')).toHaveValue(4)
+  expect(document.querySelectorAll('select')[2].value).toBe('past')
+  fireEvent.change(operatorSelect(), { target: { value: 'on' } })
+  fireEvent.change(document.querySelectorAll('select')[2], { target: { value: 'fixed' } })
+  expect(document.querySelector('input[type="date"]')).toBeInTheDocument()
 })

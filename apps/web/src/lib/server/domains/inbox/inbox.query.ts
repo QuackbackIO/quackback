@@ -46,7 +46,7 @@ import type {
 } from '@quackback/ids'
 import { isValidTypeId } from '@quackback/ids'
 import type { ConversationPriority } from '@/lib/shared/db-types'
-import type { ViewFilters } from '@/lib/server/messages/view-filters'
+import { viewToday, type ViewFilters } from '@/lib/server/messages/view-filters'
 import type { Channel } from '@/lib/shared/channels'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
@@ -489,6 +489,7 @@ async function fetchConversationBranch(
       source: filter.source,
       waitingOnly: filter.waitingOnly,
       attributeFilters: filter.attributeFilters,
+      today: filter.today,
       assignedAgentPrincipalId,
       unassignedOnly: filter.assignee === 'unassigned',
       teamId: filter.teamId,
@@ -562,6 +563,7 @@ async function fetchTicketBranch(
       source: filter.source,
       waitingOnly: filter.waitingOnly,
       attributeFilters: filter.attributeFilters,
+      today: filter.today,
       assignee: filter.assignee,
       teamId: filter.teamId,
       companyId: filter.companyId,
@@ -663,6 +665,8 @@ export async function listInboxItems(
   const runConversationBranch = wantConversations && canViewConversations(actor)
   const runTicketBranch = wantTickets && canViewTickets(actor)
 
+  const today = await viewToday(filter)
+  if (today) filter = { ...filter, today }
   const [conversationBranch, ticketBranch] = await Promise.all([
     runConversationBranch
       ? fetchConversationBranch(actor, filter, sort, limit, cursorState.c, cursorState.cm)

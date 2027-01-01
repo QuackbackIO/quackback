@@ -18,12 +18,14 @@ import type {
   ConversationSort,
   ConversationViewListParams,
   ConversationViewFilters,
+  ConversationViewAttributeRule,
   TicketViewRuleParams,
 } from '@/lib/shared/conversation/views'
 import {
   ticketListScope,
   viewHasTicketRules,
   viewFiltersToInboxParams,
+  viewFiltersToListParams,
   explicitConversationSort,
 } from '@/lib/shared/conversation/views'
 import type { TicketType } from '@/lib/shared/db-types'
@@ -188,6 +190,7 @@ export interface InboxSearch {
   q?: string
   /** Conversation channel filter. Values come from the descriptor registry. */
   channel?: Channel
+  dates?: ConversationViewAttributeRule[]
   /** Company refinement (deep-linked from the conversation CompanyCard): restrict
    *  the list to conversations whose visitor belongs to this company. */
   company?: string
@@ -263,6 +266,9 @@ export function buildListParams(
   // Which sort IS implicit depends on whether a term is active (relevance ranks
   // a searched list), so a pinned 'recent' is an explicit choice there.
   const sortParam = explicitConversationSort(sort, !!q)
+  const attributes = customParams?.attributeFilters
+    ? { attributeFilters: customParams.attributeFilters }
+    : {}
   if (nav.kind === 'custom')
     return { ...(customParams ?? {}), search: q, companyId: company, sort: sortParam }
   if (nav.kind === 'team')
@@ -273,6 +279,7 @@ export function buildListParams(
       search: q,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   if (nav.kind === 'tag')
@@ -283,6 +290,7 @@ export function buildListParams(
       search: q,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   if (nav.kind === 'segment')
@@ -293,6 +301,7 @@ export function buildListParams(
       search: q,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   if (nav.view === 'mentions')
@@ -317,6 +326,7 @@ export function buildListParams(
       search: q,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   const assignee =
@@ -332,6 +342,7 @@ export function buildListParams(
     search: q,
     companyId: company,
     sort: sortParam,
+    ...attributes,
     ...(channel ? { channel } : {}),
   }
 }
@@ -468,6 +479,7 @@ export function buildInboxListParams(
       ...(channel ? { channel } : {}),
     }
   }
+  const attributes = activeViewFilters ? viewFiltersToListParams(activeViewFilters) : {}
   if (nav.kind === 'team') {
     return {
       facet,
@@ -477,6 +489,7 @@ export function buildInboxListParams(
       search: searchParam,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   }
@@ -489,6 +502,7 @@ export function buildInboxListParams(
       search: searchParam,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   }
@@ -511,6 +525,7 @@ export function buildInboxListParams(
       search: searchParam,
       companyId: company,
       sort: sortParam,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   }
@@ -529,6 +544,7 @@ export function buildInboxListParams(
     search: searchParam,
     companyId: company,
     sort: sortParam,
+    ...attributes,
     ...(channel ? { channel } : {}),
   }
 }

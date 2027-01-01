@@ -22,6 +22,12 @@
  * string (5 vs "5") matches; any other cross-type compare (e.g. a boolean
  * against the string "true") stays strict.
  */
+import {
+  attributeDay,
+  dateTarget,
+  isDateOperator,
+  type DateOperator,
+} from '../conversation/date-rules'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 
 /** The resolved snapshot conditions read. Optional branches are absent when the
@@ -96,6 +102,8 @@ export interface ConditionContext {
   ticket?: { typeId: string | null } | null
   /** Whether the workspace is within office hours at evaluation time. */
   officeHours?: boolean | null
+  today?: string
+  dateAttributeKeys?: string[]
   /** The conversation's last CSAT rating (1-5), or null. */
   csatRating?: number | null
   /** The customer's structured reply, threaded in ONLY when resuming a run
@@ -127,6 +135,7 @@ export type BlockAnswer =
   | { kind: 'csat'; rating: number; comment?: string }
 
 export type ConditionOperator =
+  | DateOperator
   | 'eq'
   | 'neq'
   | 'contains'
@@ -339,7 +348,11 @@ function looseEq(actual: unknown, value: unknown): boolean {
  * undefined) can never make a negative condition fire. A resolved-but-empty
  * subject (`''`, `[]`) is NOT unresolved and is compared normally.
  */
-function applyOp(actual: unknown, op: ConditionOperator, value: unknown): boolean {
+function applyOp(
+  actual: unknown,
+  op: Exclude<ConditionOperator, DateOperator>,
+  value: unknown
+): boolean {
   const unresolved = isUnresolved(actual)
   switch (op) {
     case 'eq':
@@ -407,6 +420,24 @@ function applyOp(actual: unknown, op: ConditionOperator, value: unknown): boolea
  */
 export function evaluateCondition(cond: WorkflowCondition, ctx: ConditionContext): boolean {
   if ('field' in cond) {
+    if (isDateOperator(cond.op)) {
+      if (!cond.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return false
+      const key = cond.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
+      if (ctx.dateAttributeKeys && !ctx.dateAttributeKeys.includes(key)) return false
+      const day = attributeDay(resolveField(cond.field, ctx))
+      const target = dateTarget(cond.op, cond.value, ctx.today)
+      if (!day || !target) return false
+      switch (cond.op) {
+        case 'before':
+          return day < target
+        case 'after':
+          return day > target
+        case 'on':
+          return day === target
+        case 'in_next_days':
+          return !!ctx.today && day >= ctx.today && day < target
+      }
+    }
     return (
       ctx.messageMatches?.get(cond) ?? applyOp(resolveField(cond.field, ctx), cond.op, cond.value)
     )

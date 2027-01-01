@@ -2,6 +2,7 @@ import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { useState } from 'react'
 import {
   BuildingOffice2Icon,
+  CalendarDaysIcon,
   ChatBubbleOvalLeftIcon,
   FlagIcon,
   TicketIcon,
@@ -11,6 +12,8 @@ import type { Channel, ConversationPriority } from '@/lib/shared/conversation/ty
 import { listChannelDescriptors } from '@/lib/shared/channels'
 import type { InboxTriageFacet } from '@/lib/shared/inbox/items'
 import {
+  MAX_VIEW_RULES,
+  type ConversationViewAttributeRule,
   CONVERSATION_SORTS,
   TERMLESS_CONVERSATION_SORTS,
   type ConversationSort,
@@ -29,6 +32,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { PRIORITY_LABELS, SORT_LABELS, STATUS_LABELS, STATUS_WORDS } from './inbox-labels'
+
+import { DateRuleControls, DATE_RULE_MESSAGES, dateRuleSummary } from './date-rule-input'
+import { isDateOperator, validDateTarget } from '@/lib/shared/conversation/date-rules'
+import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+
+export interface DateFilter {
+  fields: { key: string; label: string }[]
+  rules: ConversationViewAttributeRule[]
+  onChange: (rules: ConversationViewAttributeRule[]) => void
+}
 
 const TRIAGE_FACETS: readonly InboxTriageFacet[] = ['open', 'waiting', 'closed']
 
@@ -52,6 +65,7 @@ export interface ConversationListToolbarProps {
   ticketTypeOptions?: Array<{ id: string; name: string; icon: string | null; color: string }>
   channelFilter?: Channel
   onChannelFilter?: (value: Channel | undefined) => void
+  dateFilter?: DateFilter
   companyFilter?: CompanyFilter
   sort: ConversationSort
   onSort: (value: ConversationSort) => void
@@ -74,12 +88,15 @@ export function ConversationListToolbar({
   ticketTypeOptions,
   channelFilter,
   onChannelFilter,
+  dateFilter,
   companyFilter,
   sort,
   onSort,
 }: ConversationListToolbarProps) {
   const intl = useOptionalIntl()
   const [filterOpen, setFilterOpen] = useState(false)
+  const [dateDraft, setDateDraft] = useState<ConversationViewAttributeRule>()
+  const dateLabel = (key: string) => dateFilter?.fields.find((f) => f.key === key)?.label ?? key
   const sorts = searching ? CONVERSATION_SORTS : TERMLESS_CONVERSATION_SORTS
   const channels = listChannelDescriptors()
   const activeType = ticketTypeOptions?.find((t) => t.id === ticketTypeFilter)
@@ -87,6 +104,7 @@ export function ConversationListToolbar({
   const activeChannel = channels.find((d) => d.id === channelFilter)
 
   const activeCount =
+    (dateFilter?.rules.length ?? 0) +
     (priorityFilter !== 'all' ? 1 : 0) +
     (channelFilter ? 1 : 0) +
     (activeType ? 1 : 0) +
@@ -215,6 +233,20 @@ export function ConversationListToolbar({
                 </DropdownMenuSub>
               )}
 
+              {dateFilter &&
+                dateFilter.rules.length < MAX_VIEW_RULES &&
+                dateFilter.fields.map(({ key, label }) => (
+                  <DropdownMenuItem
+                    key={key}
+                    onClick={() =>
+                      setDateDraft({ key, field: 'attribute', operator: 'before', value: 0 })
+                    }
+                  >
+                    <CalendarDaysIcon className="size-4" />
+                    {label}
+                  </DropdownMenuItem>
+                ))}
+
               {companyFilter && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
@@ -242,6 +274,60 @@ export function ConversationListToolbar({
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {dateDraft && dateFilter && (
+            <Dialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setDateDraft(undefined)
+              }}
+            >
+              <DialogContent>
+                <DialogTitle>{dateLabel(dateDraft.key)}</DialogTitle>
+                <div className="flex flex-wrap items-center gap-2 [&>div]:basis-48">
+                  <DateRuleControls
+                    operator={dateDraft.operator}
+                    value={dateDraft.value}
+                    onChange={(operator, value) => setDateDraft({ ...dateDraft, operator, value })}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button
+                    disabled={
+                      isDateOperator(dateDraft.operator) &&
+                      !validDateTarget(dateDraft.operator, dateDraft.value)
+                    }
+                    onClick={() => {
+                      dateFilter.onChange([...dateFilter.rules, dateDraft])
+                      setDateDraft(undefined)
+                    }}
+                  >
+                    {intl.formatMessage({
+                      id: 'admin.shell.dateRule.apply',
+                      defaultMessage: 'Apply',
+                    })}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+          {dateFilter?.rules.map(({ operator, value, key }, i) => (
+            <FilterChip
+              key={i}
+              icon={CalendarDaysIcon}
+              label={dateLabel(key)}
+              valueId={key}
+              value={
+                isDateOperator(operator)
+                  ? dateRuleSummary(intl, operator, value)
+                  : intl.formatMessage(
+                      DATE_RULE_MESSAGES[operator === 'is_set' ? 'is_set' : 'is_empty']
+                    )
+              }
+              onRemove={() =>
+                dateFilter.onChange(dateFilter.rules.filter((_, index) => i !== index))
+              }
+            />
+          ))}
           {priorityFilter !== 'all' && (
             <FilterChip
               icon={FlagIcon}

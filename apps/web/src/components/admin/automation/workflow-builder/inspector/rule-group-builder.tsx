@@ -27,6 +27,8 @@
  * Conversation attribute / User attribute / Company attribute registries)
  * via workflow-graph.ts's STATIC_CONDITION_FIELD_GROUPS.
  */
+import { isDateOperator } from '@/lib/shared/conversation/date-rules'
+import { DateRuleInput, dateRuleDefault } from '@/components/admin/conversation/date-rule-input'
 import { InboundAddressPicker } from './inbound-address-picker'
 import { useRef, useState, type ComponentProps } from 'react'
 import { useIntl } from 'react-intl'
@@ -75,6 +77,7 @@ import {
   type PersonCompanyAttributeFieldDef,
   type PersonCompanyAttributeType,
   type ConditionField,
+  dateDraftValue,
   type ConditionOperator,
   type ConditionRuleDraft,
   type RuleGroupDraft,
@@ -435,7 +438,15 @@ function RuleRow({
   }
 
   const setOp = (op: ConditionOperator) =>
-    onChange({ ...rule, op, value: VALUELESS_OPERATORS.has(op) ? '' : rule.value })
+    onChange({
+      ...rule,
+      op,
+      value: isDateOperator(op)
+        ? String(dateRuleDefault(op, isDateOperator(rule.op) ? dateDraftValue(rule.value) : null))
+        : VALUELESS_OPERATORS.has(op)
+          ? ''
+          : rule.value,
+    })
 
   const fieldSelector = (
     <Select
@@ -540,6 +551,7 @@ function RuleRow({
       <div
         className={cn(
           'flex gap-1.5',
+          isDateOperator(rule.op) && 'flex-wrap [&>div]:basis-48',
           rule.field === 'conversation.inbound_address' ? 'flex-col items-stretch' : 'items-center'
         )}
       >
@@ -708,6 +720,16 @@ function AttributeRuleValueEditor({
   if (!isAttributeField(rule.field)) return null
   const key = attributeKeyFromField(rule.field)
   const def = attributeItems.find((d) => d.key === key)
+
+  if (isDateOperator(rule.op)) {
+    return (
+      <DateRuleInput
+        operator={rule.op}
+        value={dateDraftValue(rule.value)}
+        onChange={(value) => onChange({ ...rule, value: String(value) })}
+      />
+    )
+  }
 
   // Preserve a raw value saved before the workspace had a dropdown.
   const unlisted =

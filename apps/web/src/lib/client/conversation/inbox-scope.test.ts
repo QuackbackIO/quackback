@@ -660,3 +660,18 @@ describe('inboxScopeHasRefinements', () => {
     }
   })
 })
+
+it('passes a date refinement to the legacy and unified lists outside saved views', () => {
+  const filter = { key: 'due', operator: 'before', value: 0 } as const
+  const params = { attributeFilters: [filter] }
+  expect(
+    buildListParams({ kind: 'tag', tagId }, 'open', 'all', '', undefined, undefined, params)
+  ).toMatchObject(params)
+  for (const view of ['mine', 'all', 'tickets_all'] as const) {
+    expect(
+      buildInboxListParams({ kind: 'view', view }, 'open', 'all', '', undefined, undefined, {
+        rules: [{ field: 'attribute', ...filter }],
+      })
+    ).toMatchObject(params)
+  }
+})

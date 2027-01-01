@@ -4,6 +4,7 @@ import type { ConversationAttributeFilterParam } from '@/lib/shared/conversation
 import {
   and,
   conversations,
+  conversationAttributeDefinitions,
   conversationTagAssignments,
   conversationTags,
   db,
@@ -12,9 +13,21 @@ import {
   isNotNull,
   isNull,
   sql,
+  tickets,
+  ticketTypes,
 } from '@/lib/server/db'
+import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
+import {
+  ATTRIBUTE_DAY_PATTERN,
+  dateTarget,
+  isDateOperator,
+} from '@/lib/shared/conversation/date-rules'
+import { workspaceDay } from '@/lib/shared/office-hours'
+import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
 
 export interface ViewFilters {
+  /** Both branches of a merged list use the same workspace day. */
+  today?: string
   /** Any selected live label matches. */
   tagIds?: ConversationTagId[]
   source?: string
@@ -65,13 +78,53 @@ function attributeIsSetExpr(v: SQL) {
   return sql`(${v} IS NOT NULL AND ${v} <> 'null'::jsonb AND ${v} <> '""'::jsonb AND ${v} <> '[]'::jsonb)`
 }
 
+export async function viewToday({ attributeFilters, today }: ViewFilters) {
+  if (
+    today ||
+    !attributeFilters?.some((f) => isDateOperator(f.operator) && typeof f.value === 'number')
+  )
+    return today
+  return workspaceDay((await getOfficeHoursSchedule()).timezone, new Date())
+}
+
 export function attributeFilterCondition(
   column: SQLWrapper,
-  { key, operator, value }: ConversationAttributeFilterParam
+  { key, operator, value }: ConversationAttributeFilterParam,
+  today?: string
 ) {
   // Ignore incomplete rules. For complete rules, read the stored value
   // even after a definition has been archived.
   const v = attributeValueExpr(column, key)
+  if (isDateOperator(operator)) {
+    const target = dateTarget(operator, value, today)
+    if (!target) return sql`false`
+    // Bare dates were written before the provenance envelope existed. On a
+    // ticket, a key of its own form is the customer's answer instead.
+    const raw = sql`(${column} -> ${key})`
+    const sources = sql.join(
+      ATTRIBUTE_SOURCES.map((src) => sql`${src}`),
+      sql`, `
+    )
+    const bare =
+      column === conversations.customAttributes
+        ? sql`true`
+        : sql`NOT EXISTS (SELECT 1 FROM ${ticketTypes} WHERE ${ticketTypes.id} = ${tickets.ticketTypeId}
+            AND ${ticketTypes.fields} @> ${JSON.stringify([{ key }])}::jsonb)`
+    const day = sql`substring(CASE WHEN ${raw} ->> 'src' IN (${sources})
+      THEN ${raw} ->> 'v' WHEN ${bare} THEN ${raw} #>> '{}' END from ${ATTRIBUTE_DAY_PATTERN.source})`
+    const dateField = sql`EXISTS (SELECT 1 FROM ${conversationAttributeDefinitions}
+      WHERE key = ${key} AND field_type = 'date')`
+    switch (operator) {
+      case 'before':
+        return and(dateField, sql`${day} < ${target}`)
+      case 'after':
+        return and(dateField, sql`${day} > ${target}`)
+      case 'on':
+        return and(dateField, sql`${day} = ${target}`)
+      case 'in_next_days':
+        return and(dateField, sql`${day} >= ${today} AND ${day} < ${target}`)
+    }
+  }
   switch (operator) {
     case 'is_set':
       return attributeIsSetExpr(v)

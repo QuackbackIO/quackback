@@ -1,3 +1,4 @@
+import { evaluateCondition } from '@/lib/shared/workflows/condition.evaluator'
 import { describe, it, expect } from 'vitest'
 import { createId } from '@quackback/ids'
 import { initialSample, runSample, sampleContext, type Target } from '../sample'
@@ -223,4 +224,14 @@ describe('test with a sample', () => {
       ).status
     ).toBe('filtered')
   })
+})
+
+it('uses the workspace day for a relative date in a sample', () => {
+  const ctx = sampleContext(
+    'conversation.created',
+    { 'conversation.attr.due': '2025-01-01' },
+    'Asia/Tokyo',
+    new Date('2024-12-31T15:00:00Z')
+  )
+  expect(evaluateCondition({ field: 'conversation.attr.due', op: 'on', value: 0 }, ctx)).toBe(true)
 })

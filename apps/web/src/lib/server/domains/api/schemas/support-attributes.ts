@@ -96,7 +96,7 @@ resource('/conversations/{conversationId}/attributes', 'Conversation attributes'
   patch: {
     summary: 'Set or clear a conversation attribute',
     description:
-      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.',
+      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list. Send dates as YYYY-MM-DD.',
     body: setSupportValue,
     data: values,
   },
@@ -113,7 +113,7 @@ resource('/tickets/{ticketId}/attributes', 'Conversation attributes', {
   patch: {
     summary: 'Set or clear a ticket attribute or field answer',
     description:
-      'Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind "field" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues.',
+      'Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind "field" for ticket type answers and use the offered option text. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD.',
     body: setTicketValueSchema,
     data: values.extend({ fieldValues: fieldValues.optional() }),
   },

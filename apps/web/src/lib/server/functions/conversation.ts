@@ -44,10 +44,8 @@ import {
   type CsatInput,
   type ConversationIdInput,
 } from '@/lib/shared/schemas/conversation'
-import {
-  CONVERSATION_SORTS,
-  conversationAttributeFilterSchema,
-} from '@/lib/shared/conversation/views'
+import { CONVERSATION_SORTS } from '@/lib/shared/conversation/views'
+import { conversationAttributeFilterSchema } from '@/lib/shared/conversation/view-rules'
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'

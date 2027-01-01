@@ -39,11 +39,27 @@ import {
   ticketConversations,
   tickets,
   ticketStatuses,
+  ticketTypes,
 } from '@/lib/server/db'
-import { listInboxItemsFn, listInboxItemsSchema } from '@/lib/server/functions/inbox'
+import { listInboxItemsFn } from '@/lib/server/functions/inbox'
+import { listInboxItemsSchema } from '@/lib/shared/schemas/inbox-list'
 // Load both lazy list branches before the first rollback transaction starts.
 import { listConversationsForAgent } from '../../conversation/conversation.query'
 import '../../tickets/ticket.service'
+
+import { evaluateCondition } from '@/lib/shared/workflows/condition.evaluator'
+import { resolveConditionContext } from '../../workflows/condition.context'
+import { audienceConditionSchema } from '../../workflows/workflow.schemas'
+import { createInboxView } from '../../api/inbox-contract'
+import {
+  createView,
+  listViewsForPrincipal,
+} from '../../conversation-views/conversation-views.service'
+
+let timezone = 'UTC'
+vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
+  getOfficeHoursSchedule: async () => ({ enabled: true, timezone, intervals: [] }),
+}))
 
 const fixture = await createDbTestFixture()
 let actor: Actor
@@ -447,5 +463,181 @@ describe('saved views through the unified list', () => {
     expect(first.ids).toEqual(matches.slice(0, 2))
     expect(first.cursor).toBeTruthy()
     expect(await view(rules, 2, first.cursor!)).toEqual({ ids: matches.slice(2), cursor: null })
+  })
+})
+
+describe('workspace date rules', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    timezone = 'UTC'
+  })
+
+  const utc = '2024-03-01T00:00:00Z'
+  it.each([
+    ['before', '2024-03-01', '2024-02-29', true, 'UTC', utc],
+    ['before', 0, '2024-03-01', false, 'UTC', utc],
+    ['after', '2024-02-29', '2024-03-01T00:15:00+14:00', true, 'UTC', utc],
+    ['on', '2024-02-29', '2024-02-29T23:00:00.123-08:00', true, 'UTC', utc],
+    ['on', -1, '2024-02-29', true, 'UTC', utc],
+    ['before', 0, '2024-12-31', true, 'Asia/Tokyo', '2024-12-31T15:00:00Z'],
+    ['before', 0, '2024-12-31', false, 'Asia/Tokyo', '2024-12-31T14:59:59Z'],
+    ['on', 0, '2024-12-31', true, 'America/Los_Angeles', '2025-01-01T07:59:59Z'],
+    ['on', 0, '2025-01-01', true, 'America/Los_Angeles', '2025-01-01T08:00:00Z'],
+    ['on', 1, '2024-04-01', true, 'Europe/London', '2024-03-31T22:59:59Z'],
+    ['after', -1, '2024-11-03', true, 'America/New_York', '2024-11-03T06:30:00Z'],
+    ['in_next_days', 7, '2024-03-01', true, 'UTC', utc],
+    ['in_next_days', 7, '2024-03-07', true, 'UTC', utc],
+    ['in_next_days', 7, '2024-03-08', false, 'UTC', utc],
+    ['in_next_days', 7, '2024-02-29', false, 'UTC', utc],
+    ['on', 0, '', false, 'UTC', utc],
+    ['after', 0, null, false, 'UTC', utc],
+    ['before', 0, undefined, false, 'UTC', utc],
+    ['before', 0, '2023-02-29', false, 'UTC', utc],
+    ['after', 0, '2025-04-31', false, 'UTC', utc],
+    ['on', 0, '2024-03-01T27:00Z', false, 'UTC', utc],
+    ['after', 0, 'oops', false, 'UTC', utc],
+    ['on', 0, { v: '2024-03-01', src: 'workflow', at: utc }, true, 'UTC', utc],
+    ['on', 0, { v: '2024-03-01' }, false, 'UTC', utc],
+  ] as const)(
+    '%s %s against %j in the list and workflow (%s, %s, %s)',
+    async (operator, value, stored, expected, zone, at) => {
+      timezone = zone
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(at))
+      await testDb
+        .insert(conversationAttributeDefinitions)
+        .values({ key: 'due', label: 'Due', fieldType: 'date' })
+      const { conversation } = await seedConversation({})
+      await link(await seedTicket({ requester }), conversation)
+      const customAttributes = { due: stored }
+      const ticket = await officeTicket({
+        due: typeof stored === 'string' ? { v: stored, src: 'teammate', at: utc } : stored,
+      })
+      await testDb
+        .update(conversations)
+        .set({ customAttributes })
+        .where(eq(conversations.id, conversation.id))
+      const ctx = await resolveConditionContext(conversation.id)
+      expect
+        .soft(evaluateCondition({ field: 'conversation.attr.due', op: operator, value }, ctx!))
+        .toBe(expected)
+      const filter = { key: 'due', operator, value }
+      const legacy = await listConversationsForAgent({ attributeFilters: [filter] }, actor)
+      expect.soft(legacy.conversations.some((row) => row.id === conversation.id)).toBe(expected)
+      const page = await view([ticketKind, { field: 'attribute', ...filter }])
+      expect(page.ids.sort()).toEqual(expected ? [conversation.id, ticket.id].sort() : [])
+    }
+  )
+
+  it('does not treat a bare ticket form answer as a workspace date with the same key', async () => {
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'due', label: 'Due', fieldType: 'date' })
+    const [type] = await testDb
+      .insert(ticketTypes)
+      .values({
+        name: 'Request',
+        slug: createId('ticket_type'),
+        category: 'back_office',
+        fields: [
+          {
+            key: 'due',
+            label: 'Due',
+            type: 'date',
+            required: false,
+            visibleToCustomer: true,
+            order: 0,
+          },
+        ],
+      })
+      .returning()
+    const form = await officeTicket({ due: '2024-03-01' })
+    await testDb.update(tickets).set({ ticketTypeId: type.id }).where(eq(tickets.id, form.id))
+    // Without that form field, the bare date is an old workspace value.
+    const old = await officeTicket({ due: '2024-03-01' })
+    expect(
+      (
+        await view([
+          ticketKind,
+          { field: 'attribute', key: 'due', operator: 'on', value: '2024-03-01' },
+        ])
+      ).ids
+    ).toEqual([old.id])
+  })
+
+  it('keeps a relative date in the saved view when the day changes', async () => {
+    const rule = { field: 'attribute', key: 'due', operator: 'before', value: 0 } as const
+    const input = createInboxView.parse({ name: 'Overdue', filters: { rules: [rule] } })
+    const id = await createView(input, requester)
+    const saved = (await listViewsForPrincipal(requester)).find((v) => v.id === id)!
+    expect(saved.filters.rules).toEqual([rule])
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'due', label: 'Due', fieldType: 'date' })
+    const ticket = await officeTicket({ due: { v: '2024-03-01', src: 'teammate', at: utc } })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(utc))
+    expect((await view([ticketKind, ...saved.filters.rules])).ids).toEqual([])
+    vi.setSystemTime(new Date('2024-03-02T00:00:00Z'))
+    expect((await view([ticketKind, ...saved.filters.rules])).ids).toEqual([ticket.id])
+  })
+
+  it.each([
+    undefined,
+    null,
+    true,
+    ['2024-01-01'],
+    1.1,
+    3651,
+    -3651,
+    '7',
+    '2024-02-30',
+    '2024-01-01T00:00Z',
+  ])('rejects invalid date targets %j', (value) => {
+    const rule = { key: 'due', operator: 'before', value }
+    expect(listInboxItemsSchema.safeParse({ facet: 'all', attributeFilters: [rule] }).success).toBe(
+      false
+    )
+    expect(
+      createInboxView.safeParse({
+        name: 'Due',
+        filters: { rules: [{ field: 'attribute', ...rule }] },
+      }).success
+    ).toBe(false)
+    expect(
+      audienceConditionSchema.safeParse({ field: 'conversation.attr.due', op: 'before', value })
+        .success
+    ).toBe(false)
+  })
+
+  it('only allows date operators on workspace attributes and positive windows', async () => {
+    const condition = { field: 'conversation.attr.due', op: 'in_next_days', value: 7 }
+    expect(audienceConditionSchema.safeParse(condition).success).toBe(true)
+    expect(
+      audienceConditionSchema.safeParse({ ...condition, field: 'person.attr.due' }).success
+    ).toBe(false)
+    expect(audienceConditionSchema.safeParse({ ...condition, value: 0 }).success).toBe(false)
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'due', label: 'Due', fieldType: 'text' })
+    const { conversation } = await seedConversation({})
+    const customAttributes = { due: '2024-03-01' }
+    await officeTicket({ due: { v: customAttributes.due, src: 'teammate', at: utc } })
+    await testDb
+      .update(conversations)
+      .set({ customAttributes })
+      .where(eq(conversations.id, conversation.id))
+    const ctx = await resolveConditionContext(conversation.id)
+    expect(evaluateCondition({ ...condition, op: 'on', value: customAttributes.due }, ctx!)).toBe(
+      false
+    )
+    expect(
+      (
+        await view([
+          ticketKind,
+          { field: 'attribute', key: 'due', operator: 'on', value: customAttributes.due },
+        ])
+      ).ids
+    ).toEqual([])
   })
 })

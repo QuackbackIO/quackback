@@ -182,6 +182,22 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     expect(Number.isNaN(Date.parse(stored.at))).toBe(false)
   })
 
+  it.each(['teammate', 'workflow', 'customer', 'ai'] as const)(
+    'stores the written day for %s',
+    async (src) => {
+      await createConversationAttribute({ key: 'due', label: 'Due', fieldType: 'date' })
+      const conversationId = await seedConversation()
+      await setConversationAttribute({ conversationId }, 'due', '2024-02-29T23:45:00-08:00', src)
+      expect((await conversationAttributes(conversationId)).due).toMatchObject({
+        v: '2024-02-29',
+        src,
+      })
+      await expect(
+        setConversationAttribute({ conversationId }, 'due', '2024-02-30', src)
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    }
+  )
+
   it('validates values against the definition type', async () => {
     await createConversationAttribute({ key: 'seats', label: 'Seats', fieldType: 'number' })
     await createConversationAttribute({ key: 'vip', label: 'VIP', fieldType: 'checkbox' })

@@ -60,6 +60,7 @@ import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
 import {
   conversationViewCondition,
   attributeFilterCondition,
+  viewToday,
   type ViewFilters,
 } from '@/lib/server/messages/view-filters'
 import { hasLinkedCustomerTicketSql, type PairedTicketRules } from '@/lib/server/messages/pair-link'
@@ -1722,6 +1723,7 @@ export async function listConversationsForAgent(
   filter: ConversationListFilter = {},
   actor: Actor
 ): Promise<ConversationListPage> {
+  const today = await viewToday(filter)
   const limit = Math.min(filter.limit ?? INBOX_PAGE_SIZE, 100)
   const search = filter.search?.trim()
   // Relevance is the DEFAULT order for a searched list, never an override:
@@ -1927,7 +1929,7 @@ export async function listConversationsForAgent(
         // predicate — spread so an arbitrary number of rules compose without
         // nesting another `and(...)` level.
         ...(filter.attributeFilters ?? []).map((f) =>
-          attributeFilterCondition(conversations.customAttributes, f)
+          attributeFilterCondition(conversations.customAttributes, f, today)
         ),
         // Convergence alias semantics (the Tickets-section scopes): only
         // conversations carrying an active customer-ticket link. EXISTS keeps

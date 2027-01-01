@@ -21,6 +21,14 @@ import type { ConversationViewDTO } from '@/lib/shared/conversation/views'
 
 const ATTRIBUTES = [
   {
+    id: 'attr_due',
+    key: 'due',
+    label: 'Due date',
+    fieldType: 'date',
+    archivedAt: null,
+    options: null,
+  },
+  {
     id: 'attr_issue_type',
     key: 'issue_type',
     label: 'Issue type',
@@ -239,4 +247,33 @@ describe('ConversationViewDialog — conversation attribute rules', () => {
     expect(within(fieldSelect).getByText('retired_key')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Value')).toBeInTheDocument()
   })
+})
+
+it('edits a date relative to today and switches to a fixed day', async () => {
+  renderDialog()
+  await within(ruleSelects()[0]).findByText('Due date')
+  fireEvent.change(ruleSelects()[0], { target: { value: 'attr:due' } })
+  expect(within(ruleSelects()[1]).getByText('is before')).toBeInTheDocument()
+  fireEvent.change(ruleSelects()[1], { target: { value: 'before' } })
+  expect(ruleSelects()[2].value).toBe('today')
+  fireEvent.change(ruleSelects()[2], { target: { value: 'future' } })
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '' } })
+  expect(ruleSelects()[2].value).toBe('future')
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '7' } })
+  expect(screen.getByRole('spinbutton')).toHaveValue(7)
+  fireEvent.change(ruleSelects()[2], { target: { value: 'fixed' } })
+  expect(document.querySelector('input[type="date"]')).toBeInTheDocument()
+})
+
+it('reopens a date window without losing the number of days', async () => {
+  renderDialog({
+    id: 'view_test' as ConversationViewDTO['id'],
+    name: 'Soon',
+    filters: { rules: [{ field: 'attribute', key: 'due', operator: 'in_next_days', value: 7 }] },
+    sort: null,
+    isShared: true,
+    isPinned: false,
+  })
+  await screen.findByText('Due date')
+  expect(screen.getByRole('spinbutton')).toHaveValue(7)
 })

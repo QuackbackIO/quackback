@@ -52,6 +52,9 @@ resource('/inbox/counts', 'Inbox', {
     }),
   },
 })
+const dateRules =
+  'For workspace date attributes, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default. Use in_next_days with 1 to 3650 days including today.'
+
 resource('/inbox-views', 'Inbox', {
   get: {
     summary: 'List visible saved inbox views and pins',
@@ -59,14 +62,19 @@ resource('/inbox-views', 'Inbox', {
   },
   post: {
     summary: 'Save an inbox filter and sort order',
-    description: 'Set isShared explicitly to false to keep the view private.',
+    description: 'Set isShared explicitly to false to keep the view private. ' + dateRules,
     body: createInboxView,
     created: true,
     data: made,
   },
 })
 resource('/inbox-views/{inboxViewId}', 'Inbox', {
-  patch: { summary: 'Update a saved inbox view', body: updateInboxView, data: done },
+  patch: {
+    summary: 'Update a saved inbox view',
+    description: dateRules,
+    body: updateInboxView,
+    data: done,
+  },
   delete: { summary: 'Remove a visible inbox view and its pins', data: done },
 })
 resource('/inbox-views/{inboxViewId}/pin', 'Inbox', {
