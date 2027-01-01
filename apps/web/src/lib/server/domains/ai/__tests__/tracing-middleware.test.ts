@@ -238,6 +238,21 @@ describe('createAssistantTracingMiddleware', () => {
     expect(root.exceptions).toContain(err)
   })
 
+  it('omits bound values from both the status and the recorded exception', () => {
+    const { tracer, spans } = makeTestTracer()
+    const mw = createAssistantTracingMiddleware(ATTRS, tracer)
+    const c = ctx()
+    mw.onStart!(c)
+    mw.onError!(c, {
+      error: new Error('Failed query: select $1\nparams: private-9fb4'),
+      duration: 3,
+    } as ErrorInfo)
+    const root = spans.find((s) => s.name === 'assistant.turn')!
+    expect(root.status?.message).toBe('Failed query: select $1')
+    expect(root.exceptions[0]).toMatchObject({ message: 'Failed query: select $1' })
+    expect((root.exceptions[0] as Error).stack).not.toContain('private-9fb4')
+  })
+
   it('closes an open tool span if the turn ends before onAfterToolCall', () => {
     const { tracer, spans } = makeTestTracer()
     const mw = createAssistantTracingMiddleware(ATTRS, tracer)

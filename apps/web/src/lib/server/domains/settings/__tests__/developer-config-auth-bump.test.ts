@@ -22,17 +22,20 @@ const mockUpdate = vi.fn((..._args: unknown[]) => ({
   set: () => ({ where: () => Promise.resolve() }),
 }))
 
-type SettingsTx = { update: (...args: unknown[]) => unknown }
-
 vi.mock('@/lib/server/db', async (importOriginal) => {
-  const tx: SettingsTx = { update: (...args: unknown[]) => mockUpdate(...args) }
+  const tx = {
+    update: (...args: unknown[]) => mockUpdate(...args),
+    select: () => ({
+      from: () => ({ limit: () => ({ for: async () => [await mockFindFirst()] }) }),
+    }),
+  }
   // Spread the real db module so tables/operators stay current; override only what this suite drives.
   return {
     ...(await importOriginal<typeof import('@/lib/server/db')>()),
     db: {
       query: { settings: { findFirst: (...args: unknown[]) => mockFindFirst(...args) } },
       update: (...args: unknown[]) => mockUpdate(...args),
-      transaction: async (fn: (tx: SettingsTx) => unknown) => fn(tx),
+      transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
     },
     eq: vi.fn(),
   }

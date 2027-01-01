@@ -30,7 +30,8 @@ import {
   updateHelpCenterConfig,
   updatePortalConfig,
 } from './settings.service'
-import type { SettingsFreshness } from './settings.helpers'
+import { parsePortalConfig, writeLockedSettings, type SettingsFreshness } from './settings.helpers'
+import { parseHelpCenterConfig } from './settings.languages'
 import {
   effectiveSectionDomains,
   helpDomainConfig,
@@ -139,13 +140,41 @@ export async function readHostingIfSetUp(): Promise<Hosting | null> {
   return row ? hostingOf(row) : null
 }
 
+/** Whether two entries say the same thing. */
+export function sameSectionDomain(a: SectionDomain | undefined, b: SectionDomain): boolean {
+  return (
+    !!a &&
+    a.hostname === b.hostname &&
+    a.verifiedAt === b.verifiedAt &&
+    (a.unconfirmedSince ?? null) === (b.unconfirmedSince ?? null) &&
+    (a.unconfirmedReason ?? null) === (b.unconfirmedReason ?? null) &&
+    (a.missedAt ?? null) === (b.missedAt ?? null) &&
+    (a.reachWarning?.reason ?? null) === (b.reachWarning?.reason ?? null) &&
+    (a.reachWarning?.since ?? null) === (b.reachWarning?.since ?? null)
+  )
+}
+
 /**
- * Writes the whole map. On a self-hosted server the help center's own setting
- * is kept in step for one release, so a server rolled back still has it.
+ * Change the locked map, or return null to skip a stale check or refused edit.
+ * Keep the legacy help center domain in the same transaction for rollbacks.
  */
-export async function writeSectionDomains(map: SectionDomainMap, hosting: Hosting): Promise<void> {
-  await updatePortalConfig({ sectionDomains: map })
-  if (!hosting.cloud) await updateHelpCenterConfig({ domain: helpDomainConfig(map) })
+export async function writeSectionDomains<T extends SectionDomainMap | null>(
+  hosting: Hosting,
+  change: (current: SectionDomainMap) => T
+): Promise<T> {
+  return writeLockedSettings({}, async (tx, row) => {
+    const current = storedSectionDomains({
+      sectionDomains: parsePortalConfig(row.portalConfig).sectionDomains,
+      legacyHelpDomain: parseHelpCenterConfig(row).domain,
+    })
+    const next = change(current)
+    if (next) {
+      const options = { executor: tx }
+      await updatePortalConfig({ sectionDomains: next }, options)
+      if (!hosting.cloud) await updateHelpCenterConfig({ domain: helpDomainConfig(next) }, options)
+    }
+    return next
+  })
 }
 
 function primaryHost(hosting: Hosting): string | null {
@@ -163,14 +192,14 @@ export async function setSectionDomain(
   hostnameInput: string | null
 ): Promise<SetSectionDomainResult> {
   const hosting = await readHosting()
-  // As stored, so an entry hidden as the primary domain's is kept (`readStoredSectionDomains`).
-  const current = await readStoredSectionDomains('fresh')
 
   if (hostnameInput === null || hostnameInput.trim() === '') {
     // Clearing is always allowed, so a downgraded workspace is never stuck.
-    const next = { ...current }
-    delete next[section]
-    await writeSectionDomains(next, hosting)
+    const next = await writeSectionDomains(hosting, (current) => {
+      const map = { ...current }
+      delete map[section]
+      return map
+    })
     log.info({ section }, 'section domain cleared')
     return { ok: true, sectionDomains: withoutPrimaryHost(next, currentPrimaryHost()) }
   }
@@ -179,15 +208,11 @@ export async function setSectionDomain(
   if (!hostname) {
     return refuse('SECTION_DOMAIN_INVALID', 'Enter a domain name, such as help.acme.com.')
   }
-  const owner = sectionOfHost(hostname, current)
-  if (owner && owner !== section) {
-    return refuse('SECTION_DOMAIN_TAKEN', `${hostname} is already used for another section.`)
-  }
   if (hostname === primaryHost(hosting) || hostname === currentPrimaryHost()) {
     return refuse('SECTION_DOMAIN_PRIMARY', `${hostname} is the primary domain.`)
   }
 
-  let verifiedAt: string | null
+  let verifiedAt: string | null = null
   if (hosting.cloud) {
     if (!hosting.projection) {
       return refuse(
@@ -207,14 +232,22 @@ export async function setSectionDomain(
       return refuse('SECTION_DOMAIN_NOT_CUSTOM', `Add ${hostname} as a custom domain first.`)
     }
     verifiedAt = domain.readiness === 'ready' ? new Date().toISOString() : null
-  } else {
-    // A new hostname has never passed the check; the same one keeps its result.
-    const same = current[section]?.hostname === hostname
-    verifiedAt = same ? (current[section]?.verifiedAt ?? null) : null
   }
 
-  const next: SectionDomainMap = { ...current, [section]: { hostname, verifiedAt } }
-  await writeSectionDomains(next, hosting)
+  const next = await writeSectionDomains(hosting, (current) => {
+    const owner = sectionOfHost(hostname, current)
+    if (owner && owner !== section) return null
+    const stored = current[section]
+    if (!hosting.cloud && stored?.hostname === hostname) {
+      verifiedAt = stored.verifiedAt
+      // Saving again is no check: a failed one stays on record.
+      return current
+    }
+    return { ...current, [section]: { hostname, verifiedAt } }
+  })
+  if (!next) {
+    return refuse('SECTION_DOMAIN_TAKEN', `${hostname} is already used for another section.`)
+  }
   log.info({ section, hostname, verified: verifiedAt !== null }, 'section domain set')
   // The same domain on Settings > Domains; never a reason to report this write as failed.
   const { ensureDomainForCustomDomain } =
@@ -311,7 +344,11 @@ export async function verifySectionDomain(
     )
   }
 
-  const next: SectionDomainMap = { ...current, [section]: checked }
-  await writeSectionDomains(next, hosting)
+  const next = await writeSectionDomains(hosting, (stored) => {
+    if (stored[section]?.hostname !== entry.hostname) return null
+    // A check saved since this one started wins.
+    return sameSectionDomain(stored[section], entry) ? { ...stored, [section]: checked } : stored
+  })
+  if (!next) return refuse('SECTION_DOMAIN_NOT_SET', 'That domain is no longer set.')
   return { ok: true, sectionDomains: withoutPrimaryHost(next, currentPrimaryHost()), status }
 }
