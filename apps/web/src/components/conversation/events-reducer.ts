@@ -217,7 +217,7 @@ export function applyAgentThreadEvent(
         ),
       }
     case 'message_deleted':
-      if (evt.conversationId !== conversationId) return prev
+      if (!('conversationId' in evt) || evt.conversationId !== conversationId) return prev
       return { ...prev, messages: prev.messages.filter((m) => m.id !== evt.messageId) }
     case 'conversation':
       // Keep the open thread in sync with changes another agent made. The agent
@@ -450,17 +450,19 @@ export interface TicketThreadCache {
 /** Apply one ticket-stream event to an open ticket thread's cache. Events for
  *  other tickets (the inbox stream is multiplexed, and a ticket's own stream
  *  only ever carries its own events anyway) and any kind other than
- *  `ticket_message` / `ticket_message_updated` return prev untouched —
+ *  `ticket_message` / `ticket_message_updated` / `message_deleted` return prev untouched —
  *  `ticket_updated`/`ticket_read` have nothing in this cache to patch (see the
  *  type doc above). Ticket-parented reactions/flags don't broadcast yet (see
- *  message.actions.ts); a body edit does, and patches only the body fields so
- *  the viewer's own reaction state is kept. */
+ *  message.actions.ts). Body and delivery updates keep the viewer's own reaction state. */
 export function applyTicketThreadEvent(
   prev: TicketThreadCache | undefined,
   evt: ConversationStreamEvent,
   ticketId: TicketId
 ): TicketThreadCache | undefined {
   if (!prev) return prev
+  if (evt.kind === 'message_deleted' && 'ticketId' in evt && evt.ticketId === ticketId) {
+    return removeThreadMessage(prev, evt.messageId)
+  }
   if (evt.kind === 'ticket_message_updated') {
     if (evt.ticketId !== ticketId) return prev
     return updateThreadMessage(prev, evt.message.id, (m) => ({
@@ -469,8 +471,9 @@ export function applyTicketThreadEvent(
       contentJson: evt.message.contentJson,
       attachments: evt.message.attachments,
       editedAt: evt.message.editedAt ?? null,
+      channelDelivery: evt.message.channelDelivery ?? m.channelDelivery,
       // An edit replaces the sent text, so any pre-translation original is gone.
-      translatedFrom: null,
+      translatedFrom: evt.message.editedAt ? null : m.translatedFrom,
     }))
   }
   if (evt.kind !== 'ticket_message') return prev

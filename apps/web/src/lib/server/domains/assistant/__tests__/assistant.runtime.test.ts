@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { toolDefinition } from '@tanstack/ai'
 import { z } from 'zod'
 import { makeKbArticle } from './kb-fixtures'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockConfig = vi.hoisted(() => ({
   openaiApiKey: 'test-key' as string | undefined,
@@ -3260,6 +3263,21 @@ describe('streamAssistantTurn (AG-UI wire shape)', () => {
     ])
     const finished = chunks.at(-1) as { result?: unknown }
     expect(finished.result).toEqual({ status: 'suppressed' })
+  })
+
+  it('keeps a provider failure out of retry and terminal wire logs', async () => {
+    mockChat.mockImplementation(() =>
+      chunkStream([{ type: 'RUN_ERROR', message: 'private-output' }])
+    )
+    const chunks = await collect({
+      input: { ...baseInput, messages: customerAsks('hi') },
+      wire: WIRE,
+      buildFinalPayload: () => ({}),
+    })
+    expect(chunks.at(-1)).toMatchObject({ type: 'RUN_ERROR', code: 'turn_failed' })
+    expect(lines.join()).toContain('assistant turn attempt failed')
+    expect(lines.join()).toContain('assistant wire turn failed')
+    expect(lines.join()).not.toContain('private-output')
   })
 
   it('terminates with a coded RUN_ERROR (and no RUN_FINISHED) when the turn fails', async () => {

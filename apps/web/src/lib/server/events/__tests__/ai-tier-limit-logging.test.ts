@@ -72,10 +72,16 @@ describe('summary hook', () => {
     expect(h.log.info).toHaveBeenCalledTimes(1)
   })
 
-  it('still logs other errors at error', async () => {
-    h.generateSummary.mockRejectedValue(new Error('boom'))
-    await summaryHook.run(event, {}, {})
-    expect(h.log.error).toHaveBeenCalledTimes(1)
+  it('logs only safe diagnostics for a failed summary', async () => {
+    h.generateSummary.mockRejectedValue(Object.assign(new Error('private prompt'), { status: 429 }))
+    await expect(summaryHook.run(event, {}, {})).resolves.toEqual({ success: true })
+    expect(h.log.error).toHaveBeenCalledWith(
+      {
+        post_id: 'post_1',
+        ai_error: expect.objectContaining({ class: 'rate_limited', status: 429 }),
+      },
+      'summary hook failed'
+    )
   })
 })
 

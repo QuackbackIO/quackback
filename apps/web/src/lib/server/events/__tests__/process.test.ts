@@ -292,6 +292,27 @@ describe('Event processing', () => {
       }
     )
 
+    it('keeps only safe retry fields when a post-merge recheck fails', async () => {
+      const fields = { name: 'APIError', status: 429, code: 'rate_limit_exceeded' }
+      const provider = Object.assign(
+        new Error('private prompt', { cause: new Error('private cause') }),
+        fields,
+        {
+          headers: { authorization: 'private key' },
+        }
+      )
+      sentinels.checkPostForMergeCandidates.mockRejectedValueOnce(provider)
+      const job = makeJob({
+        payload: { hookType: '__post_merge_recheck__', config: { postId: 'post_1' } },
+      })
+      const error = await runHookJob(job).catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toMatchObject({ ...fields, message: 'AI request failed' })
+      expect(error).not.toHaveProperty('cause')
+      expect(error).not.toHaveProperty('headers')
+      expect((error as Error).stack).not.toContain('private')
+    })
+
     it('succeeds silently when hook returns success', async () => {
       const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
       mockGetHook.mockReturnValue(mockHook)

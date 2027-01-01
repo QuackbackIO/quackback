@@ -204,6 +204,7 @@ describe('summarizeTicketOnClose', () => {
     await expect(summarizeTicketOnClose(TICKET_ID, CLOSE)).resolves.toBeUndefined()
     expect(mockInsertValues).not.toHaveBeenCalled()
     expect(mockLogError).toHaveBeenCalled()
+    expect(mockLogError.mock.calls[0][0]).not.toHaveProperty('err')
   })
 
   it('swallows a missing ticket (never throws, writes nothing)', async () => {

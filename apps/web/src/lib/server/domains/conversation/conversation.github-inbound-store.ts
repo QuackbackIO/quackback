@@ -37,6 +37,7 @@ import type { ConversationAuthorInput } from './conversation.types'
 import { githubLoginsMatch } from '@/lib/server/domains/channels/github-thread'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
+import { publishPairMessage, publishPairMessageUpdate } from './conversation.pair'
 import { settleConversationSnooze } from './conversation.sla'
 import { applyVisitorReopenStatus, isHeldInSpam } from './conversation.lifecycle'
 
@@ -284,8 +285,11 @@ export async function publishGitHubInboxMessage(
 ) {
   const { toMessageDTO, loadAuthorAudiences, fallbackAuthor } = await import('./conversation.query')
   const { asAgentMessage } = await import('@/lib/shared/conversation/types')
-  const { publishConversationMessage, publishAgentConversationEvent } =
-    await import('@/lib/server/realtime/conversation-channels')
+  const {
+    publishConversationMessage,
+    publishAgentConversationEvent,
+    publishConversationOnlyEvent,
+  } = await import('@/lib/server/realtime/conversation-channels')
   if (!message.conversationId) return
   const views = message.principalId
     ? (await loadAuthorAudiences([message.principalId])).get(message.principalId)
@@ -294,17 +298,27 @@ export async function publishGitHubInboxMessage(
     views?.customerAuthor ?? (message.principalId ? fallbackAuthor(message.principalId) : null)
   const supportAuthor =
     views?.supportAuthor ?? (message.principalId ? fallbackAuthor(message.principalId) : null)
+  const agent = asAgentMessage(toMessageDTO(message, supportAuthor))
   if (mode === 'created') {
     publishConversationMessage(message.conversationId, {
       visitor: toMessageDTO(message, customerAuthor),
-      agent: asAgentMessage(toMessageDTO(message, supportAuthor)),
+      agent,
     })
+    if (message.metadata?.githubCommentId) await publishPairMessage(agent)
   } else {
     publishAgentConversationEvent({
       kind: 'message_updated',
       conversationId: message.conversationId,
-      message: asAgentMessage(toMessageDTO(message, supportAuthor)),
+      message: agent,
     })
+    if (!message.isInternal) {
+      publishConversationOnlyEvent(message.conversationId, {
+        kind: 'message_edited',
+        conversationId: message.conversationId,
+        message: toMessageDTO(message, customerAuthor),
+      })
+    }
+    await publishPairMessageUpdate(message)
   }
 }
 
