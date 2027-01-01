@@ -47,6 +47,8 @@ vi.mock('../ticket.webhooks', () => ({
   emitTicketReplied: vi.fn().mockResolvedValue(undefined),
   emitTicketNoteAdded: vi.fn().mockResolvedValue(undefined),
   emitTicketExternalStatusChanged: vi.fn().mockResolvedValue(undefined),
+  emitTicketUpdated: vi.fn().mockResolvedValue(undefined),
+  emitTicketPriorityChanged: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../conversation/conversation.webhooks', () => ({
@@ -377,13 +379,8 @@ describe('ticket writes check visibility (real DB, rolled back)', () => {
 
     it('a hidden tracker answers NotFound and cascades nothing', async () => {
       const t = await seedTracker()
-      await testDb
-        .update(tickets)
-        .set({ assigneeTeamId: t.teamY })
-        .where(eq(tickets.id, t.tracker))
-      await expect(setTicketStatus(t.tracker, t.pending, t.actor)).rejects.toMatchObject(
-        NOT_FOUND
-      )
+      await testDb.update(tickets).set({ assigneeTeamId: t.teamY }).where(eq(tickets.id, t.tracker))
+      await expect(setTicketStatus(t.tracker, t.pending, t.actor)).rejects.toMatchObject(NOT_FOUND)
       await expect(
         sendTicketMessage(t.actor, { ticketId: t.tracker, content: 'Acme', replyAll: true })
       ).rejects.toMatchObject(NOT_FOUND)

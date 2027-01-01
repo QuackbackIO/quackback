@@ -17,7 +17,13 @@ import {
   makeTicket,
 } from './ticket-issue-fixture'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { tickets, ticketExternalLinks, integrations, eq } from '@/lib/server/db'
+import {
+  tickets,
+  ticketExternalLinks,
+  integrations,
+  integrationDestinations,
+  eq,
+} from '@/lib/server/db'
 import { ticketLinkContext } from '../ticket-links.service'
 import { setFeatureState } from '@/lib/server/domains/plan-limits/__tests__/feature-states'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
@@ -27,6 +33,14 @@ import {
   listTicketExternalLinks,
   createIssueForTicket,
 } from '../ticket-external-links.service'
+import { unlinkTicketLinksInScope } from '../ticket-external-links.unlink'
+import { getIntegration } from '@/lib/server/integrations'
+import {
+  installationIdentity,
+  syncDestination,
+  syncHash,
+  syncScopeFor,
+} from '@/lib/server/integrations/sync/identity'
 import { jiraIssues } from '@/integrations/jira/server/issues'
 import { listTicketMessages } from '../ticket-message.service'
 import type { Actor } from '@/lib/server/policy/types'
@@ -275,12 +289,13 @@ describe.skipIf(!fixture.available)('ticket-external-links.service (real DB, rol
       expect(link.externalDisplayId).toBe('acme/widgets#77')
       expect(link.externalUrl).toBe('https://github.com/acme/widgets/issues/77')
 
-      // The API received the ticket title + first-message narrative + footer.
+      // The API received the ticket title + first-message narrative + GitHub's footer and marker.
       const [url, init] = fetchSpy.mock.calls[0]
       expect(String(url)).toBe('https://api.github.com/repos/acme/widgets/issues')
       const sent = JSON.parse((init as RequestInit).body as string)
       expect(sent.body).toContain('It breaks when exporting large CSVs.')
-      expect(sent.body).toContain('Created from Quackback ticket')
+      expect(sent.body).toContain('[View in Quackback](')
+      expect(sent.body).toContain(`<!-- quackback:ticket-issue ticketId=${ticketId} integrationId=`)
 
       const page = await listTicketMessages(ticketId, { includeInternal: true })
       const note = page.messages.find((m) => m.systemEvent?.kind === 'external_linked')
@@ -376,7 +391,7 @@ describe.skipIf(!fixture.available)('ticket-external-links.service (real DB, rol
         body: string
       }
       expect(sent.body).not.toContain('PRIVATE')
-      expect(sent.body).toContain('Created from Quackback ticket')
+      expect(sent.body).toContain('[View in Quackback](')
     } finally {
       fetchSpy.mockRestore()
     }
@@ -533,6 +548,171 @@ describe.skipIf(!fixture.available)('ticket-external-links.service (real DB, rol
 
     const links = await listTicketExternalLinks(ticketId)
     expect(links.map((l) => l.externalId).sort()).toEqual(['1', '2'])
+  })
+
+  describe('with several repositories', () => {
+    async function seedRepositories() {
+      const integration = await seedGitHubIntegration()
+      const rows = await testDb
+        .insert(integrationDestinations)
+        .values([
+          { integrationId: integration.id, kind: 'repo', externalId: 'acme/widgets' },
+          { integrationId: integration.id, kind: 'repo', externalId: 'acme/gadgets' },
+          {
+            integrationId: integration.id,
+            kind: 'repo',
+            externalId: 'acme/archive',
+            enabled: false,
+          },
+          {
+            integrationId: integration.id,
+            kind: 'repo',
+            externalId: 'acme/reports',
+            config: { direction: 'inbound' },
+          },
+        ])
+        .returning()
+      const byName = Object.fromEntries(rows.map((row) => [row.externalId, row]))
+      return { integration, byName }
+    }
+    const scopeOf = (integration: typeof integrations.$inferSelect, repository: string) =>
+      syncScopeFor(integration, { channelId: repository }, getIntegration('github'))
+
+    it('links in the repository the reference names, keeping the default scope unchanged', async () => {
+      await seedSettings()
+      await seedDefaultStatus()
+      const { integration, byName } = await seedRepositories()
+      const actor = await seedActor()
+      const ticketId = await makeTicket(actor)
+
+      await linkTicketToIssue(ticketId, 'acme/gadgets#5', actor)
+      await linkTicketToIssue(
+        ticketId,
+        'acme/widgets#5',
+        actor,
+        'github',
+        undefined,
+        byName['acme/widgets'].id
+      )
+
+      const rows = await testDb
+        .select()
+        .from(ticketExternalLinks)
+        .where(eq(ticketExternalLinks.ticketId, ticketId))
+      const scopes = Object.fromEntries(rows.map((r) => [r.externalDisplayId, r.syncScope]))
+      expect(scopes['acme/gadgets#5']).toBe(scopeOf(integration, 'acme/gadgets'))
+      // The default repository's links keep the scope every link made before
+      // repositories had rows carries.
+      expect(scopes['acme/widgets#5']).toBe(
+        `${installationIdentity(integration)}:${syncHash(syncDestination({ channelId: 'acme/widgets' }, integration.config as Record<string, unknown>, getIntegration('github')))}`
+      )
+    })
+
+    it('refuses a repository it does not sync, a switched-off one, or a mismatch', async () => {
+      await seedSettings()
+      await seedDefaultStatus()
+      const { byName } = await seedRepositories()
+      const actor = await seedActor()
+      const ticketId = await makeTicket(actor)
+
+      await expect(linkTicketToIssue(ticketId, 'evil/repo#1', actor)).rejects.toThrow(
+        /connected repository/
+      )
+      await expect(linkTicketToIssue(ticketId, 'acme/archive#1', actor)).rejects.toThrow(
+        /connected repository/
+      )
+      await expect(
+        linkTicketToIssue(
+          ticketId,
+          'acme/gadgets#1',
+          actor,
+          'github',
+          undefined,
+          byName['acme/widgets'].id
+        )
+      ).rejects.toThrow(/different repository/)
+    })
+
+    it('creates the issue in the chosen repository, or the default one', async () => {
+      await seedSettings()
+      await seedDefaultStatus()
+      const { integration, byName } = await seedRepositories()
+      await testDb
+        .update(integrations)
+        .set({ secrets: 'encrypted-blob' })
+        .where(eq(integrations.id, integration.id))
+      const actor = await seedActor()
+      const chosen = await makeTicket(actor)
+      const fallback = await makeTicket(actor)
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+        Response.json(
+          {
+            number: 9,
+            html_url: `${String(input).replace('api.github.com/repos', 'github.com')}/9`,
+          },
+          { status: 201 }
+        )
+      )
+      try {
+        const queued = await createIssueForTicket(chosen, 'github', actor, {
+          destinationId: byName['acme/gadgets'].id,
+        })
+        await runIntegrationSync(syncTestJob(queued.operationId))
+        const created = await createAndRun(fallback, actor)
+
+        expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
+          'https://api.github.com/repos/acme/gadgets/issues',
+          'https://api.github.com/repos/acme/widgets/issues',
+        ])
+        const [link] = await testDb
+          .select()
+          .from(ticketExternalLinks)
+          .where(eq(ticketExternalLinks.ticketId, chosen))
+        expect(link).toMatchObject({
+          externalDisplayId: 'acme/gadgets#9',
+          syncScope: scopeOf(integration, 'acme/gadgets'),
+        })
+        expect(created.externalDisplayId).toBe('acme/widgets#9')
+      } finally {
+        fetchSpy.mockRestore()
+      }
+    })
+
+    it('refuses to create in a repository that only receives or is switched off', async () => {
+      await seedSettings()
+      await seedDefaultStatus()
+      const { byName } = await seedRepositories()
+      const actor = await seedActor()
+      const ticketId = await makeTicket(actor)
+
+      for (const name of ['acme/reports', 'acme/archive'])
+        await expect(
+          createIssueForTicket(ticketId, 'github', actor, { destinationId: byName[name].id })
+        ).rejects.toThrow(/does not take new issues/)
+    })
+
+    it('unlinks every ticket link made on one repository, each with a note', async () => {
+      await seedSettings()
+      await seedDefaultStatus()
+      const { integration } = await seedRepositories()
+      const actor = await seedActor()
+      const ticketId = await makeTicket(actor)
+      await linkTicketToIssue(ticketId, 'acme/gadgets#1', actor)
+      await linkTicketToIssue(ticketId, 'acme/widgets#1', actor)
+
+      expect(
+        await unlinkTicketLinksInScope(integration.id, scopeOf(integration, 'acme/gadgets'))
+      ).toBe(1)
+      expect((await listTicketExternalLinks(ticketId)).map((l) => l.externalDisplayId)).toEqual([
+        'acme/widgets#1',
+      ])
+      const page = await listTicketMessages(ticketId, { includeInternal: true })
+      expect(
+        page.messages
+          .filter((m) => m.systemEvent?.kind === 'external_unlinked')
+          .map((m) => m.content)
+      ).toEqual(['Unlinked GitHub issue acme/gadgets#1'])
+    })
   })
 })
 

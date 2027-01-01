@@ -121,7 +121,7 @@ describe('GET /settings/email/switches', () => {
     const response = await get()
     expect(response.status).toBe(200)
     const rows = (await response.json()).data as Array<{ id: string; canChange: boolean }>
-    expect(rows).toHaveLength(37)
+    expect(rows).toHaveLength(38)
     expect(rows).toContainEqual(
       expect.objectContaining({ id: 'support.workflow_message', mode: 'switch', on: true })
     )

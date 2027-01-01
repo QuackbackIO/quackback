@@ -61,7 +61,11 @@ async function visibleComments(ids: PostCommentId[]) {
 async function visibleMessages(ids: ConversationMessageId[]) {
   const rows = ids.length
     ? await db
-        .select({ id: conversationMessages.id, parent: conversationMessages.conversationId })
+        .select({
+          id: conversationMessages.id,
+          conversationId: conversationMessages.conversationId,
+          ticketId: conversationMessages.ticketId,
+        })
         .from(conversationMessages)
         .where(
           and(
@@ -73,9 +77,14 @@ async function visibleMessages(ids: ConversationMessageId[]) {
           )
         )
     : []
-  const parents = new Map<string, ConversationId>()
-  for (const row of rows) if (row.parent) parents.set(row.id, row.parent)
-  return parents
+  const conversationOf = new Map<string, ConversationId>()
+  // A reply on a ticket's own thread is the ticket's to show.
+  const ticketOf = new Map<string, TicketId>()
+  for (const row of rows) {
+    if (row.ticketId) ticketOf.set(row.id, row.ticketId)
+    else if (row.conversationId) conversationOf.set(row.id, row.conversationId)
+  }
+  return { conversationOf, ticketOf }
 }
 
 async function visibleConversations(ids: ConversationId[], actor: Actor) {
@@ -137,8 +146,11 @@ export async function linkedSyncSources(
   }
   const comments = await visibleComments(ids<PostCommentId>('comment'))
   const messages = await visibleMessages(ids<ConversationMessageId>('message'))
-  const ticketRows = await visibleTickets(ids<TicketId>('ticket'), actor)
-  const chats = await visibleConversations(ids('conversation', messages.values()), actor)
+  const ticketRows = await visibleTickets(ids('ticket', messages.ticketOf.values()), actor)
+  const chats = await visibleConversations(
+    ids('conversation', messages.conversationOf.values()),
+    actor
+  )
   const feedback = await visiblePosts(ids('post', comments.values()), actor)
   return operations.map((op) => {
     const id = op.sourceId
@@ -148,7 +160,9 @@ export async function linkedSyncSources(
       case 'conversation':
         return chats.get(id) ?? null
       case 'message': {
-        const parent = messages.get(id)
+        const ticket = messages.ticketOf.get(id)
+        if (ticket) return ticketRows.get(ticket) ?? null
+        const parent = messages.conversationOf.get(id)
         return parent ? (chats.get(parent) ?? null) : null
       }
       case 'post':

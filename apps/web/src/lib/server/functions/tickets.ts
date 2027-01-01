@@ -54,7 +54,12 @@ import { conversationIdSchema } from '@/lib/server/domains/assistant/conversatio
 import {
   ticketAttachmentSchema,
   createMyTicketSchema,
+  ticketIdSchema,
+  ticketColleaguesSchema,
+  shareMyTicketSchema,
+  removeMyTicketShareSchema,
   type CreateMyTicketInput,
+  type ShareMyTicketInput,
 } from '@/lib/shared/schemas/tickets'
 
 const ticketTypeSchema = z.enum(TICKET_TYPES)
@@ -76,6 +81,8 @@ const listTicketsSchema = z.object({
   teamId: z.string().optional(),
   requesterPrincipalId: z.string().optional(),
   companyId: z.string().optional(),
+  // Only the tickets the caller watches.
+  watching: z.boolean().optional(),
   search: z.string().optional(),
   sort: z.enum(['recent', 'oldest', 'created', 'priority', 'sla', 'waiting']).optional(),
   cursor: z.string().optional(),
@@ -114,6 +121,7 @@ export const listTicketsFn = createServerFn({ method: 'GET' })
         data.companyId && isValidTypeId(data.companyId, 'company')
           ? (data.companyId as CompanyId)
           : undefined,
+      watcherPrincipalId: data.watching ? (ctx.principal.id as PrincipalId) : undefined,
       search: data.search,
       sort: data.sort,
       cursor:
@@ -311,6 +319,15 @@ export const setTicketPriorityFn = createServerFn({ method: 'POST' })
     return setTicketPriority(data.ticketId as TicketId, data.priority, actor)
   })
 
+export const setTicketTitleFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ ticketId: z.string(), title: z.string().trim().min(1).max(300) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_SET_STATUS })
+    const actor = await policyActorFromAuth(ctx)
+    const { setTicketTitle } = await import('@/lib/server/domains/tickets/ticket.service')
+    return setTicketTitle(data.ticketId as TicketId, data.title, actor)
+  })
+
 // ---------------------------------------------------------------------------
 // Bulk mutation (support platform §4.6, ticket axis — mirrors
 // bulkUpdateConversationsFn's contract in functions/conversation.ts)
@@ -433,6 +450,8 @@ export const linkTicketIssueFn = createServerFn({ method: 'POST' })
       issue: z.string().trim().min(1).max(500),
       scope: z.string().max(200).optional(),
       integrationType: z.string().min(1).max(50).default('github'),
+      /** For a tracker serving several repositories: the one the issue must belong to. */
+      destinationId: z.string().max(100).optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -445,7 +464,8 @@ export const linkTicketIssueFn = createServerFn({ method: 'POST' })
       data.issue,
       actor,
       data.integrationType,
-      data.scope
+      data.scope,
+      data.destinationId
     )
   })
 
@@ -459,6 +479,8 @@ export const createTicketIssueFn = createServerFn({ method: 'POST' })
       integrationType: z.string().min(1).max(50),
       title: z.string().trim().min(1).max(200).optional(),
       scope: z.string().max(200).optional(),
+      /** For a tracker serving several repositories: where to create it (default: the default one). */
+      destinationId: z.string().max(100).optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -467,6 +489,19 @@ export const createTicketIssueFn = createServerFn({ method: 'POST' })
     const { createIssueForTicket } =
       await import('@/lib/server/domains/tickets/ticket-external-links.service')
     return createIssueForTicket(data.ticketId as TicketId, data.integrationType, actor, data)
+  })
+
+/** Resync a ticket with its linked issues: replies with no comment yet go
+ *  out, the issues' comments not on the ticket yet come in (forward only;
+ *  see ticket-sync.ts). Gated on TICKET_ASSIGN, like the links themselves;
+ *  the ticket must be visible to the caller. */
+export const syncTicketIntegrationsFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ ticketId: z.string().max(100) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
+    const actor = await policyActorFromAuth(ctx)
+    const { syncTicketIntegrations } = await import('@/lib/server/integrations/ticket-sync')
+    return syncTicketIntegrations(data.ticketId as TicketId, actor)
   })
 
 /** Remove a ticket's tracker issue link. Gated on TICKET_ASSIGN. */
@@ -841,8 +876,10 @@ export const searchTicketsFn = createServerFn({ method: 'GET' })
 // Ticket watchers (subscriptions). Agent side gates on TICKET_VIEW +
 // assertTicketVisible (watching is a read-side self-action — same visibility
 // as reading the ticket); managing OTHER watchers gates on TICKET_ASSIGN, the
-// established "manage this ticket's associations" permission. Requester side
-// is ownership-gated in requester.service, mirroring the fns above.
+// established "manage this ticket's associations" permission. The rules live
+// in ticket-watchers.service, shared with the REST API and the MCP tools.
+// Requester side is ownership-gated in requester.service, mirroring the fns
+// above.
 // ---------------------------------------------------------------------------
 
 /** The caller's principal id, or refuse — watch state is per-principal. */
@@ -868,11 +905,9 @@ export const watchTicketFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
     const actor = await policyActorFromAuth(ctx)
-    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
-    await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { subscribeToTicket } =
-      await import('@/lib/server/domains/tickets/ticket-subscription.service')
-    await subscribeToTicket(requireSelfPrincipal(actor), data.ticketId as TicketId, 'manual')
+    const { watchTicketForSelf } =
+      await import('@/lib/server/domains/tickets/ticket-watchers.service')
+    await watchTicketForSelf(data.ticketId as TicketId, actor)
   })
 
 export const unwatchTicketFn = createServerFn({ method: 'POST' })
@@ -880,11 +915,9 @@ export const unwatchTicketFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
     const actor = await policyActorFromAuth(ctx)
-    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
-    await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { unsubscribeFromTicket } =
-      await import('@/lib/server/domains/tickets/ticket-subscription.service')
-    await unsubscribeFromTicket(requireSelfPrincipal(actor), data.ticketId as TicketId)
+    const { unwatchTicketForSelf } =
+      await import('@/lib/server/domains/tickets/ticket-watchers.service')
+    await unwatchTicketForSelf(data.ticketId as TicketId, actor)
   })
 
 export const muteTicketFn = createServerFn({ method: 'POST' })
@@ -916,11 +949,9 @@ export const listTicketWatchersFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
     const actor = await policyActorFromAuth(ctx)
-    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
-    await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { listTicketWatchers } =
-      await import('@/lib/server/domains/tickets/ticket-subscription.service')
-    return listTicketWatchers(data.ticketId as TicketId)
+    const { listWatchersOfTicket } =
+      await import('@/lib/server/domains/tickets/ticket-watchers.service')
+    return listWatchersOfTicket(data.ticketId as TicketId, actor)
   })
 
 export const listEligibleTicketWatcherIdsFn = createServerFn({ method: 'GET' })
@@ -941,11 +972,9 @@ export const adminAddTicketWatcherFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
     const actor = await policyActorFromAuth(ctx)
-    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
-    await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { addManualTicketWatcher } =
-      await import('@/lib/server/domains/tickets/ticket-subscription.service')
-    await addManualTicketWatcher(data.principalId as PrincipalId, data.ticketId as TicketId)
+    const { addTicketWatcher } =
+      await import('@/lib/server/domains/tickets/ticket-watchers.service')
+    await addTicketWatcher(data.ticketId as TicketId, data.principalId as PrincipalId, actor)
   })
 
 export const adminRemoveTicketWatcherFn = createServerFn({ method: 'POST' })
@@ -953,11 +982,9 @@ export const adminRemoveTicketWatcherFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_ASSIGN })
     const actor = await policyActorFromAuth(ctx)
-    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
-    await assertTicketVisible(data.ticketId as TicketId, actor)
-    const { unsubscribeFromTicket } =
-      await import('@/lib/server/domains/tickets/ticket-subscription.service')
-    await unsubscribeFromTicket(data.principalId as PrincipalId, data.ticketId as TicketId)
+    const { removeTicketWatcher } =
+      await import('@/lib/server/domains/tickets/ticket-watchers.service')
+    await removeTicketWatcher(data.ticketId as TicketId, data.principalId as PrincipalId, actor)
   })
 
 // Requester side (portal): ownership-gated in requester.service, flag-gated
@@ -1006,12 +1033,14 @@ export const runGetConversationLinkedTicket = createServerOnlyFn(
     const { isSupportTicketsEnabled } =
       await import('@/lib/server/domains/settings/settings.support')
     if (!(await isSupportTicketsEnabled())) return null
-    const { getRequesterTicketForConversation } =
-      await import('@/lib/server/domains/tickets/requester.service')
-    return getRequesterTicketForConversation(
+    // The requester's own ticket, or one shared with the caller.
+    const { getCustomerTicketForConversation } =
+      await import('@/lib/server/domains/tickets/customer-ticket-sharing.service')
+    const linked = await getCustomerTicketForConversation(
       data.conversationId as ConversationId,
       ctx.principal.id
     )
+    return linked?.ticket ?? null
   }
 )
 
@@ -1117,6 +1146,134 @@ export const unwatchMyTicketFn = createServerFn({ method: 'POST' })
   .validator(z.object({ ticketId: z.string() }))
   .handler(async ({ data }) => {
     return runUnwatchMyTicket(await requireAuth(), data)
+  })
+
+// ---------------------------------------------------------------------------
+// Sharing, customer side (ticket-sharing.service): who is on a ticket the
+// caller can see, the colleagues the requester may share it with, sharing,
+// and taking someone off (yourself, to leave). Ownership- or share-gated in
+// the service, flag-gated here like the other requester fns.
+// ---------------------------------------------------------------------------
+
+export const runGetMyTicketSharing = createServerOnlyFn(async function runGetMyTicketSharing(
+  ctx: Awaited<ReturnType<typeof requireAuth>>,
+  data: { ticketId: string }
+) {
+  await requireSupportTicketsEnabled()
+  const actor = await policyActorFromAuth(ctx)
+  const { getTicketSharing } =
+    await import('@/lib/server/domains/tickets/customer-ticket-sharing.service')
+  return getTicketSharing(actor, data.ticketId as TicketId)
+})
+
+export const getMyTicketSharingFn = createServerFn({ method: 'GET' })
+  .validator(ticketIdSchema)
+  .handler(async ({ data }) => {
+    return runGetMyTicketSharing(await requireAuth(), data)
+  })
+
+export const runListMyTicketColleagues = createServerOnlyFn(
+  async function runListMyTicketColleagues(
+    ctx: Awaited<ReturnType<typeof requireAuth>>,
+    data: { ticketId: string; query?: string }
+  ) {
+    await requireSupportTicketsEnabled()
+    const actor = await policyActorFromAuth(ctx)
+    const { listShareableColleagues } =
+      await import('@/lib/server/domains/tickets/customer-ticket-sharing.service')
+    return {
+      colleagues: await listShareableColleagues(actor, data.ticketId as TicketId, data.query),
+    }
+  }
+)
+
+export const listMyTicketColleaguesFn = createServerFn({ method: 'GET' })
+  .validator(ticketColleaguesSchema)
+  .handler(async ({ data }) => {
+    return runListMyTicketColleagues(await requireAuth(), data)
+  })
+
+export const runShareMyTicket = createServerOnlyFn(async function runShareMyTicket(
+  ctx: Awaited<ReturnType<typeof requireAuth>>,
+  data: ShareMyTicketInput
+) {
+  await requireSupportTicketsEnabled()
+  const actor = await policyActorFromAuth(ctx)
+  const { shareTicketWithColleague } =
+    await import('@/lib/server/domains/tickets/customer-ticket-sharing.service')
+  const target = data.principalId
+    ? { principalId: data.principalId as PrincipalId }
+    : { email: data.email ?? '' }
+  return shareTicketWithColleague(actor, data.ticketId as TicketId, target, {
+    actorDisplayName: ctx.user.name,
+  })
+})
+
+export const shareMyTicketFn = createServerFn({ method: 'POST' })
+  .validator(shareMyTicketSchema)
+  .handler(async ({ data }) => {
+    return runShareMyTicket(await requireAuth(), data)
+  })
+
+export const runRemoveMyTicketShare = createServerOnlyFn(async function runRemoveMyTicketShare(
+  ctx: Awaited<ReturnType<typeof requireAuth>>,
+  data: { ticketId: string; principalId: string }
+) {
+  await requireSupportTicketsEnabled()
+  const actor = await policyActorFromAuth(ctx)
+  const { removeTicketShare } =
+    await import('@/lib/server/domains/tickets/customer-ticket-sharing.service')
+  return removeTicketShare(actor, data.ticketId as TicketId, data.principalId as PrincipalId, {
+    actorDisplayName: ctx.user.name,
+  })
+})
+
+export const removeMyTicketShareFn = createServerFn({ method: 'POST' })
+  .validator(removeMyTicketShareSchema)
+  .handler(async ({ data }) => {
+    return runRemoveMyTicketShare(await requireAuth(), data)
+  })
+
+// Sharing, team side: the customers a ticket is shared with, and sharing by
+// email (ticket.reply on a ticket the caller can see, enforced in the service).
+
+export const listTicketParticipantsFn = createServerFn({ method: 'GET' })
+  .validator(ticketIdSchema)
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
+    const actor = await policyActorFromAuth(ctx)
+    const { listTicketParticipants } =
+      await import('@/lib/server/domains/tickets/ticket-sharing.service')
+    return { participants: await listTicketParticipants(data.ticketId as TicketId, actor) }
+  })
+
+export const addTicketParticipantFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ ticketId: z.string(), email: z.string().email().max(320) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_REPLY })
+    const actor = await policyActorFromAuth(ctx)
+    const { addTicketParticipantByEmail } =
+      await import('@/lib/server/domains/tickets/ticket-sharing.service')
+    return addTicketParticipantByEmail(data.ticketId as TicketId, data.email, actor, {
+      actorDisplayName: ctx.user.name,
+    })
+  })
+
+export const removeTicketParticipantFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ ticketId: z.string(), principalId: z.string() }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_REPLY })
+    const actor = await policyActorFromAuth(ctx)
+    const { removeTicketParticipant } =
+      await import('@/lib/server/domains/tickets/ticket-sharing.service')
+    return removeTicketParticipant(
+      data.ticketId as TicketId,
+      data.principalId as PrincipalId,
+      actor,
+      {
+        actorDisplayName: ctx.user.name,
+      }
+    )
   })
 
 export const searchTicketIssuesFn = createServerFn({ method: 'POST' })

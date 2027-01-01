@@ -181,7 +181,8 @@ export async function applyInboundStatus(
       op.sourceId as PostId,
       normaliseStatusRules(config),
       integration.principalId,
-      external
+      external,
+      result.fallbackStatus
     )
   } else {
     const { applySyncedTicketStatus } =
@@ -191,7 +192,8 @@ export async function applyInboundStatus(
       op.sourceId as TicketId,
       resolveTicketStatusMapping(
         result.externalStatus,
-        config.ticketStatusMappings as StatusMappings | undefined
+        config.ticketStatusMappings as StatusMappings | undefined,
+        result.fallbackStatus
       ),
       integration.principalId,
       external,

@@ -809,10 +809,9 @@ the background, and its retry may overlap it, which the reactions tolerate
 because their writes are guarded on the state they read.
 
 `event-reactions` (SLA clocks, pair-ticket reopen, ticket first response,
-CSAT confirm) runs one job
-at a time per worker process, claimed in enqueue order, so in the common case
-its reactions apply in event order. That is all it guarantees. The order is
-not global:
+CSAT confirm, GitHub issue state) runs one job at a time per worker process,
+claimed in enqueue order, so in the common case its reactions apply in event
+order. That is all it guarantees. The order is not global:
 
 - a failed job is retried with `run_at = now() + backoff`, behind later jobs;
 - two replicas can each run one job at once;
@@ -857,6 +856,9 @@ relying on it:
   writes only on the status it read.
 - The CSAT confirm acts only on the involvement the rating was given about,
   the one open when it was submitted.
+- The GitHub issue state closes or reopens the issue of a ticket opened from
+  it only while the ticket still stands where the event left it (closed, or
+  not), read from the row.
 - SLA clocks normally ignore events before the current policy application
   (`appliedAt`). After an AI handoff, response clocks also count messages
   since the handoff (`responsesSince`) that were still visible when the

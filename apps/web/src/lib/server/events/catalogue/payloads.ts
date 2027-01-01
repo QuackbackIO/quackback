@@ -148,6 +148,16 @@ export const P = {
     ownerPrincipalId: id,
     previousOwnerPrincipalId: nullableStr,
   }),
+  'post.subscriber_added': z.looseObject({
+    post: postRef,
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
+  'post.subscriber_removed': z.looseObject({
+    post: postRef,
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
   // comment family
   'comment.created': z.looseObject({
     comment: commentData,
@@ -445,6 +455,60 @@ export const P = {
     externalUrl: nullableStr,
     externalStatus: z.string(),
     transition: z.enum(['closed', 'reopened']).nullable(),
+  }),
+  'ticket.subscriber_added': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
+  'ticket.subscriber_removed': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
+  'ticket.updated': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    previousTitle: z.string(),
+    changedKeys: z.array(z.string()),
+  }),
+  'ticket.priority_changed': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    previousPriority: z.string(),
+    newPriority: z.string(),
+  }),
+  'ticket.reply_updated': z.looseObject({
+    ticket: ticketRef,
+    messageId: id,
+    content: z.string(),
+    attachments: z.array(attachment).nullable(),
+    senderType: z.enum(['agent', 'visitor']),
+    title: z.string(),
+    authorName: nullableStr,
+    editedAt: z.string(),
+  }),
+  'ticket.reply_deleted': z.looseObject({
+    ticket: ticketRef,
+    messageId: id,
+    senderType: z.enum(['agent', 'visitor']),
+    title: z.string(),
+  }),
+  'ticket.attachment_added': z.looseObject({
+    ticket: ticketRef,
+    messageId: id,
+    senderType: z.enum(['agent', 'visitor']),
+    title: z.string(),
+    attachment,
+  }),
+  'ticket.attachment_removed': z.looseObject({
+    ticket: ticketRef,
+    messageId: id,
+    senderType: z.enum(['agent', 'visitor']),
+    title: z.string(),
+    attachment,
   }),
   // assistant + sla
   'assistant.handed_off': z.looseObject({ conversationId: id, reason: z.string() }),

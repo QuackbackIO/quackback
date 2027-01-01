@@ -74,6 +74,13 @@ export const NOTIFICATION_CATALOG: readonly NotificationTypeMeta[] = [
     surfaces: ['admin', 'portal'],
   },
   {
+    type: 'post_subscriber_added',
+    label: 'Subscribed to a post',
+    description: 'A teammate subscribes you to a post',
+    group: 'feedback',
+    surfaces: ['admin', 'portal'],
+  },
+  {
     type: 'post_moderated',
     label: 'Post reviewed',
     description: 'The team publishes or declines a post or comment you wrote',
@@ -154,6 +161,13 @@ export const NOTIFICATION_CATALOG: readonly NotificationTypeMeta[] = [
     group: 'support',
     surfaces: ['admin'],
     channels: IN_APP_ONLY,
+  },
+  {
+    type: 'ticket_subscriber_added',
+    label: 'Added as a ticket watcher',
+    description: 'A teammate adds you as a watcher on a ticket',
+    group: 'support',
+    surfaces: ['admin'],
   },
   {
     type: 'ticket_created',

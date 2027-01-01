@@ -65,10 +65,12 @@ import {
   maintenanceWindow,
 } from '@/lib/server/email/email-labels'
 
-/** The event types whose email is one of the seven ticket-lifecycle kinds. */
+/** The event types whose email is one of the eight ticket-lifecycle kinds. */
 const TICKET_EMAIL_EVENT_TYPES = new Set<string>([
   'ticket.created',
   'ticket.replied',
+  // A customer ticket shared with someone (kind 'shared').
+  'ticket.subscriber_added',
   'ticket.status_changed',
   'ticket.assigned',
   'sla.approaching_breach',
@@ -521,7 +523,7 @@ async function deliverEmail(
         ...sender,
       })
     } else if (TICKET_EMAIL_EVENT_TYPES.has(event.type)) {
-      // All six ticket/SLA event types map onto sendTicketEventEmail; the
+      // Every ticket/SLA event type here maps onto sendTicketEventEmail; the
       // per-recipient config already carries the copy `kind`, CTA, per-team
       // From, and reply-by-email Reply-To, so the hook only computes threading.
       const t = config as TicketEmailConfig

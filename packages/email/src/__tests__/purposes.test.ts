@@ -108,6 +108,7 @@ describe('email purposes registry', () => {
     expect(ticketEmailPurpose('assigned_team', 'team')).toBe('tickets.assigned')
     expect(ticketEmailPurpose('sla_warning', 'team')).toBe('support.sla_warning')
     expect(ticketEmailPurpose('sla_breach', 'team')).toBe('support.sla_breach')
+    expect(ticketEmailPurpose('shared', 'customers')).toBe('tickets.shared')
   })
 
   it('gives every purpose one audience', () => {

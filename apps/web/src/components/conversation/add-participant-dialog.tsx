@@ -6,6 +6,10 @@
  * next send. The dialog lists the customers currently added, so a repeat add
  * is visible rather than silently idempotent and every row carries its own
  * remove affordance.
+ *
+ * On a conversation that is a customer ticket's thread, adding someone shares
+ * the ticket with them (ticket-sharing.service): they also see and reply on the
+ * thread in the portal and the widget, and follow the ticket. The copy says so.
  */
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { memo, useState } from 'react'
@@ -23,6 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { formatTicketNumber } from '@/lib/shared/tickets'
 import {
   addConversationParticipantFn,
   removeConversationParticipantFn,
@@ -34,12 +39,17 @@ export const AddParticipantDialog = memo(function AddParticipantDialog({
   open,
   onOpenChange,
   conversationId,
+  sharedTicketNumber,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   conversationId: ConversationId
+  /** Set when the conversation is a customer ticket's thread: adding someone
+   *  shares the ticket with them. */
+  sharedTicketNumber?: number | null
 }) {
   const intl = useOptionalIntl()
+  const ticketLabel = sharedTicketNumber != null ? formatTicketNumber(sharedTicketNumber) : null
   const [email, setEmail] = useState('')
   const [pending, setPending] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
@@ -57,10 +67,18 @@ export const AddParticipantDialog = memo(function AddParticipantDialog({
     try {
       await addConversationParticipantFn({ data: { conversationId, email: trimmed } })
       toast.success(
-        intl.formatMessage({
-          id: 'admin.inbox.addParticipantDialog.customerAddedTheyWill',
-          defaultMessage: 'Customer added. They will receive future replies by email.',
-        })
+        ticketLabel
+          ? intl.formatMessage(
+              {
+                id: 'admin.inbox.addParticipantDialog.ticketShared',
+                defaultMessage: 'Shared {ticket}. They can see and reply on the thread.',
+              },
+              { ticket: ticketLabel }
+            )
+          : intl.formatMessage({
+              id: 'admin.inbox.addParticipantDialog.customerAddedTheyWill',
+              defaultMessage: 'Customer added. They will receive future replies by email.',
+            })
       )
       setEmail('')
       void participantsQuery.refetch()
@@ -83,10 +101,18 @@ export const AddParticipantDialog = memo(function AddParticipantDialog({
     try {
       await removeConversationParticipantFn({ data: { conversationId, principalId } })
       toast.success(
-        intl.formatMessage({
-          id: 'admin.inbox.addParticipantDialog.customerRemovedTheyNo',
-          defaultMessage: 'Customer removed. They no longer receive replies.',
-        })
+        ticketLabel
+          ? intl.formatMessage(
+              {
+                id: 'admin.inbox.addParticipantDialog.ticketUnshared',
+                defaultMessage: 'Stopped sharing {ticket} with them.',
+              },
+              { ticket: ticketLabel }
+            )
+          : intl.formatMessage({
+              id: 'admin.inbox.addParticipantDialog.customerRemovedTheyNo',
+              defaultMessage: 'Customer removed. They no longer receive replies.',
+            })
       )
       void participantsQuery.refetch()
     } catch (err) {
@@ -107,17 +133,31 @@ export const AddParticipantDialog = memo(function AddParticipantDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {intl.formatMessage({
-              id: 'admin.inbox.addParticipantDialog.conversationCustomers',
-              defaultMessage: 'Conversation customers',
-            })}
+            {ticketLabel
+              ? intl.formatMessage({
+                  id: 'admin.inbox.addParticipantDialog.sharedWith',
+                  defaultMessage: 'Shared with',
+                })
+              : intl.formatMessage({
+                  id: 'admin.inbox.addParticipantDialog.conversationCustomers',
+                  defaultMessage: 'Conversation customers',
+                })}
           </DialogTitle>
           <DialogDescription>
-            {intl.formatMessage({
-              id: 'admin.inbox.addParticipantDialog.addAnotherCustomerTo',
-              defaultMessage:
-                'Add another customer to this conversation. They receive every future reply by email until removed.',
-            })}
+            {ticketLabel
+              ? intl.formatMessage(
+                  {
+                    id: 'admin.inbox.addParticipantDialog.shareTicketDescription',
+                    defaultMessage:
+                      'Share {ticket} with another customer. They can see and reply on its thread in the portal and the widget, follow its progress, and get its replies by email until removed.',
+                  },
+                  { ticket: ticketLabel }
+                )
+              : intl.formatMessage({
+                  id: 'admin.inbox.addParticipantDialog.addAnotherCustomerTo',
+                  defaultMessage:
+                    'Add another customer to this conversation. They receive every future reply by email until removed.',
+                })}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -170,10 +210,17 @@ export const AddParticipantDialog = memo(function AddParticipantDialog({
                           }),
                       }
                     )}
-                    title={intl.formatMessage({
-                      id: 'admin.inbox.addParticipantDialog.removeFromConversation',
-                      defaultMessage: 'Remove from conversation',
-                    })}
+                    title={
+                      ticketLabel
+                        ? intl.formatMessage({
+                            id: 'admin.inbox.addParticipantDialog.stopSharing',
+                            defaultMessage: 'Stop sharing with them',
+                          })
+                        : intl.formatMessage({
+                            id: 'admin.inbox.addParticipantDialog.removeFromConversation',
+                            defaultMessage: 'Remove from conversation',
+                          })
+                    }
                     disabled={removingId === p.principalId}
                     onClick={() => void remove(p.principalId)}
                     className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
@@ -191,10 +238,15 @@ export const AddParticipantDialog = memo(function AddParticipantDialog({
                     id: 'admin.inbox.addParticipantDialog.adding',
                     defaultMessage: 'Adding…',
                   })
-                : intl.formatMessage({
-                    id: 'admin.inbox.addParticipantDialog.addCustomer',
-                    defaultMessage: 'Add customer',
-                  })}
+                : ticketLabel
+                  ? intl.formatMessage({
+                      id: 'admin.inbox.addParticipantDialog.shareTicket',
+                      defaultMessage: 'Share ticket',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.inbox.addParticipantDialog.addCustomer',
+                      defaultMessage: 'Add customer',
+                    })}
             </Button>
           </DialogFooter>
         </form>
