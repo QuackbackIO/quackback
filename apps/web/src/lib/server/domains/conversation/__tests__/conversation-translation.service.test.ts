@@ -49,14 +49,17 @@ vi.mock('@/lib/server/domains/ai/ai-budget', () => ({
   }),
 }))
 
-const logged = vi.hoisted(() => ({ warn: [] as Array<{ ctx: unknown; msg: unknown }> }))
+const logged = vi.hoisted(() => ({
+  error: vi.fn(),
+  warn: [] as Array<{ ctx: unknown; msg: unknown }>,
+}))
 vi.mock('@/lib/server/logger', () => {
   const noop = () => {}
   const make = (): Record<string, unknown> => ({
     trace: noop,
     debug: noop,
     info: noop,
-    error: noop,
+    error: logged.error,
     fatal: noop,
     warn: (ctx: unknown, msg: unknown) => logged.warn.push({ ctx, msg }),
     child: () => make(),
@@ -391,10 +394,17 @@ describe('maybeDetectCustomerLanguage', () => {
   it('swallows a thrown AI error and returns the conversation unchanged', async () => {
     messageRows = [{ content: 'bonjour' }]
     mockGetChatModel.mockReturnValue('gpt-test')
-    mockChat.mockRejectedValue(new Error('network blip'))
+    mockChat.mockRejectedValue(new Error('private-text'))
 
     const conv = makeConversation()
     await expect(maybeDetectCustomerLanguage(conv)).resolves.toBe(conv)
+    expect(JSON.stringify(logged.error.mock.calls)).not.toContain('private-text')
+    expect(logged.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ai_error: expect.objectContaining({ class: 'unknown', name: 'Error' }),
+      }),
+      'customer language detection failed'
+    )
   })
 })
 
@@ -537,15 +547,37 @@ describe('translateIncomingMessage', () => {
     // converts either into the same TranslationUnavailableError.
     cachedTranslationRow = undefined
     mockGetChatModel.mockReturnValue('gpt-test')
-    mockChat.mockRejectedValue(new Error('response did not match schema'))
+    mockChat.mockRejectedValue(new Error('private-text'))
 
     await expect(translateIncomingMessage(message, 'en')).rejects.toBeInstanceOf(
       TranslationUnavailableError
+    )
+    expect(JSON.stringify(logged.error.mock.calls)).not.toContain('private-text')
+    expect(logged.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ai_error: expect.objectContaining({ class: 'unknown', name: 'Error' }),
+      }),
+      'inbox translation: unparseable AI response'
     )
   })
 })
 
 describe('translateOutgoingContent', () => {
+  it('keeps provider text out of outgoing translation errors', async () => {
+    mockGetChatModel.mockReturnValue('gpt-test')
+    mockChat.mockRejectedValue(new Error('private-text'))
+    await expect(translateOutgoingContent('Hi', 'fr')).rejects.toBeInstanceOf(
+      TranslationUnavailableError
+    )
+    expect(JSON.stringify(logged.error.mock.calls)).not.toContain('private-text')
+    expect(logged.error).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ai_error: expect.objectContaining({ class: 'unknown', name: 'Error' }),
+      }),
+      'inbox translation: unparseable AI response (outgoing)'
+    )
+  })
+
   it('returns the translated text on success', async () => {
     mockGetChatModel.mockReturnValue('gpt-test')
     mockChat.mockResolvedValue({ content: 'Bonjour, comment puis-je aider?' })

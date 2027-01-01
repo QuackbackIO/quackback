@@ -41,7 +41,7 @@ export async function stageHandoff(
   await enqueueHandoff(tx, involvementId, conversationId, staged.team, reason, author, workflowWait)
   return async () => {
     try {
-      publishNote?.()
+      await publishNote?.()
       await staged.publish()
     } catch (err) {
       // The recovery job owns the durable work. Do not announce twice.

@@ -121,8 +121,10 @@ export function LinearConfig({
   }
 
   const handleTeamChange = (teamId: string) => {
-    setSelectedTeam(teamId)
-    updateMutation.mutate({ id: integrationId, config: { channelId: teamId } })
+    updateMutation.mutate(
+      { id: integrationId, config: { channelId: teamId } },
+      { onSuccess: () => setSelectedTeam(teamId) }
+    )
   }
 
   const handleEventToggle = (eventId: string, checked: boolean) => {

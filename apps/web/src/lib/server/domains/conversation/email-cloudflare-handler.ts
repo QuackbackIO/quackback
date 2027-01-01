@@ -78,6 +78,7 @@
  *    value not set yet, a surface not switched on yet — defers, because the
  *    retry that follows is what delivers the mail once it is changed.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { createHmac, timingSafeEqual } from 'crypto'
 import { logger } from '@/lib/server/logger'
 import { readBodyWithLimit } from '@/lib/server/utils/read-body'
@@ -464,7 +465,7 @@ const ADDRESS_LIKE_RE = /[^\s<>@,;:"()[\]\\]+@[^\s<>@,;:"()[\]\\]+/g
  * reason code.
  */
 function errorSummary(err: unknown): string {
-  const text = err instanceof Error ? `${err.name}: ${err.message}` : typeof err
+  const text = err instanceof Error ? `${err.name}: ${errorMessageForLog(err)}` : typeof err
   return text.replace(ADDRESS_LIKE_RE, '[address]').slice(0, MAX_LOGGED_ERROR_CHARS)
 }
 

@@ -51,8 +51,7 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
       renderRow: (row: ConversationRow) => React.ReactNode
     }) => {
       const survey = rows.find(
-        (row) =>
-          row.type === 'csat' || (row.type === 'message' && row.message.block?.kind === 'csat')
+        (row) => row.type === 'csat' || (row.type === 'message' && row.message.block != null)
       )
       return (
         <div data-testid="thread-viewport">
@@ -139,7 +138,7 @@ function initialThread() {
     teamName: 'Team',
     assistant: null,
     canEmailVisitor: false,
-    linkedTicket: null as { label: string } | null,
+    linkedTicket: null as { id?: string; label: string } | null,
     reopensOnReply: true,
     // Loaded while still open.
     conversation: { id: CONVERSATION_ID, status: 'open', csatRating: null },
@@ -255,6 +254,45 @@ describe('VisitorConversationThread catches up when the stream first opens', () 
     expect(screen.getByTestId('ticket-label')).toHaveTextContent('Second ticket')
     expect(rpc.getConversationLinkedTicket).not.toHaveBeenCalled()
   })
+
+  it.each(['composer', 'button'])(
+    'refreshes the paired ticket watch after a %s reply',
+    async (via) => {
+      const rpc = makeRpc(async () => ({ messages: [], hasMore: false }))
+      const client = new QueryClient()
+      const ticket = { id: 'ticket_1', label: 'Received' }
+      const key = ['ticket-watch', ticket.id]
+      client.setQueryData(key, { watching: false })
+      const prompt = {
+        ...message,
+        senderType: 'agent',
+        block: {
+          v: 1,
+          kind: 'buttons',
+          runId: 'run',
+          nodeId: 'ask',
+          waiting: true,
+          options: [{ key: 'yes', label: 'Yes please' }],
+        },
+      }
+      rpc.getMyConversation.mockResolvedValueOnce({
+        ...initialThread(),
+        linkedTicket: ticket,
+        messages: [via === 'button' ? prompt : message],
+      })
+      rpc.sendConversationMessage.mockResolvedValueOnce({
+        conversation: initialThread().conversation,
+        message: { ...message, id: 'reply', content: 'Yes please' },
+      })
+      render(thread(rpc, client, CONVERSATION_ID, 0, via === 'composer' ? 'Yes please' : undefined))
+      await screen.findByTestId('ticket-label')
+      fireEvent.click(
+        await screen.findByRole('button', { name: via === 'composer' ? 'Send' : 'Yes please' })
+      )
+      await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledOnce())
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    }
+  )
 
   it('keeps the new thread connected when a send on the previous thread settles late', async () => {
     const rpc = makeRpc(async () => ({ messages: [], hasMore: false, status: 'closed' }))

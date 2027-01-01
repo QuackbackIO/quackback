@@ -76,6 +76,17 @@ export function stripMarkdownPreview(text: string, maxLength = 150): string {
   return plain.slice(0, maxLength).trimEnd() + '...'
 }
 
+/** Count whole code points so a preview in a JSON column never splits a pair. */
+export function firstCharacters(text: string, count: number, suffix: '' | '...' = ''): string {
+  if (text.length <= count) return text
+  let end = 0
+  for (let taken = 0; taken < count && end < text.length; taken++) {
+    end += text.codePointAt(end)! > 0xffff ? 2 : 1
+  }
+  if (suffix && end < text.length) return firstCharacters(text, count - suffix.length) + suffix
+  return text.slice(0, end)
+}
+
 /**
  * Truncate text to a maximum length with ellipsis.
  */
