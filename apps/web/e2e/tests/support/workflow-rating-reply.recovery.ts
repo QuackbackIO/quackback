@@ -268,28 +268,37 @@ for (const step of [0, 1, 'a decline', 'a webhook and decline'] as const)
             read.release()
           }
         } else {
-          // KEY SHARE passes the ownership check but stops the first
-          // guarded follow-up's FOR UPDATE. If the webhook was first,
-          // stop the ordinary message before it locks the chat instead.
+          // Stop the first message before it locks the chat. Taking KEY SHARE
+          // any sooner would block record_csat before a decline can run.
           await sql.begin(async (tx) => {
-            const [lock] = sent
-              ? await tx`SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(2419, hashtext(${uuid}))`
-              : await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${uuid} FOR KEY SHARE`
-            await app.start(request, { gateMessageWrites: sent })
-            await pollFor(
-              'first message to reach the locked chat',
-              async () => {
-                const [row] =
-                  await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
-            AND ${lock.pid}=ANY(pg_blocking_pids(pid))
-            AND query ILIKE ${sent ? '%pg_advisory_xact_lock_shared%' : '%conversations%'}
-            AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
-              AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'=${declined ? '0' : '1'}
-              AND (${!declined} OR cursor#>>'{checkpoint,plan,actions,0,type}'='send_block'))`
-                return row
-              },
-              { timeoutMs: 20000 }
-            )
+            const [lock] =
+              await tx`SELECT pg_backend_pid() AS pid, pg_advisory_lock(2419, hashtext(${uuid}))`
+            const waitForMessage = (query: string) =>
+              pollFor(
+                'first message to reach the locked chat',
+                async () => {
+                  const [row] =
+                    await sql`SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+                      AND ${lock.pid}=ANY(pg_blocking_pids(pid))
+                      AND query ILIKE ${query}
+                      AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${parked.id} AND state='running'
+                        AND cursor#>>'{checkpoint,jobId}'=${job} AND cursor#>>'{checkpoint,next}'=${declined ? '0' : '1'}
+                        AND (${!declined} OR cursor#>>'{checkpoint,plan,actions,0,type}'='send_block'))`
+                  return row
+                },
+                { timeoutMs: 20000 }
+              )
+            try {
+              await app.start(request, { gateMessageWrites: true })
+              await waitForMessage('%pg_advisory_xact_lock_shared%')
+              // Only the first follow-up is guarded. After a webhook the
+              // message takes a weaker lock, so stop it here.
+              if (sent) return await app.crash()
+              await tx`SELECT id FROM conversations WHERE id=${uuid} FOR KEY SHARE`
+            } finally {
+              await tx`SELECT pg_advisory_unlock(2419, hashtext(${uuid}))`
+            }
+            await waitForMessage('%conversations%')
             await app.crash()
           })
         }
