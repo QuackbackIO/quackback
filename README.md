@@ -112,6 +112,19 @@ docker compose -f docker-compose.prod.yml up -d
 
 Migrations run on startup. The [self-hosting guide](deploy/self-hosted/README.md) covers upgrades, reverse proxies and scaling, and the [configuration reference](docs/configuration.md) lists every variable.
 
+On Kubernetes, use the Helm chart:
+
+```bash
+helm install quackback ./deploy/kubernetes/quackback \
+  --namespace quackback --create-namespace \
+  --set secretKey="$(openssl rand -base64 32)" \
+  --set baseUrl=https://feedback.example.com \
+  --set ingress.host=feedback.example.com \
+  --set ingress.tls.secretName=feedback-tls
+```
+
+See the [Helm chart guide](deploy/kubernetes/quackback/README.md) for full configuration, including running against an external database and object storage.
+
 ### Moving from another tool
 
 [Import](https://quackback.io/features/import-export?utm_source=github&utm_medium=readme) posts from a CSV in Settings, with a preview before anything is written. The [import CLI](scripts/import/README.md) also brings comments and votes.

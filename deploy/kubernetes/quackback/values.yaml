@@ -1,0 +1,226 @@
+# Default values for the Quackback Helm chart.
+# Field-by-field docs: ../README.md
+# Environment variable reference: /.env.prod.example (repo root)
+
+nameOverride: ''
+fullnameOverride: ''
+
+# Pull secrets for private image registries (app image and/or bundled
+# datastore images, if you've mirrored them internally).
+imagePullSecrets: []
+# - name: regcred
+
+# ──────────────────────────────────────────────────────────────────────────
+# Required — no default. Set via --set or a values override file.
+# ──────────────────────────────────────────────────────────────────────────
+
+# Session signing + encryption key, >= 32 chars. Permanent: never change it, and
+# back it up with the database. Generate with:
+#   openssl rand -base64 32
+secretKey: ''
+
+# Public URL of this instance. Auth, emails and OAuth callbacks depend on it.
+baseUrl: ''
+
+# Reverse proxies in front of the app, used to read the client IP from
+# X-Forwarded-For for rate limiting. Empty means 1 with ingress.enabled and 0
+# without. Set 2 behind a CDN plus the ingress controller. If your proxy sets a
+# single client-IP header instead, put TRUSTED_CLIENT_IP_HEADER in app.extraEnv.
+trustedProxyHops: ''
+
+# ──────────────────────────────────────────────────────────────────────────
+# Quackback application
+# ──────────────────────────────────────────────────────────────────────────
+app:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/quackbackio/quackback
+    # Defaults to .Chart.AppVersion when empty. Release tags have no `v`
+    # prefix (0.19.0) — see "Docker Images" in deploy/self-hosted/README.md.
+    tag: ''
+    pullPolicy: IfNotPresent
+  port: 3000
+
+  podAnnotations: {}
+  podLabels: {}
+
+  # Matches the non-root `quackback` user (uid/gid 1001) created in
+  # apps/web/Dockerfile.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    capabilities:
+      drop: ['ALL']
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 75
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+  # Escape hatch for anything not covered by an explicit value below —
+  # Amazon SES (EMAIL_SES_*), AI_*_MODEL overrides, EMAIL_INBOUND_*, etc. See
+  # docs/configuration.md for the full variable list.
+  extraEnv: []
+  # - name: EMAIL_INBOUND_PROVIDER
+  #   value: resend
+  extraEnvFrom: []
+  # - secretRef:
+  #     name: quackback-integrations
+
+disableTelemetry: 'true'
+# Throwaway demos only: creates an admin with a publicly known password. The image
+# refuses to seed unless SEED_ALLOW_PRODUCTION=true is also set in app.extraEnv.
+seedDatabase: 'false'
+
+# ──────────────────────────────────────────────────────────────────────────
+# Migrations
+#
+# On the first install the app migrates the database when it starts. On upgrades
+# a pre-upgrade hook Job does it before the new pods start, and the app gets
+# SKIP_MIGRATIONS=true. Set enabled: false to have the app always migrate at
+# startup.
+# ──────────────────────────────────────────────────────────────────────────
+migrations:
+  enabled: true
+  backoffLimit: 3
+  # An upgrade can run many migrations in one transaction, and an interrupted
+  # run starts over, so leave it room. Helm waits only --timeout (default 5m).
+  activeDeadlineSeconds: 1800
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: '1'
+      memory: 512Mi
+
+# ──────────────────────────────────────────────────────────────────────────
+# Email — configure exactly one sending provider; with more than one the app
+# refuses to start. Leave smtp.host and resendApiKey both empty to log emails to
+# the pod's console instead (fine for evaluation).
+# ──────────────────────────────────────────────────────────────────────────
+email:
+  smtp:
+    host: ''
+    port: ''
+    user: ''
+    pass: ''
+    secure: ''
+  resendApiKey: ''
+  from: ''
+
+# ──────────────────────────────────────────────────────────────────────────
+# AI features (optional) — summaries, duplicate detection, feedback
+# extraction. All AI features stay off until an API key, a base URL and at
+# least one model are set; Quackback talks to any OpenAI-compatible endpoint.
+# ──────────────────────────────────────────────────────────────────────────
+ai:
+  openaiApiKey: ''
+  openaiBaseUrl: ''
+  chatModel: ''
+  embeddingModel: ''
+
+# ──────────────────────────────────────────────────────────────────────────
+# PostgreSQL — bundled StatefulSet, enabled by default so the chart is
+# deployable with just secretKey/baseUrl/ingress.host. Set enabled: false and
+# externalDatabaseUrl for a managed database (recommended for production):
+# PostgreSQL 14+ with pgvector 0.5+ and pg_trgm.
+# ──────────────────────────────────────────────────────────────────────────
+postgres:
+  enabled: true
+  image:
+    repository: pgvector/pgvector
+    tag: pg17
+    pullPolicy: IfNotPresent
+  user: 'quackback'
+  password: '' # auto-generated at install time when left empty
+  database: 'quackback'
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  storage:
+    size: 5Gi
+    # Empty uses the cluster's default StorageClass.
+    storageClassName: ''
+
+# Required when postgres.enabled is false. Use a direct or session-mode
+# connection; realtime features need LISTEN/NOTIFY.
+externalDatabaseUrl: ''
+
+# ──────────────────────────────────────────────────────────────────────────
+# Object storage — bundled PGSTY Silo, the maintained community fork of MinIO
+# (MinIO no longer publishes images). Same pinned images as
+# docker-compose.prod.yml. Traffic is proxied through the app (S3_PROXY) since
+# the in-cluster server has no public endpoint of its own.
+# ──────────────────────────────────────────────────────────────────────────
+minio:
+  enabled: true
+  image:
+    repository: pgsty/silo
+    tag: RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
+    pullPolicy: IfNotPresent
+  # Client used once to create the bucket.
+  clientImage:
+    repository: pgsty/mc
+    tag: RELEASE.2026-09-16T00-00-00Z@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd
+    pullPolicy: IfNotPresent
+  rootUser: 'quackback'
+  rootPassword: '' # auto-generated at install time when left empty
+  bucketName: 'quackback'
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  storage:
+    size: 20Gi
+    storageClassName: ''
+
+# ──────────────────────────────────────────────────────────────────────────
+# Ingress
+# ──────────────────────────────────────────────────────────────────────────
+ingress:
+  enabled: true
+  className: 'nginx'
+  # Extra annotations merged in verbatim — use this for cert-manager
+  # (cert-manager.io/cluster-issuer: ...) or controller-specific tuning.
+  annotations: {}
+  host: ''
+  tls:
+    enabled: true
+    secretName: ''
+
+# ──────────────────────────────────────────────────────────────────────────
+# Scheduling for the migration Job and the bundled datastores (postgres, minio).
+# The app has its own app.nodeSelector / app.tolerations above.
+# ──────────────────────────────────────────────────────────────────────────
+nodeSelector: {}
+tolerations: []

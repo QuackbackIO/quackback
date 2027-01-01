@@ -4,9 +4,10 @@ This directory contains deployment configurations for Quackback.
 
 ## Deployment Options
 
-| Option                                     | For                                    | Infrastructure       |
-| ------------------------------------------ | -------------------------------------- | -------------------- |
-| **[Self-Hosted](./self-hosted/README.md)** | Teams running their own infrastructure | Docker, Bun, any VPS |
+| Option                                             | For                                    | Infrastructure       |
+| -------------------------------------------------- | -------------------------------------- | -------------------- |
+| **[Self-Hosted](./self-hosted/README.md)**         | Teams running their own infrastructure | Docker, Bun, any VPS |
+| **[Kubernetes](./kubernetes/quackback/README.md)** | Teams running their own cluster        | Kubernetes, Helm     |
 
 ---
 
@@ -42,6 +43,26 @@ See the [Self-Hosted Guide](./self-hosted/README.md) for complete documentation.
 
 ---
 
+## Kubernetes
+
+Running on a cluster instead of a single host? Use the Helm chart at
+[`kubernetes/quackback`](./kubernetes/quackback). It bundles the same Postgres
+and Silo stack as `docker-compose.prod.yml` and runs migrations in a
+`pre-upgrade` hook Job (per the guidance in `apps/web/Dockerfile`).
+
+```bash
+helm install quackback ./deploy/kubernetes/quackback \
+  --namespace quackback --create-namespace \
+  --set secretKey="$(openssl rand -base64 32)" \
+  --set baseUrl=https://feedback.example.com \
+  --set ingress.host=feedback.example.com \
+  --set ingress.tls.secretName=feedback-tls
+```
+
+See the [Helm Chart Guide](./kubernetes/quackback/README.md) for full configuration.
+
+---
+
 ## Quackback Cloud
 
 Quackback Cloud runs the same open-source image as self-hosted installs. Its hosting configuration is not part of this repository.
@@ -55,8 +76,14 @@ deploy/
 ├── README.md              # This file
 ├── railway-template.yml   # One-click Railway template
 ├── edge/                  # Cloudflare edge-retry worker (not deployed)
-└── self-hosted/           # Self-hosting documentation
-    └── README.md          # Self-hosted deployment guide
+├── self-hosted/           # Self-hosting documentation
+│   └── README.md          # Self-hosted deployment guide
+└── kubernetes/
+    └── quackback/         # Helm chart
+        ├── README.md      # Helm chart guide
+        ├── Chart.yaml
+        ├── values.yaml
+        └── templates/
 ```
 
 ---
