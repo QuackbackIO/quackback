@@ -6,6 +6,7 @@ const mockCreateTicket = vi.fn()
 const mockSetStatus = vi.fn()
 const mockAssign = vi.fn()
 const mockSetPriority = vi.fn()
+const mockSetTitle = vi.fn()
 const mockSendMessage = vi.fn()
 const mockAddNote = vi.fn()
 
@@ -21,6 +22,7 @@ vi.mock('@/lib/server/domains/tickets/ticket.service', () => ({
   setTicketStatus: (...a: unknown[]) => mockSetStatus(...a),
   assignTicket: (...a: unknown[]) => mockAssign(...a),
   setTicketPriority: (...a: unknown[]) => mockSetPriority(...a),
+  setTicketTitle: (...a: unknown[]) => mockSetTitle(...a),
   assertTicketVisible: (...a: unknown[]) => mockAssertVisible(...a),
 }))
 vi.mock('@/lib/server/domains/tickets/ticket-message.service', () => ({
@@ -43,6 +45,7 @@ import { Route as NoteRoute } from '../$ticketId.note'
 import { Route as StatusRoute } from '../$ticketId.status'
 import { Route as AssignRoute } from '../$ticketId.assign'
 import { Route as PriorityRoute } from '../$ticketId.priority'
+import { Route as TitleRoute } from '../$ticketId.title'
 
 type Handler = (a: { request: Request; params: Record<string, string> }) => Promise<Response>
 const post = (route: unknown): Handler =>
@@ -356,6 +359,52 @@ describe('POST /api/v1/tickets/:id/priority', () => {
     expect(res.status).toBe(400)
     expect(mockSetPriority).not.toHaveBeenCalled()
   })
+})
+
+describe('POST /api/v1/tickets/:id/title', () => {
+  it('renames gated ticket.set_status, passing the trimmed title', async () => {
+    mockSetTitle.mockResolvedValue({ ...ticketDTO, title: 'Cannot log in with SSO' })
+    const res = await post(TitleRoute)({
+      request: jsonReq(`https://x.test/api/v1/tickets/${TICKET_ID}/title`, {
+        title: '  Cannot log in with SSO ',
+      }),
+      params: { ticketId: TICKET_ID },
+    })
+    expect(res.status).toBe(200)
+    expect(mockAuth).toHaveBeenCalledWith(expect.anything(), { permission: 'ticket.set_status' })
+    expect(mockSetTitle).toHaveBeenCalledWith(
+      TICKET_ID,
+      'Cannot log in with SSO',
+      expect.anything()
+    )
+    const body = await res.json()
+    expect(body.data.title).toBe('Cannot log in with SSO')
+  })
+
+  it("404s a ticket outside the key creator's scope without renaming it", async () => {
+    const { NotFoundError } = await import('@/lib/shared/errors')
+    mockAssertVisible.mockRejectedValueOnce(
+      new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    )
+    const res = await post(TitleRoute)({
+      request: jsonReq(`https://x.test/api/v1/tickets/${TICKET_ID}/title`, { title: 'Renamed' }),
+      params: { ticketId: TICKET_ID },
+    })
+    expect(res.status).toBe(404)
+    expect(mockSetTitle).not.toHaveBeenCalled()
+  })
+
+  it.each([{ title: '' }, { title: '   ' }, { title: 'x'.repeat(301) }, {}])(
+    '400s an invalid body %j',
+    async (body) => {
+      const res = await post(TitleRoute)({
+        request: jsonReq(`https://x.test/api/v1/tickets/${TICKET_ID}/title`, body),
+        params: { ticketId: TICKET_ID },
+      })
+      expect(res.status).toBe(400)
+      expect(mockSetTitle).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('auth propagation', () => {

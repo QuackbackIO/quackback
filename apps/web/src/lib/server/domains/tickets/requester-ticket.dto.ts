@@ -201,3 +201,18 @@ export function toRequesterTicketDTO(
     lastMessagePreview: ctx.activity.get(row.id)?.lastMessagePreview ?? row.title,
   }
 }
+
+/**
+ * The view of a customer a ticket was shared with (ticket sharing): the
+ * requester's view without what is the requester's or the team's business:
+ * the requester's company, who on the team has it, and the answers the
+ * requester gave on the ticket form.
+ */
+export function toSharedTicketDTO(dto: RequesterTicketDTO): RequesterTicketDTO {
+  return {
+    ...dto,
+    assignee: { principalId: null, displayName: null },
+    company: null,
+    customAttributes: {},
+  }
+}

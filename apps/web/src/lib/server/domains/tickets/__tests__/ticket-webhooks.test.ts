@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { Ticket } from '@/lib/server/db'
+import type { ConversationMessage, Ticket } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
-import type { PrincipalId } from '@quackback/ids'
+import type { PrincipalId, TicketId } from '@quackback/ids'
 
 const loadAuthors = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/domains/principals/principal-display', () => ({ loadAuthors }))
@@ -13,6 +13,22 @@ const dispatch = vi.hoisted(() => ({
   dispatchTicketAssigned: vi.fn().mockResolvedValue(undefined),
   dispatchTicketReplied: vi.fn().mockResolvedValue(undefined),
   dispatchTicketNoteAdded: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketUpdated: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketPriorityChanged: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketReplyUpdated: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketReplyDeleted: vi.fn().mockResolvedValue(undefined),
+  dispatchTicketAttachmentChanged: vi.fn().mockResolvedValue(undefined),
+}))
+
+// The reply emitters load the live ticket row; serve it from a settable stub.
+const ticketRows = vi.hoisted(() => ({ rows: [] as unknown[] }))
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: {
+    select: () => ({
+      from: () => ({ where: () => ({ limit: async () => ticketRows.rows }) }),
+    }),
+  },
 }))
 vi.mock('@/lib/server/events/dispatch', () => dispatch)
 
@@ -32,6 +48,11 @@ import {
   emitTicketAssigned,
   emitTicketReplied,
   emitTicketNoteAdded,
+  emitTicketUpdated,
+  emitTicketPriorityChanged,
+  emitTicketReplyUpdated,
+  emitTicketReplyDeleted,
+  emitTicketAttachmentChanged,
 } from '../ticket.webhooks'
 import { applySyncedTicketStatus } from '../ticket-status-sync'
 import { ticketExternalStatusChanged } from '@/lib/server/events/catalogue/ticket'
@@ -162,6 +183,36 @@ describe('ticket.webhooks emit helpers', () => {
     expect(previousPrincipalId).toBeNull()
     expect(assignedTeamId).toBe('team_1')
     expect(previousTeamId).toBeNull()
+  })
+})
+
+describe('ticket.webhooks rename + priority emit helpers', () => {
+  beforeEach(() => Object.values(dispatch).forEach((m) => m.mockClear()))
+
+  it('emitTicketUpdated carries the new and previous title and the changed field', async () => {
+    await emitTicketUpdated(agentActor, baseTicket, 'Login broken')
+    const [actor, ref, title, previousTitle, changedKeys] =
+      dispatch.dispatchTicketUpdated.mock.calls[0]
+    expect(actor).toEqual({ type: 'user', principalId: 'principal_a' })
+    expect(ref).toMatchObject({ id: 'ticket_1', number: 42 })
+    expect(title).toBe('Cannot log in')
+    expect(previousTitle).toBe('Login broken')
+    expect(changedKeys).toEqual(['title'])
+  })
+
+  it('emitTicketPriorityChanged reports the ticket priority as new and passes the previous', async () => {
+    await emitTicketPriorityChanged(agentActor, baseTicket, 'low')
+    const [, ref, title, previousPriority, newPriority] =
+      dispatch.dispatchTicketPriorityChanged.mock.calls[0]
+    expect(ref).toMatchObject({ priority: 'high' })
+    expect(title).toBe('Cannot log in')
+    expect(previousPriority).toBe('low')
+    expect(newPriority).toBe('high')
+  })
+
+  it('swallows a dispatch failure so the write it reports never breaks', async () => {
+    dispatch.dispatchTicketUpdated.mockRejectedValueOnce(new Error('bus down'))
+    await expect(emitTicketUpdated(agentActor, baseTicket, 'Old')).resolves.toBeUndefined()
   })
 })
 
@@ -336,6 +387,104 @@ describe('ticket.webhooks reply + note emit helpers', () => {
     await emitTicketStatusChanged(agentActor, typed, 'open', 'closed', 'resolved', 'received', null)
     const [, ref] = dispatch.dispatchTicketStatusChanged.mock.calls[0]
     expect(ref).toMatchObject({ ticketTypeId: 'ticket_type_bug' })
+  })
+})
+
+describe('ticket.webhooks reply edit + delete emit helpers', () => {
+  beforeEach(() => {
+    Object.values(dispatch).forEach((m) => m.mockClear())
+    ticketRows.rows = [baseTicket]
+  })
+
+  it('emitTicketReplyUpdated carries the new body in the ticket.replied shape plus editedAt', async () => {
+    const edited = { ...baseMessage, content: 'Updated text' }
+    await emitTicketReplyUpdated(
+      agentActor,
+      'ticket_1' as TicketId,
+      edited,
+      new Date('2026-07-05T00:00:00.000Z')
+    )
+    const [, ref, messageId, content, , senderType, title, , editedAt] =
+      dispatch.dispatchTicketReplyUpdated.mock.calls[0]
+    expect(ref).toMatchObject({ id: 'ticket_1' })
+    expect(messageId).toBe('conversation_message_1')
+    expect(content).toBe('Updated text')
+    expect(senderType).toBe('agent')
+    expect(title).toBe('Cannot log in')
+    expect(editedAt).toBe('2026-07-05T00:00:00.000Z')
+  })
+
+  it('emitTicketReplyUpdated writes a teammate mention as @Label, never its principal id', async () => {
+    const edited = {
+      ...baseMessage,
+      content: 'Over to [@ id="principal_01m98exay6e8h9qgfsgckp2crm" label="Quinn Johnson"].',
+    } as unknown as ConversationMessageDTO
+    await emitTicketReplyUpdated(agentActor, 'ticket_1' as TicketId, edited, new Date())
+    expect(dispatch.dispatchTicketReplyUpdated.mock.calls[0][3]).toBe('Over to @Quinn Johnson.')
+  })
+
+  it('emitTicketReplyDeleted names the deleted reply and its side', async () => {
+    await emitTicketReplyDeleted(
+      agentActor,
+      'ticket_1' as TicketId,
+      'conversation_message_1',
+      'visitor'
+    )
+    expect(dispatch.dispatchTicketReplyDeleted).toHaveBeenCalledWith(
+      { type: 'user', principalId: 'principal_a' },
+      expect.objectContaining({ id: 'ticket_1' }),
+      'conversation_message_1',
+      'visitor',
+      'Cannot log in'
+    )
+  })
+
+  it('announces nothing for a ticket that is gone', async () => {
+    ticketRows.rows = []
+    await emitTicketReplyUpdated(agentActor, 'ticket_1' as TicketId, baseMessage, new Date())
+    await emitTicketReplyDeleted(
+      agentActor,
+      'ticket_1' as TicketId,
+      'conversation_message_1',
+      'agent'
+    )
+    expect(dispatch.dispatchTicketReplyUpdated).not.toHaveBeenCalled()
+    expect(dispatch.dispatchTicketReplyDeleted).not.toHaveBeenCalled()
+  })
+})
+
+describe('ticket.webhooks attachment emit helper', () => {
+  beforeEach(() => {
+    Object.values(dispatch).forEach((m) => m.mockClear())
+    ticketRows.rows = [baseTicket]
+  })
+
+  it.each([
+    ['added', 'ticket.attachment_added'],
+    ['removed', 'ticket.attachment_removed'],
+  ] as const)('a file %s on a sent reply fires %s with the file', async (change, type) => {
+    const message = {
+      id: 'conversation_message_1',
+      senderType: 'visitor',
+    } as unknown as ConversationMessage
+    await emitTicketAttachmentChanged(change, agentActor, 'ticket_1' as TicketId, message, {
+      url: 'https://cdn.example/report.pdf',
+      name: 'report.pdf',
+      contentType: 'application/pdf',
+      size: 120,
+    })
+    const [firedType, , ref, messageId, senderType, title, attachment] =
+      dispatch.dispatchTicketAttachmentChanged.mock.calls[0]
+    expect(firedType).toBe(type)
+    expect(ref).toMatchObject({ id: 'ticket_1' })
+    expect(messageId).toBe('conversation_message_1')
+    expect(senderType).toBe('visitor')
+    expect(title).toBe('Cannot log in')
+    expect(attachment).toMatchObject({
+      name: 'report.pdf',
+      contentType: 'application/pdf',
+      size: 120,
+    })
   })
 })
 
