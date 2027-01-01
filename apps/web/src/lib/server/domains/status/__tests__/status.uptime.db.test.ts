@@ -4,7 +4,7 @@
  * location, counted once), less posted maintenance, with downtimes dismissed
  * as Not an outage left out; the colour is its "When down, show as" status,
  * and the day counts the incidents open on it. A manual service keeps the
- * bars derived from its status events. A hidden monitor gets no series.
+ * bars derived from its status events and the past incidents logged on it. A hidden monitor gets no series.
  *
  * Runs inside the test-DB fixture's always-rolled-back transaction.
  */
@@ -176,6 +176,74 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
     expect(manual.uptime.d90).toBeNull()
     expect(manual.uptime.d7).toBeNull()
     expect(manual.uptime.h24).not.toBeNull()
+  })
+
+  describe('an incident logged after it was over', () => {
+    const OTHER = createId('status_component') as StatusComponentId
+    const LOGGED = createId('status_incident') as StatusIncidentId
+
+    /** Logged on a manual service and a checked monitor, 02:00-08:00 yesterday. */
+    async function log(values: Partial<typeof statusIncidents.$inferInsert> = {}) {
+      await testDb.insert(statusComponents).values({
+        id: OTHER,
+        name: 'Phone line',
+        createdAt: new Date(todayStart - 10 * DAY),
+      })
+      await testDb.insert(statusIncidents).values({
+        id: LOGGED,
+        kind: 'incident',
+        title: 'Phones were down',
+        status: 'resolved',
+        impact: 'major',
+        startedAt: at(2),
+        resolvedAt: at(8),
+        backfilled: true,
+        ...values,
+      })
+      await testDb.insert(statusIncidentComponents).values([
+        { incidentId: LOGGED, componentId: OTHER, componentStatus: 'partial_outage' },
+        { incidentId: LOGGED, componentId: MONITOR, componentStatus: 'major_outage' },
+      ])
+    }
+    const read = async (id: StatusComponentId) => {
+      const [series] = await getUptimeSeries(ANONYMOUS_ACTOR, [id], 7)
+      return { day: series.days.find((d) => d.date === YESTERDAY)!, uptime: series.uptime }
+    }
+
+    it('colours the day and counts as downtime on a manual service', async () => {
+      await log()
+      const { day, uptime } = await read(OTHER)
+      expect(day).toEqual({
+        date: YESTERDAY,
+        worstStatus: 'partial_outage',
+        uptimePct: 75,
+        incidents: 1,
+      })
+      expect(uptime.d7).toBeLessThan(100)
+    })
+
+    it('leaves the bar once it is deleted', async () => {
+      await log({ deletedAt: now })
+      const { day, uptime } = await read(OTHER)
+      expect(day).toMatchObject({ worstStatus: 'operational', uptimePct: 100, incidents: 0 })
+      expect(uptime.d7).toBe(100)
+    })
+
+    it('leaves what a checked monitor measured', async () => {
+      await log()
+      const { day } = await read(MONITOR)
+      expect(day).toMatchObject({
+        worstStatus: 'partial_outage',
+        uptimePct: Math.round((15 / 21) * 10000) / 100,
+        incidents: 2,
+      })
+    })
+
+    it('takes a live incident from the status log, not from its row', async () => {
+      await log({ backfilled: false })
+      const { day } = await read(OTHER)
+      expect(day).toMatchObject({ worstStatus: 'operational', uptimePct: 100, incidents: 1 })
+    })
   })
 
   describe('an outage today the team has not posted', () => {
