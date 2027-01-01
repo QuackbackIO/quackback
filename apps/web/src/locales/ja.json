@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "インシデントを報告",
   "admin.status.reportIncidentDialog.logAPastIncident": "過去のインシデントを記録",
   "admin.status.reportIncidentDialog.reportAnIncident": "インシデントを報告",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "解決済みのインシデントをインシデント履歴に追加します。稼働率やサービスのステータスは変わらず、購読者にもメールは送信されません。",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "解決済みのインシデントをインシデント履歴に追加します。サービスのステータスは変わらず、購読者にもメールは送信されません。",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "ステータスページに公開します。",
   "admin.status.reportIncidentDialog.title": "タイトル",
   "admin.status.reportIncidentDialog.startFromTemplate": "テンプレートから開始",

@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Ripoti tukio",
   "admin.status.reportIncidentDialog.logAPastIncident": "Rekodi tukio la zamani",
   "admin.status.reportIncidentDialog.reportAnIncident": "Ripoti tukio",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Huongeza tukio lililotatuliwa kwenye historia yako ya matukio. Halibadilishi upatikanaji wala hali ya huduma, na waliojiandikisha hawatumiwi barua pepe.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Huongeza tukio lililotatuliwa kwenye historia yako ya matukio. Halibadilishi hali ya huduma, na waliojiandikisha hawatumiwi barua pepe.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Huchapisha kwenye ukurasa wako wa hali.",
   "admin.status.reportIncidentDialog.title": "Kichwa",
   "admin.status.reportIncidentDialog.startFromTemplate": "Anza na kiolezo",

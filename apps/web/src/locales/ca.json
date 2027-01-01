@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Informa de la incidència",
   "admin.status.reportIncidentDialog.logAPastIncident": "Registra una incidència passada",
   "admin.status.reportIncidentDialog.reportAnIncident": "Informa d’una incidència",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Afegeix una incidència resolta a l’historial d’incidències. No canvia la disponibilitat ni l’estat dels serveis, i no s’envia cap correu als subscriptors.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Afegeix una incidència resolta a l’historial d’incidències. No canvia l’estat dels serveis, i no s’envia cap correu als subscriptors.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Es publica a la pàgina d’estat.",
   "admin.status.reportIncidentDialog.title": "Títol",
   "admin.status.reportIncidentDialog.startFromTemplate": "Comença amb una plantilla",

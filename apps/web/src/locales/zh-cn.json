@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "报告事件",
   "admin.status.reportIncidentDialog.logAPastIncident": "补录过往事件",
   "admin.status.reportIncidentDialog.reportAnIncident": "报告事件",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "将一个已解决的事件添加到事件历史。不会改变可用率或服务状态，也不会给订阅者发送邮件。",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "将一个已解决的事件添加到事件历史。不会改变服务状态，也不会给订阅者发送邮件。",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "发布到你的状态页。",
   "admin.status.reportIncidentDialog.title": "标题",
   "admin.status.reportIncidentDialog.startFromTemplate": "从模板开始",

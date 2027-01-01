@@ -6347,7 +6347,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Report incident",
   "admin.status.reportIncidentDialog.logAPastIncident": "Log a past incident",
   "admin.status.reportIncidentDialog.reportAnIncident": "Report an incident",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Adds a resolved incident to your incident history. It does not change uptime or service status, and subscribers are not emailed.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Adds a resolved incident to your incident history. It does not change the current service status, and subscribers are not emailed.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Publishes to your status page.",
   "admin.status.reportIncidentDialog.title": "Title",
   "admin.status.reportIncidentDialog.startFromTemplate": "Start from template",

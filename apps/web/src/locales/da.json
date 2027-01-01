@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Rapporter driftsforstyrrelse",
   "admin.status.reportIncidentDialog.logAPastIncident": "Registrer en tidligere driftsforstyrrelse",
   "admin.status.reportIncidentDialog.reportAnIncident": "Rapporter en driftsforstyrrelse",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Tilføjer en løst driftsforstyrrelse til din historik. Det ændrer ikke oppetid eller tjenesternes status, og abonnenterne får ingen e-mail.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Tilføjer en løst driftsforstyrrelse til din historik. Det ændrer ikke tjenesternes status, og abonnenterne får ingen e-mail.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Udgives på din statusside.",
   "admin.status.reportIncidentDialog.title": "Titel",
   "admin.status.reportIncidentDialog.startFromTemplate": "Start fra skabelon",

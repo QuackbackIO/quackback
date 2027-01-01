@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "回報事件",
   "admin.status.reportIncidentDialog.logAPastIncident": "補登過去的事件",
   "admin.status.reportIncidentDialog.reportAnIncident": "回報事件",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "將已解決的事件加入事件紀錄。不會改變可用率或服務狀態，也不會寄送電子郵件給訂閱者。",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "將已解決的事件加入事件紀錄。不會改變服務狀態，也不會寄送電子郵件給訂閱者。",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "發布到你的狀態頁。",
   "admin.status.reportIncidentDialog.title": "標題",
   "admin.status.reportIncidentDialog.startFromTemplate": "從範本開始",

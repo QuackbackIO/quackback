@@ -6219,7 +6219,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Iulat ang insidente",
   "admin.status.reportIncidentDialog.logAPastIncident": "Magtala ng nakaraang insidente",
   "admin.status.reportIncidentDialog.reportAnIncident": "Mag-ulat ng insidente",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Nagdadagdag ng naresolbang insidente sa kasaysayan ng iyong mga insidente. Hindi nito binabago ang uptime o ang status ng serbisyo, at hindi ie-email ang mga subscriber.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Nagdadagdag ng naresolbang insidente sa kasaysayan ng iyong mga insidente. Hindi nito binabago ang status ng serbisyo, at hindi ie-email ang mga subscriber.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Ipu-publish sa iyong status page.",
   "admin.status.reportIncidentDialog.title": "Pamagat",
   "admin.status.reportIncidentDialog.startFromTemplate": "Magsimula mula sa template",

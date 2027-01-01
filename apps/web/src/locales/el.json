@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Αναφορά συμβάντος",
   "admin.status.reportIncidentDialog.logAPastIncident": "Καταγραφή παλαιότερου συμβάντος",
   "admin.status.reportIncidentDialog.reportAnIncident": "Αναφορά συμβάντος",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Προσθέτει ένα επιλυμένο συμβάν στο ιστορικό συμβάντων. Δεν αλλάζει τη διαθεσιμότητα ή την κατάσταση των υπηρεσιών και δεν στέλνεται email στους συνδρομητές.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Προσθέτει ένα επιλυμένο συμβάν στο ιστορικό συμβάντων. Δεν αλλάζει την κατάσταση των υπηρεσιών και δεν στέλνεται email στους συνδρομητές.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Δημοσιεύεται στη σελίδα κατάστασης.",
   "admin.status.reportIncidentDialog.title": "Τίτλος",
   "admin.status.reportIncidentDialog.startFromTemplate": "Έναρξη από πρότυπο",

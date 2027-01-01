@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Повідомити про інцидент",
   "admin.status.reportIncidentDialog.logAPastIncident": "Записати минулий інцидент",
   "admin.status.reportIncidentDialog.reportAnIncident": "Повідомити про інцидент",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Додає вирішений інцидент до історії. Доступність і статуси сервісів не змінюються, підписникам листи не надсилаються.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Додає вирішений інцидент до історії. Статуси сервісів не змінюються, підписникам листи не надсилаються.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Публікується на сторінці статусу.",
   "admin.status.reportIncidentDialog.title": "Заголовок",
   "admin.status.reportIncidentDialog.startFromTemplate": "Почати із шаблону",

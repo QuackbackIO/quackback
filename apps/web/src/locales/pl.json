@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Zgłoś incydent",
   "admin.status.reportIncidentDialog.logAPastIncident": "Zapisz miniony incydent",
   "admin.status.reportIncidentDialog.reportAnIncident": "Zgłoś incydent",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Dodaje rozwiązany incydent do historii. Nie zmienia dostępności ani stanu usług, a subskrybenci nie dostają e-maila.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Dodaje rozwiązany incydent do historii. Nie zmienia stanu usług, a subskrybenci nie dostają e-maila.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Publikuje na Twojej stronie statusu.",
   "admin.status.reportIncidentDialog.title": "Tytuł",
   "admin.status.reportIncidentDialog.startFromTemplate": "Zacznij od szablonu",

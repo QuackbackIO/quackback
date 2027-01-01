@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Relatar incidente",
   "admin.status.reportIncidentDialog.logAPastIncident": "Registrar um incidente passado",
   "admin.status.reportIncidentDialog.reportAnIncident": "Relatar um incidente",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Adiciona um incidente resolvido ao seu histórico. Não altera a disponibilidade nem o status dos serviços, e os inscritos não recebem e-mail.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Adiciona um incidente resolvido ao seu histórico. Não altera o status dos serviços, e os inscritos não recebem e-mail.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Publica na sua página de status.",
   "admin.status.reportIncidentDialog.title": "Título",
   "admin.status.reportIncidentDialog.startFromTemplate": "Começar de um modelo",

@@ -4,7 +4,8 @@
  * location, counted once), less posted maintenance, with downtimes dismissed
  * as Not an outage left out; the colour is its "When down, show as" status,
  * and the day counts the incidents open on it. A manual service keeps the
- * bars derived from its status events and the past incidents logged on it. A hidden monitor gets no series.
+ * bars derived from its status events and the past incidents logged on it. A
+ * hidden monitor gets no series.
  *
  * Runs inside the test-DB fixture's always-rolled-back transaction.
  */
@@ -183,7 +184,10 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
     const LOGGED = createId('status_incident') as StatusIncidentId
 
     /** Logged on a manual service and a checked monitor, 02:00-08:00 yesterday. */
-    async function log(values: Partial<typeof statusIncidents.$inferInsert> = {}) {
+    async function log(
+      values: Partial<typeof statusIncidents.$inferInsert> = {},
+      componentStatus: 'partial_outage' | 'under_maintenance' = 'partial_outage'
+    ) {
       await testDb.insert(statusComponents).values({
         id: OTHER,
         name: 'Phone line',
@@ -201,7 +205,7 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
         ...values,
       })
       await testDb.insert(statusIncidentComponents).values([
-        { incidentId: LOGGED, componentId: OTHER, componentStatus: 'partial_outage' },
+        { incidentId: LOGGED, componentId: OTHER, componentStatus },
         { incidentId: LOGGED, componentId: MONITOR, componentStatus: 'major_outage' },
       ])
     }
@@ -220,6 +224,16 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
         incidents: 1,
       })
       expect(uptime.d7).toBeLessThan(100)
+    })
+
+    it('shows logged maintenance, which is not downtime', async () => {
+      await log(
+        { kind: 'maintenance', status: 'completed', impact: 'maintenance' },
+        'under_maintenance'
+      )
+      const { day, uptime } = await read(OTHER)
+      expect(day).toMatchObject({ worstStatus: 'under_maintenance', uptimePct: 100, incidents: 0 })
+      expect(uptime.d7).toBe(100)
     })
 
     it('leaves the bar once it is deleted', async () => {

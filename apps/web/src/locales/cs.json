@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Nahlásit incident",
   "admin.status.reportIncidentDialog.logAPastIncident": "Zaznamenat minulý incident",
   "admin.status.reportIncidentDialog.reportAnIncident": "Nahlásit incident",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Přidá vyřešený incident do historie incidentů. Nemění dostupnost ani stav služeb a odběratelé nedostanou e-mail.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Přidá vyřešený incident do historie incidentů. Nemění stav služeb a odběratelé nedostanou e-mail.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Zveřejní se na stavové stránce.",
   "admin.status.reportIncidentDialog.title": "Název",
   "admin.status.reportIncidentDialog.startFromTemplate": "Začít ze šablony",

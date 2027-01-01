@@ -6225,7 +6225,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Rapportera störning",
   "admin.status.reportIncidentDialog.logAPastIncident": "Registrera en tidigare störning",
   "admin.status.reportIncidentDialog.reportAnIncident": "Rapportera en störning",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Lägger till en åtgärdad störning i din störningshistorik. Det ändrar inte drifttid eller tjänststatus, och prenumeranterna mejlas inte.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Lägger till en åtgärdad störning i din störningshistorik. Det ändrar inte tjänststatus, och prenumeranterna mejlas inte.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Publiceras på din statussida.",
   "admin.status.reportIncidentDialog.title": "Rubrik",
   "admin.status.reportIncidentDialog.startFromTemplate": "Utgå från en mall",

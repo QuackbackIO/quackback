@@ -6307,7 +6307,7 @@
   "admin.status.reportIncidentDialog.reportIncident": "Storing melden",
   "admin.status.reportIncidentDialog.logAPastIncident": "Een eerdere storing vastleggen",
   "admin.status.reportIncidentDialog.reportAnIncident": "Een storing melden",
-  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Voegt een opgeloste storing toe aan je storingsgeschiedenis. Beschikbaarheid en dienststatus veranderen niet, en abonnees worden niet gemaild.",
+  "admin.status.reportIncidentDialog.addsAResolvedIncident": "Voegt een opgeloste storing toe aan je storingsgeschiedenis. De dienststatus verandert niet, en abonnees worden niet gemaild.",
   "admin.status.reportIncidentDialog.publishesToYourStatus": "Wordt gepubliceerd op je statuspagina.",
   "admin.status.reportIncidentDialog.title": "Titel",
   "admin.status.reportIncidentDialog.startFromTemplate": "Beginnen met een sjabloon",
