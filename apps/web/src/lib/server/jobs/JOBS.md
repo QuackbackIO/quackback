@@ -697,8 +697,7 @@ before its claim and keeps it until the last job it started from such a queue
 settles; it counts once however many jobs it runs, because its connection pool
 bounds what they can open. The others wait in line and are called as turns free
 up. A turn ends after two minutes even if its jobs still run, so a long walk or a
-handler that hangs cannot hold back every other workspace's sweeps; long work is
-bounded by its own `fleetConcurrency`. Queues without a schedule (`events`,
+handler that hangs cannot hold back every other workspace's sweeps. The limit is on starting work, so a heavy queue still sets its own `fleetConcurrency`. Queues without a schedule (`events`,
 `export`) never need a turn. A row that a request writes to a queue with a
 schedule (`segment-evaluation`, say) does. A single-workspace install has one
 loop, so the limit never applies to it. While workspaces wait, the worker logs

@@ -503,8 +503,9 @@ function fleetFree(def: JobDefinition): number {
  *
  * **A turn ends after `TURN_MAX_MS` even if its jobs still run.** A walk over a
  * large table or a handler that hangs would otherwise hold back the per-minute
- * sweeps of every other workspace. Long work is bounded by its queue's own
- * `fleetConcurrency`; the pool needs a new turn for anything more it claims.
+ * sweeps of every other workspace. The pool needs a new turn for anything more it
+ * claims. So the limit is on starting work, not on work that runs long: a heavy
+ * queue sets its own `fleetConcurrency` for that.
  *
  * A refused pool waits in line and is called as turns free up. A call is a hint:
  * a called pool may have stopped, fail its pass or find nothing to claim, so the
@@ -549,6 +550,10 @@ function takeTurn(pool: JobPool): Turn | null {
     }
     return null
   }
+  return openTurn(pool)
+}
+
+function openTurn(pool: JobPool): Turn {
   turnLine.delete(pool)
   const turn: Turn = { holds: 1, expiry: setTimeout(() => endTurn(pool, turn), TURN_MAX_MS) }
   turn.expiry.unref?.()
@@ -751,8 +756,13 @@ export function startClaimedJob(opts: {
   if (!opts.counted) pool.inFlight.set(job.queue, (pool.inFlight.get(job.queue) ?? 0) + 1)
   if (!opts.fleetHeld) adjustFleet(job.queue, 1)
   // The claim that brought a scheduled job here holds the turn; the job extends it.
-  const turn = pool.turn && needsTurn(job.queue) ? pool.turn : null
-  if (turn) turn.holds += 1
+  // A claim can outlive its turn when the database stalls. Its jobs start anyway,
+  // so they are counted, over the limit if need be, and the rest wait for them.
+  let turn: Turn | null = null
+  if (needsTurn(job.queue)) {
+    if (pool.turn) pool.turn.holds += 1
+    turn = pool.turn ?? openTurn(pool)
+  }
   const promise = opts
     .run(job)
     .catch((err): 'failed' => {

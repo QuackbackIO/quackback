@@ -291,6 +291,32 @@ describe('the limit on workspaces running scheduled work', () => {
     await vi.waitFor(() => expect(calls).toEqual(['absent', 'present']))
   })
 
+  it('counts the jobs of a claim that outlived its turn', async () => {
+    vi.useFakeTimers()
+    try {
+      withLimit(1)
+      const work = jobThatRunsUntilTold()
+      const slow = dispatchPass({ pool: createJobPool(), config, run: work.run })
+      await vi.advanceTimersByTimeAsync(TURN_MAX_MS)
+      claims[0]!.resolve([row(1, 'sweep')])
+      await slow
+
+      const ask = async () => {
+        const done = dispatchPass({ pool: createJobPool(), config, run: async () => 'succeeded' })
+        await vi.advanceTimersByTimeAsync(0)
+        claims.at(-1)!.resolve([])
+        await done
+        return asked(claims.at(-1))
+      }
+      expect(await ask()).toEqual(['reply'])
+      work.finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await ask()).toContain('sweep')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('ends the turn of a job that runs too long, and asks that pool for a new one', async () => {
     vi.useFakeTimers()
     try {
