@@ -750,6 +750,28 @@ describe('pooled job worker', () => {
       expect(dormancy.asked!.map((a) => a.workspaceKey)).toContain('ws_idle')
     })
 
+    it('does not ask again while an unanswered question still waits', async () => {
+      vi.useFakeTimers()
+      let end = () => {}
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+        onDeadline: () => new Promise((resolve) => (end = () => resolve(null))),
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(30 * 60_000)
+      expect(dormancy.asked).toHaveLength(1)
+      expect(handle.loops()).toEqual(['ws_hangs'])
+      // Once it ends the workspace is asked again, and parked.
+      dormancy.onDeadline = undefined
+      end()
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(dormancy.asked!.length).toBeGreaterThan(1)
+      expect(handle.loops()).toEqual([])
+    })
+
     it('stops at once while a workspace does not answer', async () => {
       vi.useFakeTimers()
       const dormancy: DormancyPlan = {

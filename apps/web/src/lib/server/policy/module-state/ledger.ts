@@ -1684,6 +1684,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'unansweredProbes',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      'Workspaces whose last question about clock-driven work timed out and is still waiting on ' +
+      'their own database, so no second one is added behind it. An entry goes when that question ' +
+      'ends. Until then only that workspace is treated as having work, which keeps its loop.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
     name: 'visitLane',
     category: 'process-lifetime',
     reason:

@@ -89,6 +89,12 @@ const WAKE_LEAD_MS = clockWakeLeadMs(WORKSPACE_REFRESH_MS)
 /** How long a workspace has to say when its next clock-driven work is due. */
 const PROBE_LIMIT_MS = 60_000
 
+/**
+ * Workspaces whose probe ran out of time and has not ended. Asking again would only
+ * add one more query that waits, so they count as having work until it ends.
+ */
+const unansweredProbes = new Set<string>()
+
 /** Sentinel workspace id for a single-workspace install. Never a real workspace id. */
 const SINGLE = '__single__'
 
@@ -522,6 +528,7 @@ async function probeClockWork(
   now: number,
   exceptQueues: readonly string[] = []
 ): Promise<ClockWork> {
+  if (unansweredProbes.has(workspaceKey)) return { standing: true, nextAt: null }
   let limit: ReturnType<typeof setTimeout> | undefined
   try {
     const answer = withWorkspaceScopeById(workspaceKey, 'queue', async () => {
@@ -534,10 +541,12 @@ async function probeClockWork(
     return await Promise.race([
       answer,
       new Promise<never>((_, reject) => {
-        limit = setTimeout(
-          () => reject(new Error(`no answer within ${PROBE_LIMIT_MS}ms`)),
-          PROBE_LIMIT_MS
-        )
+        limit = setTimeout(() => {
+          const ended = () => void unansweredProbes.delete(workspaceKey)
+          unansweredProbes.add(workspaceKey)
+          answer.then(ended, ended)
+          reject(new Error(`no answer within ${PROBE_LIMIT_MS}ms`))
+        }, PROBE_LIMIT_MS)
         limit.unref?.()
       }),
     ])

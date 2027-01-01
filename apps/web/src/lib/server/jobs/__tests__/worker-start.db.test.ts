@@ -26,7 +26,7 @@ const own = await vi.hoisted(async () => {
 
 const ACTIVE = 'ws_active'
 /** One idle workspace for each kind of work that can wait in it. */
-const IDLE = ['ws_overdue', 'ws_soon', 'ws_snooze', 'ws_later', 'ws_empty'] as const
+const IDLE = ['ws_overdue', 'ws_soon', 'ws_snooze', 'ws_deadline', 'ws_later', 'ws_empty'] as const
 const ALL = [...IDLE, ACTIVE]
 
 const opened = vi.hoisted(() => [] as string[])
@@ -115,6 +115,25 @@ const mailStatus = async (key: string) =>
 const conversationStatus = async (key: string) =>
   (await sqlOf(key)<{ status: string }[]>`SELECT status FROM conversations`).map((r) => r.status)
 
+async function addConversation(
+  key: string,
+  values: Partial<typeof conversations.$inferInsert>
+): Promise<void> {
+  const { db } = databases.get(key)!
+  const visitorPrincipalId = createId('principal')
+  await db.insert(principal).values({
+    id: visitorPrincipalId,
+    role: 'user',
+    type: 'anonymous',
+    displayName: 'Visitor',
+    createdAt: new Date(),
+  })
+  await db.insert(conversations).values({ visitorPrincipalId, channel: 'messenger', ...values })
+}
+
+const warnings = async (key: string) =>
+  (await sqlOf(key)`SELECT 1 FROM events WHERE type = 'sla.approaching_breach'`).length
+
 beforeAll(async () => {
   await createOwnDatabase(own)
   const admin = postgres(own.shared, { max: 1, onnotice: () => {} })
@@ -154,7 +173,9 @@ afterAll(async () => {
 
 it('runs the work waiting in each idle workspace once, in its own database, across two starts', async () => {
   __setJobDefinitionsForTests([
-    JOB_DEFINITIONS.find((d) => d.name === 'snooze-sweep')!,
+    ...JOB_DEFINITIONS.filter((d) =>
+      ['snooze-sweep', 'sla-breach-sweep', 'workflow-sweep'].includes(d.name)
+    ),
     {
       name: MAIL,
       handler: async () => async (job) => {
@@ -172,20 +193,19 @@ it('runs the work waiting in each idle workspace once, in its own database, acro
   await queueMail('ws_overdue', new Date(start - 3_600_000))
   await queueMail('ws_soon', soon)
   await queueMail('ws_later', new Date(start + 24 * 3_600_000))
-  const inSnooze = databases.get('ws_snooze')!.db
-  const visitorPrincipalId = createId('principal')
-  await inSnooze.insert(principal).values({
-    id: visitorPrincipalId,
-    role: 'user',
-    type: 'anonymous',
-    displayName: 'Visitor',
-    createdAt: new Date(),
-  })
-  await inSnooze.insert(conversations).values({
-    visitorPrincipalId,
-    channel: 'messenger',
+  await addConversation('ws_snooze', {
     status: 'snoozed',
     snoozedUntil: new Date(start - 10 * 60_000),
+  })
+  // A reply is due in 50 seconds, which can be before the next five-minute slot.
+  await addConversation('ws_deadline', {
+    status: 'open',
+    slaApplied: {
+      policyId: createId('sla_policy'),
+      policyName: 'Reply',
+      appliedAt: new Date(start - 3_600_000).toISOString(),
+      firstResponseDueAt: new Date(start + 50_000).toISOString(),
+    } as never,
   })
 
   await startJobWorker()
@@ -204,6 +224,13 @@ it('runs the work waiting in each idle workspace once, in its own database, acro
     { timeout: 20_000, interval: 50 }
   )
   expect(runsOf('ws_soon')[0]!.at).toBeGreaterThanOrEqual(soon.getTime() - 50)
+
+  // Sent before the deadline, by the first pass of the loop that woke for it.
+  await vi.waitFor(async () => expect(await warnings('ws_deadline')).toBe(1), {
+    timeout: 10_000,
+    interval: 50,
+  })
+  expect(Date.now()).toBeLessThan(start + 50_000)
 
   // Its next minute reopens the conversation. Only the clock is moved, a minute on, so the test does not wait for it.
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 })
@@ -231,5 +258,6 @@ it('runs the work waiting in each idle workspace once, in its own database, acro
   expect(ran.map((r) => r.in).sort()).toEqual([ACTIVE, 'ws_overdue', 'ws_soon'].sort())
   expect(ran.every((r) => r.in === r.from)).toBe(true)
   expect(await mailStatus('ws_overdue')).toEqual(['succeeded'])
+  expect(await warnings('ws_deadline')).toBe(1)
   expect(await mailStatus('ws_later')).toEqual(['pending'])
 }, 90_000)

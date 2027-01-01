@@ -399,6 +399,10 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
+    // A parked workspace is woken a few minutes before a deadline. Its loop must
+    // not wait for the next slot, which can come after the deadline: the warning
+    // that a deadline is near is sent only before it.
+    runOnFirstPass: true,
     maxAttempts: 3,
     handler: () =>
       import('@/lib/server/domains/workflows/workflow-sweep-queue').then((m) => m.runWorkflowSweep),

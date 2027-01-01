@@ -315,7 +315,7 @@ later one.
 The price is that work in an idle workspace that falls due before its turn waits
 for that turn, whether it was overdue at the start or came due since. With
 questions of half a second a turn is a second and a half, so 400 idle workspaces
-take about ten minutes. A job-wake still starts a parked loop at once, and a
+take about ten minutes, and longer when the database is slow. A job-wake still starts a parked loop at once, and a
 request that counts as use starts it on the next refresh pass.
 
 ### A parked workspace is visited, not woken, for its upkeep
