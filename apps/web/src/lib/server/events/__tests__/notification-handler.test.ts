@@ -42,6 +42,22 @@ beforeEach(() => {
 })
 
 describe('notificationHook — post.mentioned', () => {
+  it('omits bound values from a failed notification write', async () => {
+    batchSpy.mockRejectedValueOnce(new Error('Failed query: select $1\nparams: private-9fb4'))
+    const event = {
+      type: 'post.mentioned',
+      actor: { displayName: 'Alex' },
+      data: {
+        postId: 'post_1',
+        excerpt: 'Test',
+        postTitle: 'Title',
+        postUrl: 'https://example.test',
+      },
+    } as EventData
+    const result = await notificationHook.run(event, { principalIds: ['principal_target'] }, {})
+    expect(result.error).toBe('Failed query: select $1')
+  })
+
   it('creates an in-app notification with type post_mentioned', async () => {
     const event = {
       id: 'evt-1',

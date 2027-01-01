@@ -22,6 +22,7 @@ import {
   tagForVersion,
   BUNDLED_MIGRATIONS,
 } from '@quackback/db/schema-version'
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import {
@@ -324,7 +325,7 @@ main()
     process.exit(code)
   })
   .catch(async (err) => {
-    console.error(err instanceof Error ? err.message : String(err))
+    process.stderr.write(`${errorMessageForLog(err)}\n`)
     if (
       err instanceof Error &&
       /unknown (argument|command)|needs a value|needs --|no control database/.test(err.message)
