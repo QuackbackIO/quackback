@@ -82,6 +82,7 @@
  * recoverable direction — a ledger describing less than its database is replayed
  * forward; one describing more is a false answer nothing can detect.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import postgres from 'postgres'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -639,7 +640,7 @@ export async function migrateDirect(
     }
   } catch (err) {
     const code = err instanceof PooledDsnRefused ? 'refused_pooled_dsn' : 'migration_failed'
-    const raw = err instanceof Error ? err.message : String(err)
+    const raw = errorMessageForLog(err)
     const detail = raw.replace(/postgres(?:ql)?:\/\/\S+/gi, 'postgresql://***')
     log.error({ workspaceKey: workspaceKey, step: lastStep, err }, 'workspace migration failed')
     return {

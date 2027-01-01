@@ -319,6 +319,22 @@ describe.skipIf(!fixture.available)('Jira webhook refresh job', () => {
     expect((await storedConfig(row.id)).externalWebhookId).toBe('99')
   })
 
+  it('omits bound values from a failed refresh', async () => {
+    const row = await seedJira({ externalWebhookExpiresAt: null })
+    await refreshDueJiraWebhooks(
+      [{ id: row.id, config: row.config as Record<string, unknown>, connectedAt: null }],
+      new Date(),
+      async () => {
+        throw new Error('Failed query: select $1\nparams: private-9fb4')
+      }
+    )
+    const [stored] = await testDb
+      .select({ lastError: integrations.lastError })
+      .from(integrations)
+      .where(eq(integrations.id, row.id))
+    expect(stored.lastError).toBe(`${ERROR_PREFIX}Failed query: select $1`)
+  })
+
   it('records a failure, backs off, and does not throw out of the job', async () => {
     const row = await seedJira({ externalWebhookExpiresAt: null })
     stubJira(() => jsonResponse({ message: 'boom' }, 500))

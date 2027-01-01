@@ -73,6 +73,21 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+vi.mock('../workspace-export', () => ({
+  buildWorkspaceExport: async () => {
+    throw new Error('Failed query: select $1\nparams: private-9fb4')
+  },
+  cleanupExpiredExports: async () => {},
+}))
+
+it('omits bound values from a failed export', async () => {
+  const { runWorkspaceExportJob } = await import('../export-run-processor')
+  await runWorkspaceExportJob({ runId: 'export_run_1' as never, workspaceSlug: 'test' })
+  expect(hoisted.updateSet).toHaveBeenCalledWith(
+    expect.objectContaining({ status: 'failed', error: 'Failed query: select $1' })
+  )
+})
+
 describe('createExportRun', () => {
   it('inserts a pending run with the given filename and initiator', async () => {
     hoisted.insertReturning.mockResolvedValue([{ id: 'export_run_generated', status: 'pending' }])

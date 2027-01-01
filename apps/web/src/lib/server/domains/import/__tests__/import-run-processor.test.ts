@@ -111,6 +111,14 @@ describe('runImportCommitJob', () => {
     )
   })
 
+  it('omits bound values from the error report', async () => {
+    hoisted.processImport.mockRejectedValue(
+      new Error('Failed query: select $1\nparams: private-9fb4')
+    )
+    await runImportCommitJob({ runId: 'import_run_1' as never, source: 'csv', input: BASE_INPUT })
+    expect(hoisted.failImportRun).toHaveBeenCalledWith('import_run_1', 'Failed query: select $1')
+  })
+
   it('fails the run when the pipeline throws', async () => {
     hoisted.processImport.mockRejectedValue(new Error('CSV parsing failed'))
 

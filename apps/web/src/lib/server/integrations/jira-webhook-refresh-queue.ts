@@ -27,6 +27,7 @@
  * - `externalWebhookRetryAt`: set after a failure, so a broken connection is
  *   retried hourly rather than on every tick.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { IntegrationId } from '@quackback/ids'
 import { and, db, eq, integrations, like } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
@@ -237,7 +238,7 @@ async function refreshJiraWebhook(row: JiraStatusSyncRow, now: Date): Promise<Re
 }
 
 async function recordFailure(row: JiraStatusSyncRow, now: Date, err: unknown): Promise<void> {
-  const message = err instanceof Error ? err.message : String(err)
+  const message = errorMessageForLog(err)
   await writeWebhookState(
     row.id,
     expectedInputs(row, nonEmpty(row.config.externalWebhookId), nonEmpty(row.config.cloudId)),

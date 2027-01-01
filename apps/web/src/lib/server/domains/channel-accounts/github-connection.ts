@@ -3,6 +3,7 @@
  * (not soft-deleted) `channel_accounts` row with role=connection and
  * channel=github. Secrets stay on the integrations row.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import {
   db,
   eq,
@@ -203,7 +204,7 @@ export async function syncGitHubWebhookEvents(): Promise<void> {
     await storeWebhookIds(integration.id, secret, hookId)
     await clearIntegrationLastError(integration.id)
   } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err)
+    const raw = errorMessageForLog(err)
     await recordIntegrationLastError(integration.id, `Webhook update failed: ${raw}`).catch(
       () => {}
     )

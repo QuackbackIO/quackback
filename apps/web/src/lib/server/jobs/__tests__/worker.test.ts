@@ -46,6 +46,7 @@ interface ClaimPlan {
   lookAheads?: number
   /** `Date.now()` at every dispatch pass, when provided. */
   passTimes?: number[]
+  scopeError?: Error
   /** Delays applied to successive workspace scope entries. */
   scopeDelaysMs?: number[]
   /** Run as a single-workspace install (no registry, no workspace scopes). */
@@ -145,6 +146,7 @@ async function bootJobWorker(
   }))
   vi.doMock('@/lib/server/workspaces/fleet', () => ({
     withWorkspaceScopeById: async (id: string, _origin: string, body: () => Promise<unknown>) => {
+      if (plan.scopeError) throw plan.scopeError
       const delay = plan.scopeDelaysMs?.shift()
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       // As the real scope does: a child of the active context that copies its
@@ -265,6 +267,16 @@ afterEach(async () => {
     handle = null
   }
   vi.useRealTimers()
+})
+
+it('omits bound values from the quarantined workspace detail', async () => {
+  vi.useFakeTimers()
+  handle = await bootJobWorker({
+    claimed: 0,
+    scopeError: new Error('Failed query: select $1\nparams: private-9fb4'),
+  })
+  const { listQuarantinedWorkspaces } = await import('@/lib/server/workspaces/quarantine')
+  expect(listQuarantinedWorkspaces()[0].detail).toBe('Failed query: select $1')
 })
 
 /**

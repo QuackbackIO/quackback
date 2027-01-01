@@ -72,6 +72,15 @@ afterEach(fixture.rollback)
 afterAll(fixture.close)
 
 describe('webhook failure counter', () => {
+  it('keeps query parameters out of the last error', async () => {
+    await onHookJobFailure(
+      failedJob(6),
+      new Error('Failed query: select $1\nparams: private-9fb4'),
+      true
+    )
+    expect((await row()).lastError).toBe('Failed query: select $1')
+  })
+
   it('moves only on a permanent failure, records the error, and leaves the webhook active', async () => {
     await onHookJobFailure(failedJob(2), new Error('HTTP 503'), false)
     expect(await row()).toMatchObject({ failureCount: 0, status: 'active', lastError: null })

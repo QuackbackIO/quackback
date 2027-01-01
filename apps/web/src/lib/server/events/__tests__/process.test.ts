@@ -369,6 +369,15 @@ describe('Event processing', () => {
       expect(isTerminalJobError(err)).toBe(false)
     })
 
+    it('omits bound values when wrapping a terminal failure', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi.fn().mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4')),
+      })
+      await expect(runHookJob(makeJob())).rejects.toMatchObject({
+        message: 'Failed query: select $1',
+      })
+    })
+
     it('wraps non-retryable errors from hook.run as terminal', async () => {
       mockGetHook.mockReturnValue({
         run: vi.fn().mockRejectedValue(new TypeError('Cannot read property')),

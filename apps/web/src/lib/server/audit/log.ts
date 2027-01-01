@@ -7,6 +7,7 @@
  * being visible to a subsequent SELECT in the same transaction —
  * inserts are made on the global connection, not the caller's tx.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import {
   db,
   auditLog,
@@ -809,7 +810,7 @@ function extractReason(error: unknown): string {
     return String((error as { code: unknown }).code).slice(0, MAX_REASON_LEN)
   }
   if (error instanceof Error) {
-    return error.message.slice(0, MAX_REASON_LEN)
+    return errorMessageForLog(error).slice(0, MAX_REASON_LEN)
   }
   return 'UNEXPECTED'
 }

@@ -6,6 +6,7 @@
  * unit-testable without the job queue: the queue's job handler is a thin call into
  * `runImportCommitJob`.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { ImportRunId } from '@quackback/ids'
 import type { ImportRunSource } from '@/lib/server/db'
 import type { ImportInput } from './types'
@@ -57,6 +58,6 @@ export async function runImportCommitJob(data: ImportCommitJobData): Promise<voi
     )
   } catch (error) {
     log.error({ err: error, run_id: runId }, 'import commit job failed')
-    await failImportRun(runId, error instanceof Error ? error.message : 'Import failed')
+    await failImportRun(runId, errorMessageForLog(error, 'Import failed'))
   }
 }
