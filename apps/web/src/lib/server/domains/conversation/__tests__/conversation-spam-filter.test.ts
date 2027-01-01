@@ -9,6 +9,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockConfig = vi.hoisted(() => ({
   openaiApiKey: 'test-key' as string | undefined,
@@ -166,6 +169,8 @@ describe('classifyInboundAsSpam', () => {
   it('returns false when the completion throws', async () => {
     mockChat.mockRejectedValue(new Error('provider down'))
     await expect(classifyInboundAsSpam(input)).resolves.toBe(false)
+    expect(lines.join()).toContain('spam classification completion failed')
+    expect(lines.join()).not.toContain('provider down')
   })
 
   it('returns false on a malformed model response', async () => {

@@ -5,6 +5,9 @@
  * block is translated afresh.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -151,5 +154,7 @@ describe('translateBlockForSend', () => {
     expect(await rows()).toHaveLength(0)
     mockChat.mockResolvedValueOnce(answer)
     expect(await send()).not.toBeNull()
+    expect(lines.join()).toContain('workflow translation unavailable')
+    expect(lines.join()).not.toContain('provider down')
   })
 })

@@ -71,9 +71,10 @@ import {
 } from '@/lib/server/domains/tickets/pair-thread.service'
 import { listConversationMessagesForGrounding } from '@/lib/server/domains/conversation/conversation.query'
 import { buildConversationTranscript, budgetTranscript } from './transcript'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { writtenMoment } from '@/lib/shared/moment'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const log = logger.child({ component: 'ticket-field-suggestion' })
 
@@ -247,7 +248,7 @@ export async function suggestTicketFieldValues(
   let output: Record<string, unknown>
   try {
     output = (await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       adapter: openaiCompatibleText(model, {
         baseURL: config.openaiBaseUrl!,
         apiKey: config.openaiApiKey!,
@@ -282,7 +283,10 @@ export async function suggestTicketFieldValues(
   } catch (err) {
     // The strict-json_schema path is known-flaky on OpenRouter: an error,
     // timeout, or unparseable response is "unavailable", NEVER partials.
-    log.warn({ err, conversationId, ticketTypeId }, 'ticket field suggestion completion failed')
+    log.warn(
+      { ai_error: safeAiError(err), conversationId, ticketTypeId },
+      'ticket field suggestion completion failed'
+    )
     return { unavailable: true }
   }
 

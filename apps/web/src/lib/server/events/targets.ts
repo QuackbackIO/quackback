@@ -41,6 +41,7 @@ import {
   type ContactEmail,
 } from '@/lib/server/email/recipient'
 import { formatTicketNumber } from '@/lib/shared/tickets'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { isTeamMember } from '@/lib/shared/roles'
 import { MODERATION_DECISION_EMAIL_MAX_AGE_DAYS } from '@/lib/shared/moderation-policy'
 import { ticketEmailPurpose, type TicketEmailKind } from '@quackback/email/purposes'
@@ -61,7 +62,7 @@ import {
 import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
-import { truncate } from './hook-utils'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import {
   commentPlainText,
   markdownToEmailText,
@@ -714,7 +715,7 @@ function buildPostUrl(origins: SectionOrigins, post: { boardSlug: string; id: st
  * Resolve a display name for a comment author.
  */
 function resolveCommenterName(comment: { authorName?: string; authorEmail?: string }): string {
-  return comment.authorName || comment.authorEmail?.split('@')[0] || 'Someone'
+  return accountDisplayName(comment.authorName, comment.authorEmail) ?? 'Someone'
 }
 
 /**
@@ -743,7 +744,7 @@ function statusCommentConfig(
   if (!comment) return {}
   return {
     commentId: comment.id,
-    commenterName: comment.authorName,
+    commenterName: resolveCommenterName(comment),
     commentPreview: comment.excerpt,
   }
 }
@@ -776,7 +777,7 @@ async function buildEmailEventConfig(
       postTitle: post.title,
       postUrl: `${buildPostUrl(origins, post)}#comment-${comment.id}`,
       commenterName: await feedbackCommenterName(event.actor, comment),
-      commentPreview: truncate(commentPlainText(comment), 200),
+      commentPreview: firstCharacters(commentPlainText(comment), 200, '...'),
       isTeamMember: await isActorTeamMember(event.actor),
       ...fileLinksConfig(emailFileLinks(comment.attachments, origins)),
     }
@@ -834,7 +835,7 @@ async function buildNotificationConfig(
       postUrl: `${buildPostUrl(origins, post)}#comment-${comment.id}`,
       commentId: comment.id,
       commenterName: await feedbackCommenterName(event.actor, comment),
-      commentPreview: truncate(commentPlainText(comment), 200),
+      commentPreview: firstCharacters(commentPlainText(comment), 200, '...'),
       isTeamMember: await isActorTeamMember(event.actor),
     }
   }
@@ -868,7 +869,7 @@ async function mentionerNameOf(
       .leftJoin(user, eq(user.id, principal.userId))
       .where(eq(principal.id, mentioningPrincipalId as PrincipalId))
       .limit(1)
-    const name = row?.displayName?.trim() || row?.userName?.trim()
+    const name = accountDisplayName(row?.displayName?.trim() || row?.userName, null)
     if (name) return name
   }
   // A relayed service actor's displayName is the event source ('api', 'mcp'),
@@ -1645,7 +1646,7 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       title,
       authorName: authorName ?? (senderType === 'visitor' ? 'The requester' : 'A teammate'),
       ...(requesterAuthorName && requesterAuthorName !== authorName ? { requesterAuthorName } : {}),
-      preview: truncate(mentionDirectivesToText(content), 140),
+      preview: firstCharacters(mentionDirectivesToText(content), 140, '...'),
       requesterPrincipalId: requesterPrincipalId ?? null,
     },
   }
@@ -1725,7 +1726,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(mentionDirectivesToText(commentPlainText(note)), 140),
+      preview: firstCharacters(mentionDirectivesToText(commentPlainText(note)), 140, '...'),
     },
   }
 }
@@ -1832,7 +1833,7 @@ export async function getMessageCreatedTargets(event: EventData): Promise<HookTa
     config: {
       conversationId: event.data.conversation.id,
       authorName,
-      preview: truncate(event.data.message.content, 140),
+      preview: firstCharacters(event.data.message.content, 140, '...'),
       isFirstMessage: event.data.isFirstMessage,
       // A customer message that leaves the conversation closed (a button tap
       // on a block posted after the close) never reaches an open inbox, so

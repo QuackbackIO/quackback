@@ -1,6 +1,5 @@
 /**
- * `handleSsoCallbackAfter` — bootstrap admin promotion + lastSsoSignInAt
- * stamping on a successful SSO callback.
+ * `handleSsoCallbackAfter` handles bootstrap admin promotion.
  *
  * Critical for security: this is what makes the FIRST human SSO sign-in
  * to a fresh workspace claim admin. If the existing-admin lookup is
@@ -16,7 +15,6 @@
  *   - No promotion when a human admin already exists.
  *   - Service-principal admin is *not* counted as a human (gate uses
  *     `and(role='admin', type='user')`).
- *   - lastSsoSignInAt is stamped in both branches.
  *   - Writes happen inside a single transaction (atomicity).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -166,11 +164,7 @@ describe('handleSsoCallbackAfter — bootstrap admin promotion', () => {
       })
     )
 
-    // The promotion set + the lastSsoSignInAt set.
-    expect(mockTxUpdateSet).toHaveBeenCalledTimes(2)
-    expect(mockTxUpdateSet).toHaveBeenNthCalledWith(1, { role: 'admin' })
-    expect(mockTxUpdateSet.mock.calls[1][0]).toHaveProperty('lastSsoSignInAt')
-    expect(mockTxUpdateSet.mock.calls[1][0].lastSsoSignInAt).toBeInstanceOf(Date)
+    expect(mockTxUpdateSet).toHaveBeenCalledExactlyOnceWith({ role: 'admin' })
   })
 
   // The third fact. `ensureBootstrapAdmin` and the unauthenticated claim screen
@@ -190,10 +184,7 @@ describe('handleSsoCallbackAfter — bootstrap admin promotion', () => {
       })
     )
 
-    // Only the lastSsoSignInAt write, which is provider state rather than
-    // authority and stays unconditional.
-    expect(mockTxUpdateSet).toHaveBeenCalledTimes(1)
-    expect(mockTxUpdateSet).not.toHaveBeenCalledWith({ role: 'admin' })
+    expect(mockTxUpdateSet).not.toHaveBeenCalled()
   })
 
   // The provenance read is a read that decides whether to hand out authority,
@@ -228,10 +219,7 @@ describe('handleSsoCallbackAfter — bootstrap admin promotion', () => {
       })
     )
 
-    // No promotion — only the lastSsoSignInAt write.
-    expect(mockTxUpdateSet).toHaveBeenCalledTimes(1)
-    expect(mockTxUpdateSet).not.toHaveBeenCalledWith({ role: 'admin' })
-    expect(mockTxUpdateSet.mock.calls[0][0]).toHaveProperty('lastSsoSignInAt')
+    expect(mockTxUpdateSet).not.toHaveBeenCalled()
   })
 
   it('filters the existing-admin lookup by type=user so a service-principal admin does not block promotion', async () => {
@@ -251,10 +239,10 @@ describe('handleSsoCallbackAfter — bootstrap admin promotion', () => {
     expect(call.where.parts).toHaveLength(2)
   })
 
-  it('stamps lastSsoSignInAt even on the second sign-in (admin already exists)', async () => {
+  it('returns the SSO user for recording after the sign-in checks', async () => {
     mockTxFindFirst.mockResolvedValue({ id: 'principal_admin' })
 
-    await handleSsoCallbackAfter(
+    const userId = await handleSsoCallbackAfter(
       ctxFor({
         path: '/oauth2/callback/:providerId',
         providerParam: 'sso',
@@ -262,9 +250,7 @@ describe('handleSsoCallbackAfter — bootstrap admin promotion', () => {
       })
     )
 
-    expect(mockTxUpdate).toHaveBeenCalledTimes(1)
-    const setArg = mockTxUpdateSet.mock.calls[0][0] as { lastSsoSignInAt?: Date }
-    expect(setArg.lastSsoSignInAt).toBeInstanceOf(Date)
+    expect(userId).toBe('user_second')
   })
 })
 
@@ -289,11 +275,8 @@ describe('handleSsoCallbackAfter — H8 privilege-escalation guard', () => {
     )
 
     // No admin-role write; the existing-admin lookup is skipped entirely.
-    expect(mockTxUpdateSet).not.toHaveBeenCalledWith({ role: 'admin' })
     expect(mockTxFindFirst).not.toHaveBeenCalled()
-    // The provider-independent lastSsoSignInAt stamp still runs.
-    expect(mockTxUpdateSet).toHaveBeenCalledTimes(1)
-    expect(mockTxUpdateSet.mock.calls[0][0]).toHaveProperty('lastSsoSignInAt')
+    expect(mockTxUpdateSet).not.toHaveBeenCalled()
   })
 
   it('does NOT promote when the email is NOT at the callback provider’s verified domain', async () => {
@@ -329,7 +312,6 @@ describe('handleSsoCallbackAfter — H8 privilege-escalation guard', () => {
 
     // Legitimate bootstrap path preserved: admin promotion fires.
     expect(mockTxUpdateSet).toHaveBeenNthCalledWith(1, { role: 'admin' })
-    expect(mockTxUpdateSet.mock.calls[1][0]).toHaveProperty('lastSsoSignInAt')
   })
 })
 

@@ -162,8 +162,10 @@ export function GitHubConfig({
   }
 
   const handleRepoChange = (ownerRepo: string) => {
-    setSelectedRepo(ownerRepo)
-    updateMutation.mutate({ id: integrationId, config: { channelId: ownerRepo } })
+    updateMutation.mutate(
+      { id: integrationId, config: { channelId: ownerRepo } },
+      { onSuccess: () => setSelectedRepo(ownerRepo) }
+    )
   }
 
   const handleEventToggle = (eventId: string, checked: boolean) => {

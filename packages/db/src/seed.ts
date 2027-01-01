@@ -6,6 +6,7 @@
  *
  * Usage: bun run db:seed
  */
+import { databaseErrorForLog } from '@quackback/logger/errors'
 import { config } from 'dotenv'
 config({ path: '../../.env', quiet: true })
 
@@ -745,7 +746,7 @@ async function seed() {
 
 /** Settles when the seed has finished, so a caller that imports this can follow it. */
 export const seedDone = seed().catch(async (error) => {
-  console.error('Seed failed:', error)
+  console.error('Seed failed:', databaseErrorForLog(error) ?? error)
   await client.end()
   process.exitCode = 1
 })

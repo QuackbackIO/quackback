@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { makeKbArticle as article } from './kb-fixtures'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockChat = vi.fn()
 const mockAdapterFactory = vi.fn((..._args: unknown[]) => ({ kind: 'text' }))
@@ -434,6 +437,8 @@ describe('synthesizeAnswer', () => {
     await expect(
       synthesizeAnswer({ query: 'q', articles: [article('article_1')] })
     ).rejects.toThrow(/provider exploded/)
+    expect(lines.join()).toContain('ask ai attempt failed')
+    expect(lines.join()).not.toContain('provider exploded')
   })
 
   it('forwards a caller abort to the chat abort controller mid-run', async () => {

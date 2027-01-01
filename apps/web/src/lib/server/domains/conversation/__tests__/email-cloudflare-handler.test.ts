@@ -615,6 +615,14 @@ describe('the signed wire contract', () => {
     expect(res.status).toBe(500)
   })
 
+  it('omits bound values from the ingest error summary', async () => {
+    ingestParsedEmail.mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4'))
+    expect((await post(inboundRequest())).status).toBe(500)
+    expect(logLines.find((line) => line.level === 'error')?.fields).toMatchObject({
+      err_summary: 'Error: Failed query: select $1',
+    })
+  })
+
   it('logs an ingest failure without shipping the message into the logs', async () => {
     // The one value on this path whose text this module did not write. Pino's
     // redact list matches the KEY `email`, so nothing stops an address inside

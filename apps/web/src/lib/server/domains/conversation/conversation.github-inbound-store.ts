@@ -18,6 +18,7 @@ import {
   type ConversationMessageMetadata,
   type TiptapContent,
 } from '@/lib/server/db'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import type { ChannelAccountId, ConversationId, PrincipalId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
@@ -37,6 +38,7 @@ import type { ConversationAuthorInput } from './conversation.types'
 import { githubLoginsMatch } from '@/lib/server/domains/channels/github-thread'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { logger } from '@/lib/server/logger'
+import { publishPairMessage, publishPairMessageUpdate } from './conversation.pair'
 import { settleConversationSnooze } from './conversation.sla'
 import { applyVisitorReopenStatus, isHeldInSpam } from './conversation.lifecycle'
 
@@ -284,8 +286,11 @@ export async function publishGitHubInboxMessage(
 ) {
   const { toMessageDTO, loadAuthorAudiences, fallbackAuthor } = await import('./conversation.query')
   const { asAgentMessage } = await import('@/lib/shared/conversation/types')
-  const { publishConversationMessage, publishAgentConversationEvent } =
-    await import('@/lib/server/realtime/conversation-channels')
+  const {
+    publishConversationMessage,
+    publishAgentConversationEvent,
+    publishConversationOnlyEvent,
+  } = await import('@/lib/server/realtime/conversation-channels')
   if (!message.conversationId) return
   const views = message.principalId
     ? (await loadAuthorAudiences([message.principalId])).get(message.principalId)
@@ -294,17 +299,27 @@ export async function publishGitHubInboxMessage(
     views?.customerAuthor ?? (message.principalId ? fallbackAuthor(message.principalId) : null)
   const supportAuthor =
     views?.supportAuthor ?? (message.principalId ? fallbackAuthor(message.principalId) : null)
+  const agent = asAgentMessage(toMessageDTO(message, supportAuthor))
   if (mode === 'created') {
     publishConversationMessage(message.conversationId, {
       visitor: toMessageDTO(message, customerAuthor),
-      agent: asAgentMessage(toMessageDTO(message, supportAuthor)),
+      agent,
     })
+    if (message.metadata?.githubCommentId) await publishPairMessage(agent)
   } else {
     publishAgentConversationEvent({
       kind: 'message_updated',
       conversationId: message.conversationId,
-      message: asAgentMessage(toMessageDTO(message, supportAuthor)),
+      message: agent,
     })
+    if (!message.isInternal) {
+      publishConversationOnlyEvent(message.conversationId, {
+        kind: 'message_edited',
+        conversationId: message.conversationId,
+        message: toMessageDTO(message, customerAuthor),
+      })
+    }
+    await publishPairMessageUpdate(message)
   }
 }
 
@@ -363,16 +378,6 @@ async function resolveGitHubSender(
  * counts it twice.
  */
 export const GITHUB_BODY_LIMIT = 65_536
-
-/** `text` up to its first `count` characters, as GitHub counts them. */
-function firstCharacters(text: string, count: number): string {
-  if (text.length <= count) return text
-  let end = 0
-  for (let taken = 0; taken < count && end < text.length; taken++) {
-    end += text.codePointAt(end)! > 0xffff ? 2 : 1
-  }
-  return text.slice(0, end)
-}
 
 /**
  * The body of an issue or a comment as a message. A body longer than GitHub
