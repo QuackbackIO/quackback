@@ -26,6 +26,7 @@ import {
   heldHelpCenterLocales,
 } from '@/lib/server/domains/plan-limits/plan-limits.locales'
 import { glossaryFor, glossaryPromptLines } from '@/lib/server/translation/glossary'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { getWidgetConfig } from './settings.widget'
 import { getSupportedLanguages } from './supported-languages'
@@ -142,7 +143,7 @@ export async function draftSettingsTexts(input: {
     })
   } catch (err) {
     if (err instanceof AiAllowanceExhaustedError) return { kind: 'paused' }
-    log.error({ err, area, language }, 'settings text translation failed')
+    log.error({ ai_error: safeAiError(err), area, language }, 'settings text translation failed')
     return { kind: 'failed' }
   }
 

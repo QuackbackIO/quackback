@@ -15,6 +15,7 @@
  *
  * Server-only: imports node:async_hooks.
  */
+import { isFailedQuery } from '@quackback/logger/errors'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { DATABASE_UNAVAILABLE_MESSAGE } from '@/lib/shared/error-reference'
 
@@ -61,10 +62,6 @@ const DRIVER_CODES = new Set([
 /** A socket that was refused or cut. */
 const SOCKET_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'EPIPE'])
 
-// The query builder words a failed statement this way; services quote it when
-// they wrap it.
-const FAILED_QUERY = /Failed query:/
-
 /** Whether a bare error code, known to come from opening a database
  *  connection, says the database is not there. */
 export function isDatabaseUnavailableCode(code: string): boolean {
@@ -91,8 +88,7 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
   let current = error
   for (let depth = 0; depth < 6 && current && typeof current === 'object'; depth++) {
     const { code, severity, errno, name, message } = current as Record<string, unknown>
-    if (name === 'DrizzleQueryError' || (typeof message === 'string' && FAILED_QUERY.test(message)))
-      underFailedQuery = true
+    if (name === 'DrizzleQueryError' || isFailedQuery(message)) underFailedQuery = true
     if (typeof code === 'string') {
       // A server's error carries a severity beside its SQLSTATE.
       if (typeof severity === 'string' && isServerUnavailable(code, message)) return true

@@ -15,6 +15,8 @@ import {
   isRouted,
   selectDestination,
 } from '@/lib/server/integrations/destinations'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { movesGitHubInbox } from '@/lib/server/integrations/destination-webhook'
 import { assertMayResumeSync } from '@/lib/server/integrations/sync-permissions'
 import { permissionsWithinScopes, scopeForPermission } from '@/lib/shared/api-key-scopes'
 import { installationRevision } from '@/lib/server/integrations/sync/identity'
@@ -25,7 +27,7 @@ import { assertTierFeature } from '../settings/tier-enforce'
 import { keyInitiator } from '../api-keys/continued-authority'
 import { parseTypeId } from './validation'
 import { apiWorkspaceId } from './identity'
-import { apiKeyAuditActor, type ApiAuthContext } from './auth'
+import { apiKeyAuditActor, assertApiPermissions, type ApiAuthContext } from './auth'
 import { validatedQuery } from './query'
 import {
   deliveryEvents,
@@ -290,6 +292,8 @@ export async function setDestination(
   const row = await current(id, input.revision)
   checkEvents(auth, active(row))
   checkSync(auth, row.config)
+  if (await movesGitHubInbox(row, input.destinationId))
+    assertApiPermissions(auth, [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE])
   const config = await selectDestination(row, input)
   await manage.updateInstallation({ id, config }, input.revision, scopedGrants(auth))
   await audit(auth, headers, row, 'integration.updated', ['destination'])

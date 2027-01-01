@@ -35,6 +35,10 @@ vi.mock('@/lib/server/auth/widget-rate-limit', () => ({
   checkWidgetIdentifyRateLimit: vi.fn(async () => ({ allowed: true })),
 }))
 
+vi.mock('@/lib/server/storage/s3', () => ({
+  getPublicUrlOrNull: (key: string | null) => (key ? `https://example.org/${key}` : null),
+}))
+
 vi.mock('@/lib/server/cache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/cache')>()),
   cacheDel: vi.fn(async () => undefined),
@@ -126,6 +130,75 @@ describe.skipIf(!fixture.available)('widget identify email binding (real DB, rol
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('uses a friendly public name when the first widget name is an email', async () => {
+    const email = `sam.${suffix()}@example.com`
+    const res = await identify({ sub: suffix(), email, name: email })
+    expect(res.status).toBe(200)
+    const owner = await loadUser({ email })
+    const person = await testDb.query.principal.findFirst({ where: eq(principal.userId, owner.id) })
+    expect(person?.displayName).toBe('Sam')
+  })
+
+  it('keeps the previous public name when a returning account has no usable name', async () => {
+    const email = `1${suffix()}@example.com`
+    const sub = suffix()
+    const id = await seedPerson({ email, externalId: sub, emailVerified: true })
+    await testDb.update(user).set({ name: email }).where(eq(user.id, id))
+
+    const res = await identify({ sub, email, name: email })
+
+    expect(res.status).toBe(200)
+    const person = await testDb.query.principal.findFirst({ where: eq(principal.userId, id) })
+    expect(person?.displayName).toBe('Seeded Person')
+  })
+
+  it.each(['changed', 'already on the account'])(
+    'syncs a returning profile (%s)',
+    async (state) => {
+      const email = `returning-${suffix()}@example.com`
+      const sub = suffix()
+      const id = await seedPerson({ email, externalId: sub, emailVerified: true })
+      const name = 'New Name'
+      const image = 'https://example.org/new.png'
+      const key = 'avatars/upload.png'
+      await testDb
+        .update(user)
+        .set({
+          imageKey: key,
+          ...(state === 'changed' ? {} : { name, image }),
+        })
+        .where(eq(user.id, id))
+      await testDb.update(principal).set({ avatarKey: key }).where(eq(principal.userId, id))
+
+      const res = await identify({ sub, email, name, avatarURL: image })
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ user: { avatarUrl: `https://example.org/${key}` } })
+      expect(await loadUser({ id })).toMatchObject({ name, image, imageKey: key })
+      const person = await testDb.query.principal.findFirst({ where: eq(principal.userId, id) })
+      expect(person).toMatchObject({ displayName: name, avatarUrl: image, avatarKey: key })
+    }
+  )
+
+  it('keeps an omitted picture and never renames a teammate', async () => {
+    for (const role of ['user', 'admin'] as const) {
+      const email = `partial-${suffix()}@example.com`
+      const sub = suffix()
+      const id = await seedPerson({ email, externalId: sub, role, emailVerified: true })
+      const image = 'https://example.org/old.png'
+      await testDb.update(user).set({ image }).where(eq(user.id, id))
+      await testDb.update(principal).set({ avatarUrl: image }).where(eq(principal.userId, id))
+
+      const res = await identify({ sub, email, name: 'New Name' })
+
+      expect(res.status).toBe(200)
+      const name = role === 'admin' ? 'Seeded Person' : 'New Name'
+      expect(await loadUser({ id })).toMatchObject({ name, image })
+      const person = await testDb.query.principal.findFirst({ where: eq(principal.userId, id) })
+      expect(person).toMatchObject({ displayName: name, avatarUrl: image })
+    }
+  })
 
   it('refuses to move a person bound to one subject onto another subject by email', async () => {
     const email = `bound-${suffix()}@example.com`

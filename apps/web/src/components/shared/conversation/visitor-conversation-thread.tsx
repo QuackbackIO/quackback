@@ -850,6 +850,11 @@ export function VisitorConversationThread({
       .catch(() => setCsatCommentDone(false)) // reopen the box for a retry on failure
   }, [conversationId, csatRating, csatComment, getAuthHeaders, markReopened])
 
+  const refreshTicketWatch = useCallback(() => {
+    if (linkedTicket)
+      void queryClient.invalidateQueries({ queryKey: ['ticket-watch', linkedTicket.id] })
+  }, [linkedTicket, queryClient])
+
   // Phase C conversational block layer: a structured reply (button tap /
   // collect submit / CSAT rating) rides the SAME send path as an ordinary
   // message, plus the `blockReply` correlation (server-derived echo — this
@@ -879,6 +884,7 @@ export function VisitorConversationThread({
         )
         sendThrottle.clear()
         const saved = res.message.blockReply
+        if (saved?.kind !== 'csat') refreshTicketWatch()
         return saved?.kind === 'csat' ? { rating: saved.rating } : 'recorded'
       } catch (error) {
         // A deleted answer consumed the tap. Don't resurrect it or
@@ -904,7 +910,15 @@ export function VisitorConversationThread({
         setSubmittingBlockId(null)
       }
     },
-    [conversationId, submittingBlockId, getAuthHeaders, queryClient, sendThrottle, markReopened]
+    [
+      conversationId,
+      submittingBlockId,
+      getAuthHeaders,
+      queryClient,
+      sendThrottle,
+      markReopened,
+      refreshTicketWatch,
+    ]
   )
 
   const handleButtonTap = useCallback(
@@ -1204,6 +1218,7 @@ export function VisitorConversationThread({
       })
       // Only a rating can be refused this way, and the composer never sends one.
       if ('ok' in res) throw new Error('The message was not sent')
+      refreshTicketWatch()
       // Clear the composer only on success — the resetSignal bump empties the editor.
       clearComposer()
       clearAttachments()
@@ -1259,6 +1274,7 @@ export function VisitorConversationThread({
     clearAttachments,
     getAuthHeaders,
     onConversationStarted,
+    refreshTicketWatch,
     queryClient,
     messages,
     conversationStatus,

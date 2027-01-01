@@ -70,6 +70,12 @@ describe('app webhook handler authorization', () => {
     h.safeFetch.mockResolvedValue({ ok: true, status: 200 } as Response)
   })
 
+  it('omits bound values from a failed receipt write', async () => {
+    h.complete.mockRejectedValueOnce(new Error('Failed query: select $1\nparams: private-9fb4'))
+    const result = await appWebhookHook.run(event, target, config)
+    expect(result.error).toBe('Failed query: select $1')
+  })
+
   it('revalidates authorization and uses the current endpoint at delivery time', async () => {
     await expect(appWebhookHook.run!(event, target, config)).resolves.toEqual({ success: true })
 

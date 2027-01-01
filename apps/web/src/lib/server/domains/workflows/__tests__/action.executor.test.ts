@@ -1073,7 +1073,9 @@ describe('applyAction', () => {
           { conversationId, actor: visitorActor }
         )
       ).toMatchObject({ label: 'csat recorded' })
-      expect(recordCsat).toHaveBeenCalledWith(conversationId, 5, 'Great!', visitorActor)
+      expect(recordCsat).toHaveBeenCalledWith(conversationId, 5, 'Great!', visitorActor, {
+        beforeWrite: expect.any(Function),
+      })
     })
 
     it('does nothing, and does not fail, when the conversation is already rated', async () => {

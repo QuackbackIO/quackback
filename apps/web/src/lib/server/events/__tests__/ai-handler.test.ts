@@ -80,6 +80,12 @@ describe('AI Handler', () => {
     expect(h.fail).not.toHaveBeenCalled()
   })
 
+  it('omits bound values from a failed lease write', async () => {
+    h.complete.mockRejectedValueOnce(new Error('Failed query: select $1\nparams: private-9fb4'))
+    const res = await aiHook.run(event, { type: 'ai' }, {}, { jobId: 'job_1' })
+    expect(res.error).toBe('Failed query: select $1')
+  })
+
   it('completes the lease on success', async () => {
     const res = await aiHook.run(event, { type: 'ai' }, {}, { jobId: 'job_1' })
     expect(res).toEqual({ success: true })
