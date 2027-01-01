@@ -120,6 +120,8 @@ export interface ParkedVisitLaneDeps {
 export interface ParkedVisitLane {
   /** The set of parked workspaces may have changed. `served` is the whole fleet. */
   notify(served: ReadonlySet<string>): void
+  /** A parked workspace can be visited now that could not be before. */
+  recheck(): void
   /** Start no more visits, and wait for those in flight. */
   stop(): Promise<void>
 }
@@ -247,6 +249,7 @@ export function createParkedVisitLane(deps: ParkedVisitLaneDeps): ParkedVisitLan
       for (const key of visited.keys()) if (!served.has(key)) visited.delete(key)
       arm()
     },
+    recheck: arm,
     async stop() {
       stopped = true
       if (timer) clearTimeout(timer)

@@ -19,6 +19,7 @@ import type { StreamChunk } from '@tanstack/ai'
 import { config } from '@/lib/server/config'
 import { isAiClientConfigured } from '@/lib/server/domains/ai/config'
 import { getChatModel } from '@/lib/server/domains/ai/models'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { runSynthesis, salvageJsonWithSchema } from './synthesis-core'
 import { ASK_AI_USER_MESSAGE_GUARD } from './injection-guard'
@@ -194,7 +195,7 @@ export async function synthesizeAnswer(params: SynthesizeAnswerParams): Promise<
           : 'no_answer'
     },
     onRetry: (_attempt, error) => {
-      log.warn({ err: error }, 'ask ai attempt failed, retrying once')
+      log.warn({ ai_error: safeAiError(error) }, 'ask ai attempt failed, retrying once')
     },
   })
 

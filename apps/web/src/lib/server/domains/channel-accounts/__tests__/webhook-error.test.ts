@@ -2,9 +2,10 @@ import { expect, it, vi } from 'vitest'
 import { syncGitHubWebhookEvents } from '../github-connection'
 
 const record = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('@/lib/server/db', async (original) => ({
-  ...(await original<typeof import('@/lib/server/db')>()),
-  db: {
+const db = vi.hoisted(() => {
+  const handle = {
+    execute: async () => [],
+    transaction: async <T>(run: (tx: unknown) => Promise<T>) => run(handle),
     query: {
       integrations: {
         findFirst: async () => ({
@@ -15,7 +16,12 @@ vi.mock('@/lib/server/db', async (original) => ({
       },
     },
     select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
-  },
+  }
+  return handle
+})
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db,
 }))
 vi.mock('@/lib/server/integrations/encryption', () => ({
   decryptSecrets: () => ({ accessToken: 'test' }),
@@ -37,5 +43,5 @@ vi.mock('@/lib/server/integrations/webhook-registration', () => ({
 
 it('omits bound values when saving webhook identifiers fails', async () => {
   await expect(syncGitHubWebhookEvents()).rejects.toThrow('private-9fb4')
-  expect(record).toHaveBeenCalledWith('integration_1', 'Webhook update failed: Database error')
+  expect(record).toHaveBeenCalledWith('integration_1', 'Webhook update failed: Database error', db)
 })

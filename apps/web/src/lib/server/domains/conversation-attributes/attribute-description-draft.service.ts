@@ -28,10 +28,11 @@ import {
 } from '@/lib/server/domains/ai/config'
 import { outputBudgetOptions } from '@/lib/server/domains/ai/output-budget'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
+import { rethrowSafeAiError } from '@/lib/server/domains/ai/safe-error'
 import { getChatModel } from '@/lib/server/domains/ai/models'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
 import { ValidationError } from '@/lib/shared/errors'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const DRAFT_SYSTEM_PROMPT = `You help an admin write descriptions for a customer-support conversation attribute that an AI classifier will use to categorize conversations.
 
@@ -68,7 +69,7 @@ export interface DraftAttributeDescriptionsResult {
  * `options: undefined`, which `draftAttributeDescriptions` below detects and
  * turns into the same `VALIDATION_ERROR` the old `Array.isArray` check
  * threw. A genuine call failure (network, provider error) still rejects the
- * `chat()` call itself and is not caught here.
+ * `chat()` call and is sanitized before it reaches the server function.
  */
 const DraftDescriptionsSchema = z
   .object({
@@ -107,7 +108,7 @@ export async function draftAttributeDescriptions(
   ].join('\n')
 
   const object = await chat({
-    threadId: oneShotThreadId(),
+    ...oneShotChatOptions(),
     adapter: openaiCompatibleText(model, {
       baseURL: config.openaiBaseUrl!,
       apiKey: config.openaiApiKey!,
@@ -124,7 +125,7 @@ export async function draftAttributeDescriptions(
         metadata: { pipelineContext: 'attribute_description_draft' },
       }),
     ],
-  })
+  }).catch(rethrowSafeAiError)
 
   if (!object.options) {
     throw new ValidationError(

@@ -105,6 +105,10 @@ import {
   type LedgerGap,
 } from '@quackback/db/schema-version'
 import { verifySchemaPostconditions, type PostconditionReport } from '@quackback/db'
+import {
+  isDatabaseUnavailableCode,
+  isDatabaseUnavailableError,
+} from '@/lib/server/database-unavailable'
 import { logger } from '@/lib/server/logger'
 import {
   assessReplaySafety,
@@ -113,7 +117,19 @@ import {
 import { type ActiveWorkspaces, type WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
 import { fleetId } from '@/lib/server/workspaces/fleet-id'
 import { listServedWorkspaces, readWorkspaceById } from '@/lib/server/workspaces/resolver'
-import { resolveWorkspacePassword } from '@/lib/server/workspaces/pool-cache'
+import {
+  resolveWorkspacePassword,
+  verifyWorkspaceIdentity,
+} from '@/lib/server/workspaces/pool-cache'
+import {
+  observePhysicalIdentity,
+  WorkspaceFingerprintRefusal,
+} from '@/lib/server/workspaces/fingerprint'
+import { evaluatePhysicalIdentity } from '@/lib/server/workspaces/physical-identity'
+import {
+  resolveWorkspaceSecrets,
+  WorkspaceSecretResolutionError,
+} from '@/lib/server/workspaces/workspace-secrets'
 import { withPassword } from '@/lib/server/workspaces/vendor/secret-ref'
 import {
   claimWorkspaces,
@@ -135,6 +151,7 @@ export type MigrateWorkspaceCode =
   | 'reconciled'
   | 'healed_ledger_gap'
   | 'already_current'
+  | 'refused_identity'
   | 'refused_replay_mutates'
   | 'refused_ledger_gap'
   | 'refused_pooled_dsn'
@@ -377,42 +394,122 @@ function readMigrationSql(tag: string): string {
   return readFileSync(join(MIGRATIONS_DIR, `${tag}.sql`), 'utf8')
 }
 
-/**
- * Migrate one workspace, on its direct endpoint, and verify the result.
- *
- * The connection is built here rather than taken from the pool cache, for two
- * reasons that are both correctness rather than tidiness: the pool cache
- * terminates at the **pooled** endpoint, and `pg_advisory_lock` and
- * `CREATE INDEX CONCURRENTLY` both need session mode; and the pool cache asserts
- * the §3 fingerprint on checkout, which a freshly provisioned database has not
- * been stamped for yet. A migrator that could only run against already-stamped
- * databases could not do the one job provisioning needs it for.
- */
+/** An absent ledger alone can also mean a database migrated outside Drizzle. */
+async function isFreshDatabase(sql: postgres.Sql): Promise<boolean> {
+  const [row] = await sql`
+    SELECT NOT EXISTS (
+      SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+         AND c.relkind IN ('r', 'p', 'm', 'v', 'f')
+         AND (n.nspname, c.relname) <> ('drizzle', '__drizzle_migrations')
+         AND NOT EXISTS (
+           SELECT FROM pg_depend d
+            WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
+         )
+    ) AS empty
+  `
+  return row?.empty === true && (await readAppliedLedger(sql)).count === 0
+}
+
+/** Keep driver and resolver errors (which may contain credentials) out of the fleet record. */
+class MigrationIdentityError extends Error {
+  constructor(
+    readonly code: string,
+    reason: string
+  ) {
+    super(`[${code}] ${reason}`)
+  }
+}
+
+// Opening the work session can fail with a bare code, or because the server is full (53300).
+function isConnectionFailure(err: unknown): boolean {
+  const code = (err as { code?: unknown })?.code
+  return (
+    isDatabaseUnavailableError(err) ||
+    (typeof code === 'string' && (isDatabaseUnavailableCode(code) || code === '53300'))
+  )
+}
+
+async function verifyIdentity(
+  workspaceKey: string,
+  phase: 'probe' | 'beforeLock',
+  check: () => Promise<void>
+) {
+  try {
+    await check()
+  } catch (err) {
+    if (err instanceof WorkspaceFingerprintRefusal) throw err
+    if (phase === 'beforeLock' && isConnectionFailure(err)) throw err
+    log.error({ workspaceKey, err }, 'could not verify the direct database identity')
+    if (err instanceof WorkspaceSecretResolutionError) {
+      throw new MigrationIdentityError(err.code, 'Could not resolve the workspace secret key')
+    }
+    if ((err as { code?: string })?.code === '42P01') {
+      throw new WorkspaceFingerprintRefusal(
+        workspaceKey,
+        'settings_row_missing',
+        'No workspace settings table'
+      )
+    }
+    throw new MigrationIdentityError(
+      'identity_read_failed',
+      'Could not verify the direct database identity'
+    )
+  }
+}
+
+/** Only the fleet can bootstrap an empty database. Checkout already saw a stamped one. */
+async function verifyFleetIdentity(
+  workspace: WorkspaceDescriptor,
+  sql: postgres.Sql,
+  before: AppliedLedger
+) {
+  if (before.count === 0 && (await isFreshDatabase(sql))) {
+    const verdict = evaluatePhysicalIdentity(workspace.physical, await observePhysicalIdentity(sql))
+    if (!verdict.ok) {
+      throw new WorkspaceFingerprintRefusal(workspace.workspaceKey, verdict.code, verdict.detail)
+    }
+    return
+  }
+  const secrets = await resolveWorkspaceSecrets(workspace)
+  await verifyWorkspaceIdentity(workspace, sql, secrets.secretKey)
+}
+
+// Advisory locks and CREATE INDEX CONCURRENTLY need session mode, so bypass the pool.
 export async function migrateWorkspace(
   workspace: WorkspaceDescriptor,
   options: MigrateWorkspaceOptions = {}
 ): Promise<MigrateWorkspaceResult> {
+  const started = Date.now()
+  const { workspaceKey } = workspace
   const dsn =
     options.directConnectionString ??
     withPassword(workspace.database.directUrl, await resolveWorkspacePassword(workspace))
-  return migrateDirect(workspace.workspaceKey, dsn, options)
+  try {
+    return await migrateDirect(workspaceKey, dsn, {
+      ...options,
+      verifyIdentity: (sql, before) => verifyFleetIdentity(workspace, sql, before),
+    })
+  } catch (err) {
+    if (!(err instanceof WorkspaceFingerprintRefusal || err instanceof MigrationIdentityError)) {
+      throw err
+    }
+    log.error(
+      { workspaceKey, code: err.code, detail: err.message },
+      'workspace migration identity refused'
+    )
+    return preflightRefusal(workspaceKey, started, 'refused_identity', err.message)
+  }
 }
 
-/**
- * Apply this image's lineage to one database, given the session-mode DSN.
- *
- * Used by provisioning (the registry row does not exist yet) and by the
- * fleet-internal HTTP executor. {@link migrateWorkspace} is the registry-backed
- * wrapper.
- */
 function emptyLedger(): AppliedLedger {
   return { count: 0, max: 0, versions: new Set() }
 }
 
-function dsnRefusal(
+function preflightRefusal(
   workspaceKey: string,
   started: number,
-  code: 'refused_pooled_dsn' | 'invalid_dsn',
+  code: 'refused_pooled_dsn' | 'invalid_dsn' | 'refused_identity' | 'migration_failed',
   detail: string
 ): MigrateWorkspaceResult {
   return {
@@ -436,7 +533,9 @@ function dsnRefusal(
 export async function migrateDirect(
   workspaceKey: string,
   dsn: string,
-  options: MigrateWorkspaceOptions = {}
+  options: MigrateWorkspaceOptions & {
+    verifyIdentity: (sql: postgres.Sql, before: AppliedLedger) => Promise<void>
+  }
 ): Promise<MigrateWorkspaceResult> {
   const started = Date.now()
   let lastStep: MigrationStep | 'preflight' = 'preflight'
@@ -446,16 +545,22 @@ export async function migrateDirect(
     probe = connectSessionMode(dsn)
   } catch (err) {
     if (err instanceof SessionModeDsnError && err.reason === 'pooled') {
-      return dsnRefusal(workspaceKey, started, 'refused_pooled_dsn', 'pooled DSN refused')
+      return preflightRefusal(workspaceKey, started, 'refused_pooled_dsn', 'pooled DSN refused')
     }
     if (err instanceof SessionModeDsnError) {
-      return dsnRefusal(workspaceKey, started, 'invalid_dsn', 'session-mode DSN is not usable')
+      return preflightRefusal(
+        workspaceKey,
+        started,
+        'invalid_dsn',
+        'session-mode DSN is not usable'
+      )
     }
     throw err
   }
   let before: AppliedLedger
   try {
     before = await readAppliedLedger(probe)
+    await verifyIdentity(workspaceKey, 'probe', () => options.verifyIdentity(probe, before))
   } finally {
     await probe.end({ timeout: 5 }).catch(() => {})
   }
@@ -543,21 +648,27 @@ export async function migrateDirect(
     return { ...base, ok: false, code: 'refused_replay_mutates', detail: gate.detail }
   }
 
+  let workSessionVerified = false
   try {
-    if (plan.gap) {
-      const discarded = await withProbe(dsn, (sql) => truncateAppliedLedger(sql, plan.gap!.from))
-      log.warn(
-        {
-          workspaceKey: workspaceKey,
-          from: tagForVersion(plan.gap.from),
-          missing: plan.gap.missing,
-          discarded: discarded.length,
-        },
-        'ledger gap: truncated the ledger so drizzle replays the span it does not record'
-      )
-    }
-
     const result = await upgradeDatabase(dsn, {
+      // The runner opens its own session. Check it too, and make the first
+      // possible write (a gap repair) on that same connection.
+      beforeLock: async (sql) => {
+        await verifyIdentity(workspaceKey, 'beforeLock', () => options.verifyIdentity(sql, before))
+        workSessionVerified = true
+        if (plan.gap) {
+          const discarded = await truncateAppliedLedger(sql, plan.gap.from)
+          log.warn(
+            {
+              workspaceKey: workspaceKey,
+              from: tagForVersion(plan.gap.from),
+              missing: plan.gap.missing,
+              discarded: discarded.length,
+            },
+            'ledger gap: truncated the ledger so drizzle replays the span it does not record'
+          )
+        }
+      },
       concurrentIndexes: !options.skipConcurrentIndexes,
       lockTimeoutMs: options.lockTimeoutMs ?? DEFAULT_MIGRATE_LOCK_TIMEOUT_MS,
       onStep: (step) => {
@@ -639,10 +750,23 @@ export async function migrateDirect(
       durationMs: Date.now() - started,
     }
   } catch (err) {
+    if (err instanceof WorkspaceFingerprintRefusal || err instanceof MigrationIdentityError) {
+      throw err
+    }
     const code = err instanceof PooledDsnRefused ? 'refused_pooled_dsn' : 'migration_failed'
+    log.error({ workspaceKey, step: lastStep, err }, 'workspace migration failed')
+    if (!workSessionVerified && isConnectionFailure(err)) {
+      return {
+        ...base,
+        lastStep,
+        ok: false,
+        code,
+        detail: 'The database was unavailable during migration',
+        durationMs: Date.now() - started,
+      }
+    }
     const raw = errorMessageForLog(err)
     const detail = raw.replace(/postgres(?:ql)?:\/\/\S+/gi, 'postgresql://***')
-    log.error({ workspaceKey: workspaceKey, step: lastStep, err }, 'workspace migration failed')
     return {
       ...base,
       lastStep,
@@ -825,8 +949,17 @@ async function reconcileClaimed(
   beat.unref?.()
 
   try {
+    const started = Date.now()
     const outcome = await migrateWorkspace(workspace, {
       allowMutatingReplay: opts.allowMutatingReplay,
+    }).catch((err) => {
+      log.error({ workspaceKey: claim.workspaceKey, err }, 'workspace migration preflight failed')
+      return preflightRefusal(
+        claim.workspaceKey,
+        started,
+        'migration_failed',
+        'Migration preflight failed'
+      )
     })
     if (outcome.ok && outcome.after && outcome.after.max < claim.targetVersion) {
       // This image cannot reach the target. Everything it ships has been
@@ -930,7 +1063,20 @@ export async function planWorkspace(workspace: WorkspaceDescriptor): Promise<{
   refusal: string | null
 }> {
   const dsn = withPassword(workspace.database.directUrl, await resolveWorkspacePassword(workspace))
-  const applied = await withProbe(dsn, (sql) => readAppliedLedger(sql))
+  const { applied, refusal } = await withProbe(dsn, async (sql) => {
+    const applied = await readAppliedLedger(sql)
+    try {
+      await verifyIdentity(workspace.workspaceKey, 'probe', () =>
+        verifyFleetIdentity(workspace, sql, applied)
+      )
+      return { applied, refusal: null }
+    } catch (err) {
+      if (err instanceof WorkspaceFingerprintRefusal || err instanceof MigrationIdentityError) {
+        return { applied, refusal: err.message }
+      }
+      throw err
+    }
+  })
   const { gap, tags } = planFor(applied)
   const verdicts = tags.map((tag) => assessReplaySafety(tag, readMigrationSql(tag)))
   const heal = gap ? gapHealVerdict(gap, verdicts) : { ok: true as const }
@@ -940,7 +1086,7 @@ export async function planWorkspace(workspace: WorkspaceDescriptor): Promise<{
     gap,
     replaySet: tags,
     verdicts,
-    refusal: replay.ok ? null : replay.detail,
+    refusal: refusal ?? (replay.ok ? null : replay.detail),
   }
 }
 

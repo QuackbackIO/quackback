@@ -16,7 +16,6 @@
  * observability issue (gh #313). With no provider registered every span is a
  * non-recording no-op and behavior is byte-for-byte unchanged.
  */
-import { databaseErrorForLog, errorMessageForLog } from '@quackback/logger/errors'
 import {
   trace,
   context as otelContext,
@@ -34,6 +33,7 @@ import type {
   ToolCallHookContext,
   UsageInfo,
 } from '@tanstack/ai'
+import { safeAiErrorSummary, safeAiProvider } from './safe-error'
 
 const TRACER_NAME = 'quackback.assistant'
 
@@ -101,7 +101,7 @@ export function createAssistantTracingMiddleware(
         attributes: {
           'gen_ai.operation.name': 'chat',
           'gen_ai.request.model': ctx.model,
-          'gen_ai.provider.name': ctx.provider,
+          'gen_ai.provider.name': safeAiProvider(ctx.provider),
           'quackback.assistant.role': attributes.role,
           'quackback.assistant.surface': attributes.surface,
           'quackback.assistant.prompt_version': attributes.promptVersion,
@@ -175,12 +175,9 @@ export function createAssistantTracingMiddleware(
     onError(ctx: ChatMiddlewareContext, info: ErrorInfo) {
       endTurn(ctx, (state) => {
         state.root.setAttribute('quackback.assistant.tool_call_count', state.toolCallCount)
-        if (info.error instanceof Error) {
-          state.root.recordException(databaseErrorForLog(info.error) ?? info.error)
-        }
         state.root.setStatus({
           code: SpanStatusCode.ERROR,
-          message: errorMessageForLog(info.error, 'assistant turn failed'),
+          message: JSON.stringify(safeAiErrorSummary(info.error)),
         })
       })
     },

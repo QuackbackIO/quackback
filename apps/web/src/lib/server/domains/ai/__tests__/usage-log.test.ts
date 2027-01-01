@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { safeAiError } from '../safe-error'
 
 const mockInsert = vi.fn()
 const mockValues = vi.fn()
@@ -55,6 +56,31 @@ describe('usage-log', () => {
           status: 'success',
         })
       )
+    })
+
+    it('only stores the four usage fields even for a full log diagnostic', async () => {
+      const { logAiUsage } = await import('../usage-log')
+      const error = Object.assign(new TypeError('private-body'), {
+        code: 'vendor_error',
+        status: 502,
+        requestID: 'req_0123456789abcdef0123456789abcdef',
+      })
+      await logAiUsage({
+        pipelineStep: 'test',
+        callType: 'chat_completion',
+        model: 'test-model',
+        inputTokens: 0,
+        totalTokens: 0,
+        durationMs: 1,
+        status: 'error',
+        error: safeAiError(error, 'openai-compatible'),
+      })
+      expect(JSON.parse(mockValues.mock.calls[0][0].error)).toEqual({
+        class: 'upstream_5xx',
+        name: 'TypeError',
+        code: 'vendor_error',
+        status: 502,
+      })
     })
 
     it('should default optional fields', async () => {
@@ -124,26 +150,12 @@ describe('usage-log', () => {
       )
     })
 
-    it('omits bound values from the usage row', async () => {
-      const { withUsageLogging } = await import('../usage-log')
-      const error = new Error('Failed query: select $1\nparams: private-9fb4')
-      await expect(
-        withUsageLogging(
-          { pipelineStep: 'sentiment', callType: 'chat_completion', model: 'test-model' },
-          async () => {
-            throw error
-          },
-          () => ({ inputTokens: 0, totalTokens: 0 })
-        )
-      ).rejects.toBe(error)
-      expect(mockValues.mock.calls[0][0].error).toBe('Failed query: select $1')
-    })
-
     it('should log error row and rethrow on failure', async () => {
       const { withUsageLogging } = await import('../usage-log')
 
       const error = new Error('API failure') as Error & { retryCount?: number }
       error.retryCount = 3
+      Object.assign(error, { status: 403, code: 'invalid_api_key' })
 
       await expect(
         withUsageLogging(
@@ -156,18 +168,64 @@ describe('usage-log', () => {
           () => Promise.reject(error),
           () => ({ inputTokens: 0, totalTokens: 0 })
         )
-      ).rejects.toThrow('API failure')
+      ).rejects.toBe(error)
 
       expect(mockValues).toHaveBeenCalledWith(
         expect.objectContaining({
           pipelineStep: 'sentiment',
           status: 'error',
-          error: 'API failure',
+          error: expect.stringContaining('invalid_api_key'),
           retryCount: 3,
           inputTokens: 0,
           totalTokens: 0,
         })
       )
+    })
+
+    async function loggedFailure(error: unknown) {
+      const { withUsageLogging } = await import('../usage-log')
+      await expect(
+        withUsageLogging(
+          { pipelineStep: 'test', callType: 'embedding', model: 'test-model' },
+          () => Promise.reject(error),
+          () => ({ inputTokens: 0, totalTokens: 0 })
+        )
+      ).rejects.toBe(error)
+      const stored = mockValues.mock.calls.at(-1)![0].error
+      expect(stored).not.toContain('private-')
+      return JSON.parse(stored)
+    }
+
+    it('drops untrusted diagnostic fields and non-Error throws', async () => {
+      const error = Object.assign(new Error('private-prompt'), {
+        name: 'private-name',
+        provider: 'private-provider',
+        code: 'private code',
+        requestID: 'req_private_prompt',
+        status: 123456,
+      })
+      expect(await loggedFailure(error)).toEqual({ class: 'unknown' })
+      expect(await loggedFailure('private-prompt')).toEqual({ class: 'unknown' })
+    })
+
+    it.each([
+      [{ code: 'ETIMEDOUT' }, 'timeout'],
+      [{ code: 'ECONNRESET' }, 'network'],
+      [{ name: 'ZodError' }, 'invalid_output'],
+      [{ status: 429, error: { code: 'insufficient_quota' } }, 'quota'],
+      [{ message: '429 private-prompt' }, 'rate_limited'],
+    ])('keeps the failure class for %j', async (details, expected) => {
+      const error = Object.assign(new Error('private-text'), details)
+      expect(await loggedFailure(error)).toMatchObject({ class: expected })
+    })
+
+    it('does not replace the original failure if an SDK property throws', async () => {
+      const error = Object.defineProperty(new Error('private-output'), 'status', {
+        get() {
+          throw new Error('unavailable')
+        },
+      })
+      expect(await loggedFailure(error)).toEqual({ class: 'unknown' })
     })
 
     it('should handle errors without retryCount attached', async () => {

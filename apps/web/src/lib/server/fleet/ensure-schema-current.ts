@@ -37,6 +37,7 @@ export async function ensureWorkspaceSchemaCurrent(opts: {
   workspaceKey: string
   sql: Sql
   directConnectionString: string
+  verifyIdentity: (sql: Sql) => Promise<void>
 }): Promise<void> {
   const applied = await readAppliedLedger(opts.sql)
   const missing = missingBundledMigrations(applied)
@@ -50,7 +51,9 @@ export async function ensureWorkspaceSchemaCurrent(opts: {
   // Dynamic import: migrator.ts imports pool-cache for the registry-backed
   // wrapper, and pool-cache calls this module on checkout.
   const { migrateDirect } = await import('./migrator')
-  const outcome = await migrateDirect(opts.workspaceKey, opts.directConnectionString)
+  const outcome = await migrateDirect(opts.workspaceKey, opts.directConnectionString, {
+    verifyIdentity: opts.verifyIdentity,
+  })
   if (!outcome.ok) {
     log.error(
       {

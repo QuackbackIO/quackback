@@ -55,29 +55,31 @@ describe('createUsageLoggingMiddleware', () => {
     )
   })
 
-  it('logs an error row with the error message', async () => {
+  it('logs only diagnostics when the provider echoes the prompt', async () => {
     const mw = createUsageLoggingMiddleware({ pipelineStep: 'extraction', model: 'm' })
     const c = ctx('req-err')
     mw.onStart?.(c)
-    mw.onError?.(c, { error: new Error('boom') } as ErrorInfo)
+    const error = Object.assign(new Error('private-prompt'), { status: 429 })
+    mw.onError?.(c, { error } as ErrorInfo)
     await flush()
 
     expect(logAiUsage).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'error', error: 'boom', inputTokens: 0, totalTokens: 0 })
+      expect.objectContaining({
+        status: 'error',
+        error: { class: 'rate_limited', status: 429, name: 'Error' },
+        inputTokens: 0,
+        totalTokens: 0,
+      })
     )
   })
 
-  it('omits bound values from the usage row', async () => {
+  it('omits arbitrary provider metadata', async () => {
     const mw = createUsageLoggingMiddleware({ pipelineStep: 'extraction', model: 'm' })
-    const c = ctx('req-database')
+    const c = { ...ctx(), provider: 'https://user:private-key@llm.invalid' }
     mw.onStart?.(c)
-    mw.onError?.(c, {
-      error: new Error('Failed query: select $1\nparams: private-9fb4'),
-    } as ErrorInfo)
-    await flush()
-    expect(logAiUsage).toHaveBeenCalledWith(
-      expect.objectContaining({ error: 'Failed query: select $1' })
-    )
+    mw.onError?.(c, { error: new Error('private-prompt') } as ErrorInfo)
+    await mw.settled()
+    expect(logAiUsage.mock.calls[0][0].error).toEqual({ class: 'unknown', name: 'Error' })
   })
 
   it('logs abort as an error outcome and never double-logs', async () => {
