@@ -320,6 +320,34 @@ questions of half a second a turn is a second and a half, so 400 idle workspaces
 take about ten minutes, and longer when the database is slow. A job-wake still starts a parked loop at once, and a
 request that counts as use starts it on the next refresh pass.
 
+### Notifications that keep an idle workspace awake
+
+The per-minute SLA sweep records a breach for reporting. The five-minute
+`workflow-sweep` still owes a separate `sla.breached` event. Its deadline
+checks the same unsettled clocks and time window as the sweep, from the
+later of the first sweep and 24 hours ago. The deadline clears when the
+sweep marks the clock, it pauses or settles, or it leaves the window.
+Tickets without a customer conversation get a marker without an event.
+The deadline only controls parking. The workflow schedule still runs its
+other checks every five minutes.
+
+The `events` deadline is the earliest publication time of a changelog entry
+that requests an announcement and has no publication claim. This wakes the
+workspace for the fleet reconciler even if the delayed job is missing.
+Drafts, deleted entries, quiet publications and entries awaiting a choice
+have no announcement deadline.
+
+### Draining a loop
+
+When a workspace leaves the registry or parks, the worker removes its loop
+and drains it alongside the refresh pass. Other workspaces can still wake
+on later passes. Shutdown waits for these drains as well as the active loops.
+
+Closing a pool stops new claims, including polls and starts by ID waiting
+for the claim lock. The pool waits for the outstanding claim and runs the
+jobs it returns through completion. The claim already spends an attempt
+(§2), which can be the job's only one.
+
 ### A parked workspace is visited, not woken, for its upkeep
 
 A pooled worker parks a workspace nobody has used for a while: it has no loop, so

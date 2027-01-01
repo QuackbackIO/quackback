@@ -45,6 +45,7 @@ vi.mock('../job-queue', async (importOriginal) => ({
 import { __setJobDefinitionsForTests } from '../definitions'
 import {
   TURN_MAX_MS,
+  claimSpecsFor,
   closeJobPool,
   createJobPool,
   dispatchPass,
@@ -274,10 +275,7 @@ describe('the limit on workspaces running scheduled work', () => {
     closeJobPool(stopped)
     await settle(holder)
     expect(calls).toEqual(['waiting'])
-    // A claim already on its way when the loop stopped asks for nothing scheduled.
-    const late = await pass(stopped)
-    expect(asked(late.claim)).toEqual(['reply'])
-    await settle(late)
+    expect(claimSpecsFor(stopped, config)).toEqual([])
   })
 
   it('calls the next in line when the one it called does not come', async () => {

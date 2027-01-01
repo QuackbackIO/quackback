@@ -1647,6 +1647,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'drainingLoops',
+    category: 'process-lifetime',
+    reason:
+      'The worker waits at shutdown for loops removed from its active set. Each promise tracks ' +
+      'one drain until it settles. No workspace reads another loop’s result.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
     name: 'stats',
     category: 'workspace-scoped-key',
     keyedBy: 'opts.workspaceKey',

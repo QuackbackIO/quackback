@@ -419,7 +419,7 @@ export interface JobPool {
   claimChain: Promise<void>
   /** This pool's turn for scheduled work, while it has one (`takeTurn`). */
   turn: Turn | null
-  /** The loop has stopped: it takes no turn and waits for none. */
+  /** The loop has stopped. Only claims already sent to the database can start jobs. */
   closed: boolean
   /** Called when a turn this pool was refused may be free. */
   readonly onTurn?: () => void
@@ -595,7 +595,7 @@ function callLine(): void {
   recall.unref?.()
 }
 
-/** The pool's loop has stopped: leave the line and take no more turns. */
+/** Stop taking claims and leave the line for scheduled work. */
 export function closeJobPool(pool: JobPool): void {
   pool.closed = true
   turnLine.delete(pool)
@@ -640,7 +640,7 @@ export function claimSpecsFor(
   opts: { scheduled?: boolean; queues?: readonly string[] } = {}
 ): QueueClaimSpec[] {
   const budget = config.maxConcurrency - poolSize(pool)
-  if (budget <= 0) return []
+  if (pool.closed || budget <= 0) return []
   const specs: QueueClaimSpec[] = []
   // Rotate before excluding full queues. A job still running in the last
   // queue should not send the cursor back to the beginning of the list.
@@ -812,7 +812,9 @@ export async function startJobsById(opts: {
     let claimed = 0
     const runnable = new Set(runnableQueues())
     for (const jobId of opts.jobIds) {
+      if (opts.pool.closed) break
       const peek = await peekRunnableJob(jobId)
+      if (opts.pool.closed) break
       if (!peek) continue
       const def = findJobDefinition(peek.queue)
       if (!def || !runnable.has(def.name)) continue
@@ -852,8 +854,9 @@ export async function startJobsById(opts: {
   })
 }
 
-/** Wait for every job the pool is running. */
+/** A claim spends an attempt. Let it put its jobs on the pool before draining them. */
 export async function awaitPool(pool: JobPool): Promise<void> {
+  await pool.claimChain
   while (pool.active.size > 0) await Promise.all([...pool.active])
 }
 

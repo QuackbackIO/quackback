@@ -55,6 +55,20 @@ function conversationRefFromRow(row: SlaSweepRow): EventConversationRef {
   }
 }
 
+/** Keep the conversations_sla_unsettled_idx predicate explicit for both the scan and the wake probe. */
+function slaClockConditions() {
+  return and(
+    isNotNull(conversations.slaApplied),
+    notTestConversation(conversations.id),
+    sql`(${conversations.slaApplied} ->> 'pausedAt') IS NULL`,
+    // A next response is unsettled only when a new cycle has a deadline.
+    sql`((${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
+      OR (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
+      OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') IS NOT NULL
+        AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL))`
+  )
+}
+
 /**
  * The generic scan skeleton shared by every SLA sweep pass below: fetch every
  * conversation with an active (non-paused) SLA whose stamp satisfies
@@ -107,27 +121,8 @@ async function scanSlaClockCandidates(
     .from(conversations)
     .where(
       and(
-        isNotNull(conversations.slaApplied),
-        notTestConversation(conversations.id),
+        slaClockConditions(),
         conversationIds ? inArray(conversations.id, conversationIds) : undefined,
-        sql`(${conversations.slaApplied} ->> 'pausedAt') IS NULL`,
-        // Redundant given buildWindowSql's own OR'd window below (every
-        // candidate row already satisfies one arm, since each OR branch
-        // requires its own clock's due set + settledField IS NULL) — repeated
-        // here VERBATIM as its own top-level AND clause, matching
-        // conversations_sla_unsettled_idx's predicate (migration 0187, widened
-        // by 0213 for the next-response arm / schema/conversation.ts), so the
-        // planner can prove the partial index applies via a literal clause
-        // match instead of having to reason through the OR structure itself.
-        // The next-response arm is `dueAt set AND unsettled` (not just
-        // `nextResponseAt IS NULL`, which — unlike the other two outcomes —
-        // is absent-until-settled and would otherwise be true for nearly
-        // every stamp, gutting the partial index back to 0186's
-        // `IS NOT NULL` selectivity): the only rows it adds beyond the other
-        // two arms are an ARMED next-response cycle on a conversation whose
-        // first-response AND resolution clocks both already settled (e.g. a
-        // customer re-pinging a reopened, resolved thread).
-        sql`((${conversations.slaApplied} ->> 'firstResponseAt') IS NULL OR (${conversations.slaApplied} ->> 'resolvedAt') IS NULL OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') IS NOT NULL AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL))`,
         buildWindowSql(nowIso)
       )
     )
@@ -394,6 +389,30 @@ export async function sweepApproachingSlaBreaches(
   return candidates
 }
 
+function slaBreachWindow(nowIso: string, floorIso: string) {
+  return sql`(
+    ((${conversations.slaApplied} ->> 'firstResponseDueAt') < ${nowIso}
+      AND (${conversations.slaApplied} ->> 'firstResponseDueAt') >= ${floorIso}
+      AND (${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
+      AND (${conversations.slaApplied} ->> 'firstResponseBreachTriggerFiredAt') IS NULL)
+    OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') < ${nowIso}
+      AND (${conversations.slaApplied} ->> 'nextResponseDueAt') >= ${floorIso}
+      AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL
+      AND (${conversations.slaApplied} ->> 'nextResponseBreachTriggerFiredAt') IS NULL)
+    OR ((${conversations.slaApplied} ->> 'timeToCloseDueAt') < ${nowIso}
+      AND (${conversations.slaApplied} ->> 'timeToCloseDueAt') >= ${floorIso}
+      AND (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
+      AND (${conversations.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL)
+  )`
+}
+
+export function slaBreachTriggerExists(nowIso: string, floorIso: string) {
+  return sql`EXISTS (
+    SELECT 1 FROM ${conversations}
+    WHERE ${slaClockConditions()} AND ${slaBreachWindow(nowIso, floorIso)}
+  )`
+}
+
 /**
  * Scan for conversations whose unsettled clock has passed its due date and
  * return each as an unclaimed candidate. The caller commits the marker
@@ -414,20 +433,7 @@ export async function sweepSlaBreachTriggers(
   const floorIso = breachTriggerFloor(at, notBefore).toISOString()
   await scanSlaClockCandidates(
     at,
-    (nowIso) => sql`(
-          ((${conversations.slaApplied} ->> 'firstResponseDueAt') < ${nowIso}
-            AND (${conversations.slaApplied} ->> 'firstResponseDueAt') >= ${floorIso}
-            AND (${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'firstResponseBreachTriggerFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') < ${nowIso}
-            AND (${conversations.slaApplied} ->> 'nextResponseDueAt') >= ${floorIso}
-            AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'nextResponseBreachTriggerFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'timeToCloseDueAt') < ${nowIso}
-            AND (${conversations.slaApplied} ->> 'timeToCloseDueAt') >= ${floorIso}
-            AND (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL)
-        )`,
+    (nowIso) => slaBreachWindow(nowIso, floorIso),
     (clock, applied, dueAt) => {
       if (applied[clock.settledField]) return false
       if (applied[clock.breachMarkerField]) return false

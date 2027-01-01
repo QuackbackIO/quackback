@@ -38,7 +38,10 @@ import { isRetryableError } from './hook-utils'
 import { db, webhooks, eq, sql } from '@/lib/server/db'
 import { embedChangelogEntryOnPublish } from '@/lib/server/domains/changelog/changelog-embedding.service'
 import { queueChangelogDrafts } from '@/lib/server/domains/changelog/changelog-upkeep'
-import { notifyChangelogPublished } from '@/lib/server/domains/changelog/changelog.service'
+import {
+  nextChangelogAnnouncementAt,
+  notifyChangelogPublished,
+} from '@/lib/server/domains/changelog/changelog.service'
 import {
   handleMaintenanceStart,
   handleMaintenanceComplete,
@@ -50,6 +53,7 @@ import {
 } from '@/lib/server/domains/posts/post.status-hold'
 import { buildEventActor } from './dispatch'
 import { RetryAfterError, TerminalJobError } from '@/lib/server/jobs/definitions'
+import { registerWorkspaceDeadline } from '@/lib/server/jobs/deadlines'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import type { HookResult } from './hook-types'
 import type { EventData } from './types'
@@ -58,6 +62,8 @@ import { logger } from '@/lib/server/logger'
 import { isTestEvent } from './test-event'
 
 const log = logger.child({ component: 'event-hook-job' })
+
+registerWorkspaceDeadline('events', () => nextChangelogAnnouncementAt())
 
 export interface HookJobData {
   hookType: string
