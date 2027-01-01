@@ -97,6 +97,7 @@ import {
 } from '@/lib/server/translation/glossary'
 import { once } from '@/lib/server/translation/in-flight'
 import { cacheGet, cacheSet } from '@/lib/server/cache'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 
 export { translationStateFrom, primaryLanguageSubtag, sameLanguage }
@@ -277,7 +278,10 @@ async function detectCustomerLanguage(conversation: Conversation): Promise<Conve
     if (language !== UNDETERMINED_LANGUAGE) await publishDetectedLanguage(updated)
     return updated
   } catch (err) {
-    log.error({ err, conversation_id: conversation.id }, 'customer language detection failed')
+    log.error(
+      { ai_error: safeAiError(err), conversation_id: conversation.id },
+      'customer language detection failed'
+    )
     return conversation
   }
 }
@@ -369,7 +373,10 @@ async function translateIncoming(
     // response (as well as on a network/provider failure) where the old
     // hand-parse code had a separate JSON.parse catch branch — both collapse
     // to the same BLOCK-the-send outcome here.
-    log.error({ err, message_id: message.id }, 'inbox translation: unparseable AI response')
+    log.error(
+      { ai_error: safeAiError(err), message_id: message.id },
+      'inbox translation: unparseable AI response'
+    )
     await cacheSet(failedKey, true, CALL_FAILED_TTL_SECONDS)
     throw new TranslationUnavailableError()
   }
@@ -427,7 +434,10 @@ export async function translateOutgoingContent(
       InboxTranslationSchema
     )
   } catch (err) {
-    log.error({ err }, 'inbox translation: unparseable AI response (outgoing)')
+    log.error(
+      { ai_error: safeAiError(err) },
+      'inbox translation: unparseable AI response (outgoing)'
+    )
     throw new TranslationUnavailableError()
   }
   if (!result) throw new TranslationUnavailableError()

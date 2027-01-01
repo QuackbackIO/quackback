@@ -181,6 +181,7 @@ export async function resolveEmailAttachments(
         object.contentLength === undefined ||
         usedBytes + object.contentLength > MAX_EMAIL_ATTACHMENT_BYTES
       ) {
+        await object.body.cancel().catch(() => {})
         linkInstead()
         continue
       }

@@ -11,6 +11,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PostId } from '@quackback/ids'
 
+const logError = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/logger', () => ({
+  logger: { child: () => ({ error: logError, info: vi.fn(), debug: vi.fn() }) },
+}))
+
 const mockFindCandidates = vi.fn()
 const mockAssessCandidates = vi.fn()
 const mockExpireStale = vi.fn()
@@ -159,6 +164,7 @@ describe('sweepMergeSuggestions — circuit breaker (#180)', () => {
     await sweepMergeSuggestions()
 
     expect(calls).toBeLessThanOrEqual(MAX_QUERY_CALLS)
+    expect(logError.mock.calls[0][0]).not.toHaveProperty('err')
   })
 
   it('does not abort when the first batch makes progress (avoids false positives on slow runs)', async () => {

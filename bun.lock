@@ -218,6 +218,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@quackback/ids": "workspace:*",
+        "@quackback/logger": "workspace:*",
         "dotenv": "^18.0.10",
         "drizzle-orm": "^0.45.2",
         "postgres": "^4.1.1",
