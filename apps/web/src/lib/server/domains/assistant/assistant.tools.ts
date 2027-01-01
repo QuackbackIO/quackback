@@ -1,3 +1,4 @@
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { RETRIEVED_CONTENT_NOTE } from './injection-guard'
 import { isHomeTurn, isWorkspaceToolAllowed, workspaceProposalMode } from './workspace-safety'
 import { toolPermissions } from './tool-permissions'
@@ -417,7 +418,7 @@ async function executeAndFinalize(
     if (claimed) {
       await finalizeToolCall(claimed.id, {
         status: 'failed',
-        error: message,
+        error: errorMessageForLog(error),
         latencyMs: Date.now() - startedAt,
       })
     }

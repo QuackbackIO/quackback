@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { PostCreatedEvent } from '../types'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
@@ -388,6 +389,15 @@ describe('Event processing', () => {
       const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
       expect(err.message).toBe('connection reset')
       expect(isTerminalJobError(err)).toBe(false)
+    })
+
+    it('omits bound values when wrapping a terminal failure', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi.fn().mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4')),
+      })
+      const err = await runHookJob(makeJob()).catch((error: unknown) => error)
+      expect(err).toMatchObject({ message: 'Unknown error' })
+      expect(errorMessageForLog(err)).toBe('Unknown error: Failed query: select $1')
     })
 
     it('wraps non-retryable errors from hook.run as terminal', async () => {

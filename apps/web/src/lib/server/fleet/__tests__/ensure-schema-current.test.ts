@@ -10,6 +10,7 @@ import { WorkspaceSchemaFloorRefusal } from '../schema-floor'
 
 const readAppliedLedger = vi.fn()
 const migrateDirect = vi.fn()
+const verifyIdentity = vi.fn()
 
 vi.mock('@quackback/db/schema-version', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@quackback/db/schema-version')>()
@@ -56,6 +57,7 @@ describe('ensureWorkspaceSchemaCurrent', () => {
     readAppliedLedger.mockResolvedValue(completeLedger())
     await ensureWorkspaceSchemaCurrent({
       workspaceKey: 'inst_x',
+      verifyIdentity,
       sql: {} as never,
       directConnectionString: 'postgresql://role:pw@direct.example/db',
     })
@@ -81,10 +83,15 @@ describe('ensureWorkspaceSchemaCurrent', () => {
 
     await ensureWorkspaceSchemaCurrent({
       workspaceKey: 'inst_new',
+      verifyIdentity,
       sql: {} as never,
       directConnectionString: 'postgresql://role:pw@direct.example/db',
     })
-    expect(migrateDirect).toHaveBeenCalledWith('inst_new', 'postgresql://role:pw@direct.example/db')
+    expect(migrateDirect).toHaveBeenCalledWith(
+      'inst_new',
+      'postgresql://role:pw@direct.example/db',
+      { verifyIdentity }
+    )
   })
 
   it('uses migrateDirect so a gapped ledger can be healed rather than 503-looping', async () => {
@@ -101,6 +108,7 @@ describe('ensureWorkspaceSchemaCurrent', () => {
 
     await ensureWorkspaceSchemaCurrent({
       workspaceKey: 'inst_gap',
+      verifyIdentity,
       sql: {} as never,
       directConnectionString: 'postgresql://role:pw@direct.example/db',
     })
@@ -121,6 +129,7 @@ describe('ensureWorkspaceSchemaCurrent', () => {
     await expect(
       ensureWorkspaceSchemaCurrent({
         workspaceKey: 'inst_broken',
+        verifyIdentity,
         sql: {} as never,
         directConnectionString: 'postgresql://role:pw@direct.example/db',
       })

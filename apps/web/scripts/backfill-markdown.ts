@@ -24,6 +24,7 @@ try {
   // dotenv not available
 }
 
+import { databaseErrorForLog } from '@quackback/logger/errors'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { isNull } from 'drizzle-orm'
@@ -102,7 +103,7 @@ async function backfillTable(
         processed++
       } catch (err) {
         errors++
-        console.error(`  Error processing ${row.id}:`, err)
+        console.error(`  Error processing ${row.id}:`, databaseErrorForLog(err) ?? err)
       }
     }
 

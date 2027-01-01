@@ -377,7 +377,10 @@ for (const [stage, failure, target] of [
         const receipts = (await mailTo(person.email)).filter((m) =>
           m.Subject.includes('We received your ticket')
         )
-        expect(receipts).toHaveLength(1)
+        // Killing the app between the SMTP send and saving the job sends the same
+        // email again on restart. The repeat keeps its Message-ID.
+        expect(new Set(receipts.map((m) => m.MessageID)).size).toBe(1)
+        if (!committed) expect(receipts).toHaveLength(1)
         if (reject || archived) return
         const page = await browser.newPage({ storageState: await agent.storageState() })
         try {

@@ -22,6 +22,7 @@ import {
   tagForVersion,
   BUNDLED_MIGRATIONS,
 } from '@quackback/db/schema-version'
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import {
@@ -258,8 +259,12 @@ async function main(): Promise<number> {
       // the claim narrows on `current_version < target_version` — so it can
       // never be claimed again and the reason it is broken is exactly the reason
       // nothing will look at it. Read the workspace's own ledger before agreeing.
-      const { gap } = await planWorkspace(await requireWorkspace(opts.workspace as string))
-      if (!gap) return 0
+      const { gap, refusal } = await planWorkspace(await requireWorkspace(opts.workspace as string))
+      if (!gap && !refusal) return 0
+      if (!gap) {
+        console.log(`  REFUSED: ${refusal}`)
+        return 1
+      }
       console.log(
         `  LEDGER GAP: this workspace is recorded at its target but its ledger is missing ` +
           `${gap.missing.length} migration(s) below its own high-water mark: ` +
@@ -324,7 +329,7 @@ main()
     process.exit(code)
   })
   .catch(async (err) => {
-    console.error(err instanceof Error ? err.message : String(err))
+    process.stderr.write(`${errorMessageForLog(err)}\n`)
     if (
       err instanceof Error &&
       /unknown (argument|command)|needs a value|needs --|no control database/.test(err.message)
