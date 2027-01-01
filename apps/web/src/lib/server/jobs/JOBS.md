@@ -334,7 +334,8 @@ own, and leaves the workspace parked.
   up to a day. Workspaces not yet visited go first, in random order.
 - **A report is owed until it is sent.** A new month is due at once, whatever
   retry is waiting. A visit also queues again any report that failed for good,
-  whatever its month. It finds them in the queue, so a restart forgets none. An
+  whatever its month. It finds them in the queue, so a restart forgets none until they are
+  pruned (45 days). An
   earlier month with no row is not queued: a report carries the counts of the day
   it is sent.
 - **Settled means done.** Every monthly report's job row has succeeded, every

@@ -38,7 +38,8 @@
  * processes do not follow each other through the fleet.
  *
  * A report that failed for good is read from the workspace's own queue, whatever
- * its month ({@link queueUsageReports}), so a restart or a new month keeps it.
+ * its month ({@link queueUsageReports}), so a restart or a new month keeps it for as
+ * long as the queue keeps the row.
  */
 import {
   enqueueUsageReport,
@@ -390,7 +391,9 @@ async function queueUsageReports(month: string): Promise<void> {
   const owed = new Set([month])
   for (const [known, status] of await reportStatuses()) if (status === 'failed') owed.add(known)
   await db.transaction(async (tx) => {
-    for (const m of owed) await enqueueUsageReport({ month: m, replace: 'failed', executor: tx })
+    // One order for every worker, so two that replace the same rows cannot deadlock.
+    for (const m of [...owed].sort())
+      await enqueueUsageReport({ month: m, replace: 'failed', executor: tx })
   })
 }
 
