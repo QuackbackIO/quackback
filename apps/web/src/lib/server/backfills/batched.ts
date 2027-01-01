@@ -374,13 +374,24 @@ export async function walkFollowUp(entry: RegisteredBackfill): Promise<void> {
   })
 }
 
+/**
+ * The queues that still have a registered backfill or follow-up to run, by the
+ * done markers. A follow-up counts once its walk is done; until then there is
+ * nothing for its queue to run.
+ */
+export async function unfinishedBackfillQueues(): Promise<string[]> {
+  const queues = new Set<string>()
+  for (const { name, followUp } of registeredBackfills()) {
+    if (!(await isDone(walkKeys(name).done))) queues.add(BACKFILL_QUEUE)
+    else if (followUp && !(await isDone(walkKeys(name, 'follow-up').done)))
+      queues.add(followUp.queue)
+  }
+  return [...queues]
+}
+
 /** True when every registered backfill and follow-up has its done marker. */
 export async function backfillWorkDone(): Promise<boolean> {
-  for (const entry of registeredBackfills()) {
-    if (!(await isDone(walkKeys(entry.name).done))) return false
-    if (entry.followUp && !(await isDone(walkKeys(entry.name, 'follow-up').done))) return false
-  }
-  return true
+  return (await unfinishedBackfillQueues()).length === 0
 }
 
 /**

@@ -18,6 +18,7 @@
  * sendable under the tenant, so the send path can never name the tenant for a
  * From the provider would refuse.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { getEmailFrom } from '@quackback/email'
 import { addressDomain } from '@quackback/email/ses'
 import { getSesDomainIdentity, type SesIdentityDeps } from '@quackback/email/ses-identity'
@@ -180,10 +181,10 @@ export async function reconcileSesTenant(deps: ReconcileDeps = {}): Promise<Reco
       await recordSesTenantStatus(name, await getSesTenantReputation(tenant.arn, deps.tenant))
     } catch (err) {
       if (err instanceof OutOfTime) throw err
-      errors.push(err instanceof Error ? err.message : String(err))
+      errors.push(errorMessageForLog(err))
     }
   } catch (err) {
-    errors.push(err instanceof Error ? err.message : String(err))
+    errors.push(errorMessageForLog(err))
     // Associations not reached this run are still in place at the provider;
     // keeping them listed means a later run can still release them.
     for (const arn of state.associatedArns) associated.add(arn)

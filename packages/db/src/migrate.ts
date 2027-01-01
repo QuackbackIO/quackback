@@ -1,3 +1,4 @@
+import { databaseErrorForLog, errorMessageForLog } from '@quackback/logger/errors'
 import { config } from 'dotenv'
 config({ path: '../../.env', quiet: true })
 
@@ -123,7 +124,7 @@ async function main() {
       )
     },
     onMutexReleaseError: (error) => {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorMessageForLog(error)
       console.error(
         `⚠️  The upgrade finished, but releasing the migration lock reported an error: ${reason}`
       )
@@ -133,7 +134,7 @@ async function main() {
     },
     onLockWaitCancelled: ({ pids, error }) => {
       if (error) {
-        const reason = error instanceof Error ? error.message : String(error)
+        const reason = errorMessageForLog(error)
         console.error(
           `⚠️  Could not check for an older version waiting on the migration lock: ${reason}`
         )
@@ -255,7 +256,7 @@ main().catch((error) => {
     // Already worded for the operator; a stack trace would only bury it.
     console.error(`❌ ${error.message}`)
   } else {
-    console.error('❌ Migration failed:', error)
+    console.error('❌ Migration failed:', databaseErrorForLog(error) ?? error)
   }
   process.exit(1)
 })

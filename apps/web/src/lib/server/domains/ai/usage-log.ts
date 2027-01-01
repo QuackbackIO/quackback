@@ -6,6 +6,7 @@
  * operational tables.
  */
 
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { db, aiUsageLog, sql } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 
@@ -132,7 +133,7 @@ export async function withUsageLogging<T>(
     return result
   } catch (error) {
     const durationMs = Date.now() - start
-    const errorMessage = error instanceof Error ? error.message : String(error)
+    const errorMessage = errorMessageForLog(error)
 
     // Extract retryCount from withRetry's error context if available
     const retryCount =
