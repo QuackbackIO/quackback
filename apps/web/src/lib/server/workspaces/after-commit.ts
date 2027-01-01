@@ -62,11 +62,40 @@ export function onDurableWorkCommitted(sink: DurableWorkSink): () => void {
   }
 }
 
+/** A region of code whose durable work does not ring the scheduler. */
+interface SignalHold {
+  open: boolean
+}
+
+const holds = new AsyncLocalStorage<SignalHold>()
+
+/**
+ * Run `fn` without ringing the scheduler for the durable work it writes.
+ *
+ * For a caller that comes back for the rows itself: a visit to a parked
+ * workspace (`jobs/parked-visits.ts`), where the signal would start the job loop
+ * the visit exists to avoid. The rows are ordinary rows, so a loop
+ * that starts anyway finds them on its poll.
+ *
+ * The hold ends when `fn` settles. Work that `fn` started and did not wait for
+ * keeps this async context, so the hold is closed rather than left to go out
+ * of scope: what such work writes later signals as usual.
+ */
+export async function withWorkSignalHeld<T>(fn: () => Promise<T>): Promise<T> {
+  const hold: SignalHold = { open: true }
+  try {
+    return await holds.run(hold, fn)
+  } finally {
+    hold.open = false
+  }
+}
+
 export function noteDurableWork(
   workspaceKey: string | null | undefined,
   opts?: { committed?: boolean; jobId?: string }
 ): void {
   if (!workspaceKey) return
+  if (holds.getStore()?.open) return
   const frame = frames.getStore()
   if (frame && frame.depth > 0) {
     let ids = frame.pending.get(workspaceKey)

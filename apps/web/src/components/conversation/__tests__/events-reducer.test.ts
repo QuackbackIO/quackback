@@ -785,6 +785,39 @@ describe('applyTicketThreadEvent', () => {
     expect(applyTicketThreadEvent(prev, evt, TICKET_ID)).toBe(prev)
   })
 
+  it('removes a deleted conversation reply only from its paired ticket', () => {
+    const reply = agentMessage('reply')
+    const prev = ticketCache({ messages: [reply, ticketMessage('note')] })
+    const evt: ConversationStreamEvent = {
+      kind: 'message_deleted',
+      ticketId: TICKET_ID,
+      messageId: reply.id,
+    }
+    expect(applyTicketThreadEvent(prev, evt, OTHER_TICKET_ID)).toBe(prev)
+    expect(applyTicketThreadEvent(prev, evt, TICKET_ID)?.messages).toEqual([prev.messages[1]])
+  })
+
+  it('updates delivery on a paired reply without losing the original translation', () => {
+    const reply = agentMessage('reply', {
+      senderType: 'agent',
+      channelDelivery: { channel: 'github', status: 'pending', at: 't0' },
+      translatedFrom: { originalContent: 'Hello', sourceLocale: 'en', targetLocale: 'fr' },
+    })
+    const message = baseMessage('reply', {
+      senderType: 'agent',
+      channelDelivery: { channel: 'github', status: 'failed', at: 't1', error: 'Unavailable' },
+    })
+    const next = applyTicketThreadEvent(
+      ticketCache({ messages: [reply] }),
+      { kind: 'ticket_message_updated', ticketId: TICKET_ID, message },
+      TICKET_ID
+    )
+    expect(next?.messages[0]).toMatchObject({
+      channelDelivery: message.channelDelivery,
+      translatedFrom: reply.translatedFrom,
+    })
+  })
+
   it('patches an edited message body in place, keeping its position', () => {
     const prev = ticketCache({ messages: [ticketMessage('tm1'), ticketMessage('tm2')] })
     const edited = {

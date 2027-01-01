@@ -61,6 +61,7 @@ import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { logAiUsage, type AiAnswerKind } from '@/lib/server/domains/ai/usage-log'
 import { getChatModel } from '@/lib/server/domains/ai/models'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'widget-kb-ask' })
@@ -308,7 +309,7 @@ export async function handleKbAsk({ request }: { request: Request }): Promise<Re
     } catch (error) {
       pairing.closeOpen()
       if (!request.signal.aborted) {
-        log.error({ err: error }, 'kb ask synthesis failed')
+        log.error({ ai_error: safeAiError(error) }, 'kb ask synthesis failed')
         queue.push(runErrorChunk(wire, 'SYNTHESIS_FAILED', 'Answer generation failed'))
       }
       queue.end()

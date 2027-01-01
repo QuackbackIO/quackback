@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
   getTierLimits: vi.fn(),
@@ -102,8 +105,10 @@ describe('analyzeSentiment — model call', () => {
     // With outputSchema, chat() validates and rejects on a non-conforming
     // response; the outer best-effort catch logs and returns null, matching
     // the old parse-and-validate branch's fallback.
-    mockChat.mockRejectedValue(new Error('response did not match schema'))
+    mockChat.mockRejectedValue(Object.assign(new Error('private-output'), { status: 422 }))
     const result = await analyzeSentiment('Title', 'Content')
     expect(result).toBeNull()
+    expect(lines.join()).not.toContain('private-output')
+    expect(lines.join()).toContain('422')
   })
 })

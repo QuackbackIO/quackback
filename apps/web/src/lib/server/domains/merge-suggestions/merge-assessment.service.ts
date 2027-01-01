@@ -9,6 +9,7 @@ import { config } from '@/lib/server/config'
 import { isAiClientConfigured } from '@/lib/server/domains/ai/config'
 import { structuredChat } from '@/lib/server/domains/ai/structured-chat'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import type { PostId } from '@quackback/ids'
 import { truncate } from '@/lib/shared/utils/string'
@@ -126,7 +127,7 @@ export async function assessMergeCandidates(
     })
   } catch (err) {
     if (!isStructuredOutputError(err)) throw err
-    log.error({ err }, 'failed to parse llm json')
+    log.error({ ai_error: safeAiError(err) }, 'failed to parse llm json')
     return []
   }
 

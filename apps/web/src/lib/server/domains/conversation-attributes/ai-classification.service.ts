@@ -22,7 +22,7 @@
  * Every APPLIED write's reasoning is recorded as ONE combined internal note
  * per classification run (mirrors `appendAssistantHandoffNote` /
  * `appendAssistantPendingActionNote` in conversation.service.ts — an
- * agent-authored, inbox-only `conversation_messages` row — the established
+ * agent-authored, team-only `conversation_messages` row — the established
  * durable-timeline mechanism for Quackback AI's automated actions). Authored under
  * `ensureAssistantPrincipal()` + `quinnActor`'s bounded identity, never a raw
  * service principal.
@@ -49,10 +49,11 @@ import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import { loadConversationThread } from '@/lib/server/domains/assistant/assistant.thread'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
 import { quinnActor } from '@/lib/server/domains/assistant/assistant.actor'
-import { publishAgentConversationEvent } from '@/lib/server/realtime/conversation-channels'
+import { publishInternalMessage } from '../conversation/conversation.pair'
 import { toMessageDTO } from '@/lib/server/messages/message-core'
 import { authorFromInput } from '@/lib/server/domains/conversation/conversation.query'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { listConversationAttributes } from './conversation-attribute.service'
 import { applyAiClassification, attributeChangeActor } from './set-attribute.service'
@@ -148,7 +149,7 @@ async function recordClassificationNote(
   )
   return () => {
     const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
-    publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+    return publishInternalMessage(conversationId, messageDTO)
   }
 }
 
@@ -251,7 +252,7 @@ export async function classifyConversationAttributes(
       return notify
     })
     try {
-      publish?.()
+      await publish?.()
     } catch (err) {
       log.warn({ err, conversationId }, 'failed to publish classification note')
     }
@@ -272,7 +273,10 @@ export async function classifyConversationAttributes(
     }, 30_000)
     return await Promise.race([classify(controller.signal), timeout.promise])
   } catch (err) {
-    log.error({ err, conversationId, trigger: opts.trigger }, 'attribute classification failed')
+    log.error(
+      { ai_error: safeAiError(err), conversationId, trigger: opts.trigger },
+      'attribute classification failed'
+    )
     return []
   } finally {
     clearTimeout(timer)

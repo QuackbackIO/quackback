@@ -82,6 +82,42 @@ export function statusSegments(
   return segments
 }
 
+/** A past incident or maintenance window someone logged, on one service. */
+export interface LoggedPast {
+  start: number
+  end: number
+  status: StatusComponentStatus
+}
+
+/**
+ * The status history with the logged past added. Logging something already
+ * over writes no status event, so its span is laid over the events here: the
+ * worse of the two statuses holds while it lasts, and what the events say
+ * holds again when it ends.
+ */
+export function withLoggedPast(
+  events: UptimeStatusEvent[],
+  logged: LoggedPast[],
+  initialStatus: StatusComponentStatus
+): UptimeStatusEvent[] {
+  if (logged.length === 0) return events
+  const sorted = [...events].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+  const times = new Set(sorted.map((e) => e.createdAt.getTime()))
+  for (const { start, end } of logged) times.add(start).add(end)
+
+  let next = 0
+  let recorded = initialStatus
+  return [...times]
+    .sort((a, b) => a - b)
+    .map((t) => {
+      while (next < sorted.length && sorted[next].createdAt.getTime() <= t) {
+        recorded = sorted[next++].status
+      }
+      const running = logged.filter((l) => l.start <= t && t < l.end).map((l) => l.status)
+      return { status: deriveTopLevelStatus([recorded, ...running]), createdAt: new Date(t) }
+    })
+}
+
 /**
  * Derive a daily uptime series from an append-only status-event log
  * ({@link statusSegments}).

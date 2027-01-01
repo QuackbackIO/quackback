@@ -186,6 +186,17 @@ describe('workflow trigger resolver + hook (WO-8e)', () => {
     expect(h.enqueueWorkflowDispatch).not.toHaveBeenCalled()
   })
 
+  it('omits bound values from a dispatch failure', async () => {
+    h.eventToWorkflowTrigger.mockReturnValue({ triggerType: 'x' })
+    h.hasAnyLiveWorkflow.mockResolvedValue(true)
+    h.enqueueWorkflowDispatch.mockRejectedValue(
+      new Error('Failed query: select $1\nparams: private-9fb4')
+    )
+    expect(await workflowHook.run(legacy, {}, {})).toMatchObject({
+      error: 'Failed query: select $1',
+    })
+  })
+
   it('hook asks to retry on dispatch failure', async () => {
     h.eventToWorkflowTrigger.mockReturnValue({ triggerType: 'x' })
     h.hasAnyLiveWorkflow.mockResolvedValue(true)

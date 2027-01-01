@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { lines } from '@/lib/server/domains/ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('@/lib/server/domains/ai/__tests__/capture-logs'))
 
 const mockGetFeatureFlags = vi.fn()
 // The portal lets the caller in unless a case makes it private to them.
@@ -402,6 +405,8 @@ describe('POST /api/widget/kb-ask', () => {
     const last = chunks.at(-1) as { type: string; code?: string }
     expect(last.type).toBe('RUN_ERROR')
     expect(last.code).toBe('SYNTHESIS_FAILED')
+    expect(lines.join()).toContain('kb ask synthesis failed')
+    expect(lines.join()).not.toContain('provider down')
   })
 
   it('retrieves with the public audience and an anonymous viewer for unidentified callers', async () => {

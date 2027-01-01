@@ -10,6 +10,7 @@ import { getChatModel } from '@/lib/server/domains/ai/models'
 import { findMergeCandidates } from './merge-search.service'
 import { assessMergeCandidates, determineDirection } from './merge-assessment.service'
 import { createMergeSuggestion, expireStaleMergeSuggestions } from './merge-suggestion.service'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { withWorkspaceSweepReentrancyGuard } from '@/lib/server/sweep-lock'
 import { aiBudgetAvailable } from '@/lib/server/domains/settings/tier-enforce'
@@ -199,7 +200,7 @@ async function _doSweep(): Promise<void> {
           break
         }
         totalFailed++
-        log.error({ err, post_id: id }, 'failed to check post')
+        log.error({ ai_error: safeAiError(err), post_id: id }, 'failed to check post')
       }
     }
     if (stoppedByBudget) break

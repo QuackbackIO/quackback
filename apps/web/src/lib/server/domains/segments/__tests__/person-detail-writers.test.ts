@@ -79,7 +79,7 @@ const LEDGER: Record<string, Entry> = {
   'lib/server/domains/users/user.create.ts': { writes: 1, covered: 1, calls: 1 },
   // The one update write identify, updatePortalUser and the widget identify
   // route share; identify create and its principal insert.
-  'lib/server/domains/users/user.identify.ts': { writes: 3, covered: 3, calls: 3 },
+  'lib/server/domains/users/user.identify.ts': { writes: 2, covered: 2, calls: 3 },
   // Email cleared, email changed, name changed: one call after all three.
   'lib/server/domains/users/user.update.ts': {
     writes: 4,

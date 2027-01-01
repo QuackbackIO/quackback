@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { KbArticleId } from '@quackback/ids'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockGetChatModel = vi.fn()
 const mockGetHelpCenterConfig = vi.fn()
@@ -545,6 +548,8 @@ describe('translateArticleForLocale', () => {
       translateArticleForLocale('article_1' as KbArticleId, 'de')
     ).resolves.toBeUndefined()
     expect(mockWriteTranslation).not.toHaveBeenCalled()
+    expect(lines.join()).toContain('auto-translate: unparseable AI response')
+    expect(lines.join()).not.toContain('response did not match schema')
   })
 
   it('does not throw and does not write when the AI response is incomplete', async () => {

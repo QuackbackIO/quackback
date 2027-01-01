@@ -6,11 +6,21 @@
  * closed issue does not reopen it. Comment edits and deletes follow the issue,
  * and the open inbox thread updates over SSE.
  */
-import { db, eq, integrations, conversations, conversationMessages } from '@/lib/server/db'
+import {
+  and,
+  db,
+  eq,
+  isNull,
+  sql,
+  integrations,
+  conversations,
+  conversationMessages,
+} from '@/lib/server/db'
 import type { ChannelAccountId, ConversationId, IntegrationId } from '@quackback/ids'
 import { githubLoginsMatch, githubThreadKey } from '@/lib/server/domains/channels/github-thread'
 import { getLiveGitHubConnectionAccount } from '@/lib/server/domains/channel-accounts/github-connection'
 import { logger } from '@/lib/server/logger'
+import { stageMessageRemoval } from './conversation.pair'
 import { settleConversationSnooze } from './conversation.sla'
 import { loadSlaApplied, recordResolution, type SlaApplied } from '../sla/sla.service'
 import { lookupChannelThread } from './conversation.inbound-resolve'
@@ -159,15 +169,23 @@ async function applyGitHubCommentEdit(githubCommentId: string, body: string | un
   const row = await findGitHubCommentMessage(githubCommentId)
   if (!row?.conversationId) return
   const { content, contentJson } = markdownBody(body)
+  if (!content) return
   const [updated] = await db
     .update(conversationMessages)
     .set({
-      content: content || row.content,
-      contentJson: contentJson ?? row.contentJson,
+      content,
+      contentJson,
       editedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(eq(conversationMessages.id, row.id))
+    .where(
+      and(
+        eq(conversationMessages.id, row.id),
+        isNull(conversationMessages.deletedAt),
+        sql`(${conversationMessages.content} IS DISTINCT FROM ${content}
+          OR ${conversationMessages.contentJson} IS DISTINCT FROM ${JSON.stringify(contentJson)}::jsonb)`
+      )
+    )
     .returning()
   if (updated) await publishGitHubInboxMessage(updated, 'updated')
 }
@@ -175,17 +193,17 @@ async function applyGitHubCommentEdit(githubCommentId: string, body: string | un
 async function applyGitHubCommentDelete(githubCommentId: string) {
   const row = await findGitHubCommentMessage(githubCommentId)
   if (!row?.conversationId) return
-  await db
-    .update(conversationMessages)
-    .set({ deletedAt: new Date(), updatedAt: new Date() })
-    .where(eq(conversationMessages.id, row.id))
-  const { publishAgentConversationEvent } =
+  const conversationId = row.conversationId
+  const publishRemoval = await db.transaction((tx) =>
+    stageMessageRemoval(tx, conversationId, row.id)
+  )
+  if (!publishRemoval) return
+  const { publishAgentConversationEvent, publishConversationOnlyEvent } =
     await import('@/lib/server/realtime/conversation-channels')
-  publishAgentConversationEvent({
-    kind: 'message_deleted',
-    conversationId: row.conversationId,
-    messageId: row.id,
-  })
+  const event = { kind: 'message_deleted' as const, conversationId, messageId: row.id }
+  publishAgentConversationEvent(event)
+  if (!row.isInternal) publishConversationOnlyEvent(conversationId, event)
+  publishRemoval()
   // No message.deleted is emitted here, and the deleted row can be a
   // teammate's reply delivered to GitHub, so a paired ticket's first response
   // is recomputed directly. Best-effort, because the delete already landed.
