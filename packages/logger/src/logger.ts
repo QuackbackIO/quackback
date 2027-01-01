@@ -18,6 +18,7 @@
  */
 import pino from 'pino'
 import { context, trace } from '@opentelemetry/api'
+import { databaseErrorForLog, errorMessageForLog } from './errors'
 import { getLogContext } from './context'
 
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' | 'silent'
@@ -148,6 +149,26 @@ function defaultLevel(): LogLevel {
   return fallback
 }
 
+// Database error redaction covers the message and the err, error, reason and cause keys.
+function serializeErrorField(value: unknown, seen?: Set<unknown[]>): unknown {
+  if (Array.isArray(value)) {
+    seen ??= new Set()
+    if (seen.has(value)) return '[Circular]'
+    seen.add(value)
+    const items = value.map((item) => serializeErrorField(item, seen))
+    seen.delete(value)
+    return items
+  }
+  return typeof value === 'string'
+    ? errorMessageForLog(value)
+    : (databaseErrorForLog(value) ?? value)
+}
+
+function serializeError(value: Error) {
+  const safe = serializeErrorField(value)
+  return safe === value ? pino.stdSerializers.err(value) : safe
+}
+
 /** Opaque logger type — use this instead of importing directly from pino. */
 export type AppLogger = pino.Logger
 
@@ -164,7 +185,30 @@ export function createLogger(options: CreateLoggerOptions = {}): pino.Logger {
     // String level (e.g. "info") so Grafana/Loki level detection works.
     formatters: { level: (label) => ({ level: label }) },
     redact: { paths: REDACT_PATHS, remove: true },
-    serializers: { err: pino.stdSerializers.err },
+    serializers: {
+      err: serializeError,
+      error: serializeErrorField,
+      reason: serializeErrorField,
+      cause: serializeErrorField,
+      msg: (value) => (typeof value === 'string' ? errorMessageForLog(value) : value),
+    },
+    hooks: {
+      // Pino copies the raw error message to msg before it runs serializers.
+      logMethod(args, method) {
+        const [first, message] = args
+        if (first && typeof first === 'object') {
+          const fields =
+            first instanceof Error ? { err: first } : (first as { err?: unknown; msg?: unknown })
+          const implicit = message === undefined && fields.msg === undefined
+          const repeatsError = fields.err instanceof Error && message === fields.err.message
+          if (fields.err && (implicit || repeatsError)) {
+            const safe = databaseErrorForLog(fields.err)
+            if (safe) args[1] = safe.message
+          }
+        }
+        method.apply(this, args)
+      },
+    },
     mixin,
   }
 

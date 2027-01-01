@@ -122,10 +122,10 @@ describe('draftAttributeDescriptions: happy path', () => {
     ).rejects.toMatchObject({ code: 'AI_UNEXPECTED_RESPONSE' })
   })
 
-  it('propagates a hard call failure (network/provider error) rather than swallowing it', async () => {
-    mockChat.mockRejectedValue(new Error('upstream error'))
+  it('sanitizes provider errors before server function logging', async () => {
+    mockChat.mockRejectedValue(Object.assign(new Error('private prompt'), { status: 503 }))
     await expect(
       draftAttributeDescriptions({ label: 'Issue type', optionLabels: ['Billing'] })
-    ).rejects.toThrow('upstream error')
+    ).rejects.toMatchObject({ message: 'AI request failed', status: 503 })
   })
 })

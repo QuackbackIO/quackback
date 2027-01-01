@@ -12,6 +12,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PostId, PostTagId } from '@quackback/ids'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockConfig = vi.hoisted(() => ({
   openaiApiKey: 'test-key' as string | undefined,
@@ -163,5 +166,7 @@ describe('autoTagPost', () => {
     mockChat.mockRejectedValue(new Error('upstream timeout'))
     await expect(autoTagPost(POST_ID, 'title', 'body')).resolves.toEqual([])
     expect(insertedAssignments).toEqual([])
+    expect(lines.join()).toContain('auto-tag completion failed')
+    expect(lines.join()).not.toContain('upstream timeout')
   })
 })

@@ -22,6 +22,7 @@ function createInsertChain() {
     insertValuesCalls.push(args)
     return chain
   })
+  chain.onConflictDoNothing = () => chain
   chain.returning = vi.fn().mockResolvedValue([
     {
       id: 'user_new123' as UserId,
@@ -48,7 +49,9 @@ function createUpdateChain() {
 }
 
 const mockFindFirst = vi.fn()
-const mockSelectFrom = vi.fn()
+const mockSelectFrom = vi.fn().mockReturnValue({
+  where: () => ({ for: async () => [{ id: 'principal_abc', role: 'user', type: 'user' }] }),
+})
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   // Spread the real db module so tables/operators stay current; override only what this suite drives.
@@ -353,7 +356,8 @@ describe('user.service', () => {
         createdAt: new Date('2024-01-01'),
       }
 
-      mockFindFirst.mockResolvedValueOnce(existingUser).mockResolvedValueOnce(existingUser)
+      mockFindFirst.mockResolvedValue(existingUser)
+      mockSelectFrom.mockReturnValueOnce({ where: () => ({ for: async () => [] }) })
       const { db } = await import('@/lib/server/db')
       vi.mocked(db.query.principal.findFirst).mockResolvedValueOnce(undefined)
 

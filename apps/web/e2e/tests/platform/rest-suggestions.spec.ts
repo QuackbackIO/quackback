@@ -95,7 +95,7 @@ test.describe('REST merge suggestions', () => {
   )
 
   test(
-    'API-R-088 dismiss and restore answer 200 even as no-ops and change the row only on a real transition',
+    'API-R-088 repeating a dismiss or restore answers 200 and changes nothing; an unknown or accepted suggestion is 404',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker }) => {
       const key = await keyApi(playwright, baseURL, people)
@@ -113,6 +113,13 @@ test.describe('REST merge suggestions', () => {
         (await expectJson(await api.post(`/api/v1/suggestions/${id}/dismiss`), 200)).data
       const restore = async (id: string) =>
         (await expectJson(await api.post(`/api/v1/suggestions/${id}/restore`), 200)).data
+      const expectNotFound = async (id: string, action: 'accept' | 'dismiss' | 'restore') =>
+        expectError(
+          await api.post(`/api/v1/suggestions/${id}/${action}`),
+          404,
+          'NOT_FOUND',
+          'Merge suggestion not found or already resolved'
+        )
 
       expect(await dismiss(sug)).toEqual({ dismissed: true, id: sug })
       const first = await suggestionRow(sug)
@@ -120,7 +127,6 @@ test.describe('REST merge suggestions', () => {
       expect(fromUuid('principal', first.resolved_by_principal_id as string)).toBe(key.principalId)
       expect(await dismiss(sug)).toEqual({ dismissed: true, id: sug })
       expect((await suggestionRow(sug)).updated_at).toEqual(first.updated_at)
-      expect(await dismiss(missing)).toEqual({ dismissed: true, id: missing })
 
       expect(await restore(sug)).toEqual({ restored: true, id: sug })
       const restored = await suggestionRow(sug)
@@ -133,16 +139,13 @@ test.describe('REST merge suggestions', () => {
       expect((await suggestionRow(sug)).updated_at).toEqual(restored.updated_at)
 
       await expectJson(await api.post(`/api/v1/suggestions/${toAccept}/accept`), 200)
-      expect(await restore(toAccept)).toEqual({ restored: true, id: toAccept })
+      await expectNotFound(toAccept, 'dismiss')
+      await expectNotFound(toAccept, 'restore')
       expect((await suggestionRow(toAccept)).status).toBe('accepted')
 
-      // Accept, by contrast, refuses an unknown suggestion.
-      await expectError(
-        await api.post(`/api/v1/suggestions/${missing}/accept`),
-        404,
-        'NOT_FOUND',
-        'Merge suggestion not found or already resolved'
-      )
+      for (const action of ['accept', 'dismiss', 'restore'] as const) {
+        await expectNotFound(missing, action)
+      }
     }
   )
 
@@ -176,8 +179,13 @@ test.describe('REST merge suggestions', () => {
         'FORBIDDEN',
         "This API key is missing the 'write:feedback' scope required by 'suggestion.manage'"
       )
-      // Positive control: the admin key's dismiss of the same id answers 200.
-      await expectJson(await admin.api.post(`/api/v1/suggestions/${id}/dismiss`), 200)
+      // Positive control: the admin key gets past both checks, to a suggestion that is not there.
+      await expectError(
+        await admin.api.post(`/api/v1/suggestions/${id}/dismiss`),
+        404,
+        'NOT_FOUND',
+        'Merge suggestion not found or already resolved'
+      )
     }
   )
 })
