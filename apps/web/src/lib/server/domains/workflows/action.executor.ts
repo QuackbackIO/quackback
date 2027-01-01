@@ -109,6 +109,7 @@ import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
 
 import * as conversationService from '@/lib/server/domains/conversation/conversation.service'
 import * as tagService from '@/lib/server/domains/conversation/conversation-tag.service'
+import { loadConversationForWrite } from '@/lib/server/domains/conversation/conversation-visibility'
 import { applySlaToConversation } from '@/lib/server/domains/sla/sla.service'
 import { applySlaToTicket } from '@/lib/server/domains/sla/ticket-sla.service'
 import {
@@ -267,7 +268,9 @@ export interface WorkflowContext {
   /** The next wait identifies one batch of blocks or a deferred assistant turn. */
   assistantWaitSeq?: number
   beforeClose?: (tx: Transaction) => Promise<void>
-  beforeWrite?: (current: Conversation) => void
+  beforeWrite?: (
+    current: Pick<Conversation, 'status' | 'resolvedAt' | 'csatRating' | 'csatSubmittedAt'>
+  ) => void
   onSlaDecision?: (tx: Transaction, skipped: boolean) => Promise<void>
   onActionInserted?: (tx: Transaction, current: Conversation) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
@@ -676,6 +679,8 @@ export async function deliverWorkflowWebhook(
   if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
 }
 
+class AlreadyRated extends Error {}
+
 export async function applyAction(
   action: WorkflowAction,
   ctx: WorkflowContext
@@ -755,11 +760,20 @@ export async function applyAction(
       return ctx.assignment ? { label: 'assigned to team', assigned } : label('assigned to team')
     }
     case 'add_tag':
-      await tagService.attachTag(conversationId, action.tagId)
-      return label('tagged')
-    case 'remove_tag':
-      await tagService.detachTag(conversationId, action.tagId)
-      return label('untagged')
+    case 'remove_tag': {
+      const add = action.type === 'add_tag'
+      const write = add ? tagService.attachTag : tagService.detachTag
+      const { beforeWrite } = ctx
+      if (beforeWrite) {
+        await db.transaction(async (tx) => {
+          beforeWrite(await loadConversationForWrite(conversationId, actor, writeOpts, tx))
+          await write(conversationId, action.tagId, tx)
+        })
+      } else {
+        await write(conversationId, action.tagId)
+      }
+      return label(add ? 'tagged' : 'untagged')
+    }
     case 'set_priority':
       await conversationService.setConversationPriority(
         conversationId,
@@ -911,13 +925,22 @@ export async function applyAction(
     case 'record_csat':
       // A rating given in the thread is recorded when it is sent, so a run
       // resuming on it finds the conversation already rated: nothing to do.
-      if (await isConversationRated(conversationId)) return label('csat already recorded')
+      // With a guard, only the check under the lock below may decide that.
+      if (!ctx.beforeWrite && (await isConversationRated(conversationId)))
+        return label('csat already recorded')
       // recordCsat requires the caller to BE the visitor (amendment 1); the
       // engine passes a visitor-scoped actor for this action specifically,
       // never its own service actor.
       try {
-        await conversationService.recordCsat(conversationId, action.rating, action.comment, actor)
+        await conversationService.recordCsat(conversationId, action.rating, action.comment, actor, {
+          beforeWrite: (current) => {
+            ctx.beforeWrite?.(current)
+            // The customer's own rating can arrive after the check above.
+            if (current.csatRating != null) throw new AlreadyRated()
+          },
+        })
       } catch (err) {
+        if (err instanceof AlreadyRated) return label('csat already recorded')
         // A rating is only taken once the conversation is closed; a run that
         // reaches this step on an open one moves on without it.
         if (
