@@ -86,6 +86,11 @@ export interface NotificationConfig {
   // ticket.status_changed + ticket.replied (watchers): lets buildNotifications
   // mark the requester's row portal-audience and everyone else's admin.
   requesterPrincipalId?: string | null
+  // ticket.status_changed + ticket.replied (ticket sharing): every customer
+  // recipient — the requester and anyone the ticket was shared with — whose
+  // row opens the portal thread. Absent on rows queued before sharing, where
+  // the requester alone is the customer.
+  portalPrincipalIds?: string[]
   // message.created (WO-3 slice 5) — read back out by the anti-spam presence
   // gate in run(), below.
   isFirstMessage?: boolean
@@ -385,6 +390,18 @@ function buildNotifications(
     }))
   }
 
+  if (event.type === 'post.subscriber_added') {
+    const { authorName } = config
+    return principalIds.map((principalId) => ({
+      principalId,
+      type: 'post_subscriber_added' as NotificationType,
+      title: `${authorName} subscribed you to a post`,
+      body: postTitle ? truncate(postTitle, 150) : undefined,
+      postId,
+      metadata: { postTitle, boardSlug, postUrl, actorName: authorName },
+    }))
+  }
+
   if (event.type === 'conversation.assigned') {
     const { conversationId, assignedAgentPrincipalId } = config
     return principalIds.map((principalId) => {
@@ -452,6 +469,7 @@ function buildNotifications(
       previousStageLabel,
       closedGeneric,
       requesterPrincipalId,
+      portalPrincipalIds,
     } = config
     const body = previousStageLabel
       ? `Moved from ${previousStageLabel} to ${stageLabel}`
@@ -485,18 +503,26 @@ function buildNotifications(
               stageLabel,
               previousStageLabel,
               ...(closedGeneric && { closedGeneric }),
-              audience:
-                requesterPrincipalId && principalId === requesterPrincipalId ? 'portal' : 'admin',
+              audience: customerAudience(principalId, requesterPrincipalId, portalPrincipalIds),
             },
     }))
   }
 
   if (event.type === 'ticket.replied') {
-    const { ticketId, conversationId, title, authorName, preview, requesterPrincipalId } = config
+    const {
+      ticketId,
+      conversationId,
+      title,
+      authorName,
+      preview,
+      requesterPrincipalId,
+      portalPrincipalIds,
+    } = config
     return principalIds.map((principalId) => {
-      const toRequester = Boolean(requesterPrincipalId) && principalId === requesterPrincipalId
-      // The requester's row names the author as their thread does.
-      const name = (toRequester && config.requesterAuthorName) || authorName
+      const audience = customerAudience(principalId, requesterPrincipalId, portalPrincipalIds)
+      // A customer's row (the requester's, or one the ticket was shared with)
+      // names the author as their thread does.
+      const name = (audience === 'portal' && config.requesterAuthorName) || authorName
       return {
         principalId,
         type: 'ticket_replied' as NotificationType,
@@ -507,7 +533,7 @@ function buildNotifications(
           conversationId,
           ticketTitle: title,
           actorName: name,
-          audience: toRequester ? 'portal' : 'admin',
+          audience,
         },
       }
     })
@@ -540,6 +566,17 @@ function buildNotifications(
       title: `${issueLabel} ${verb} on ${title}`,
       // Recipients are always agent watchers (role-filtered in the target builder).
       metadata: { ticketId, audience: 'admin' },
+    }))
+  }
+
+  if (event.type === 'ticket.subscriber_added') {
+    const { ticketId, title, authorName } = config
+    return principalIds.map((principalId) => ({
+      principalId,
+      type: 'ticket_subscriber_added' as NotificationType,
+      title: `${authorName} added you as a watcher on ${title}`,
+      // Only a teammate is ever added by someone else (getTicketSubscriberAddedTargets).
+      metadata: { ticketId, actorName: authorName, audience: 'admin' },
     }))
   }
 
@@ -609,4 +646,18 @@ export function filterByInAppPreference(
     if (!prefs) return true
     return shouldNotify(prefs, n.type, 'inApp')
   })
+}
+
+/**
+ * Which surface a ticket bell opens for one recipient: the portal thread for a
+ * customer (the requester, or anyone the ticket was shared with), the admin
+ * inbox for a teammate.
+ */
+function customerAudience(
+  principalId: string,
+  requesterPrincipalId: string | null | undefined,
+  portalPrincipalIds: string[] | undefined
+): 'portal' | 'admin' {
+  if (requesterPrincipalId && principalId === requesterPrincipalId) return 'portal'
+  return portalPrincipalIds?.includes(principalId) ? 'portal' : 'admin'
 }

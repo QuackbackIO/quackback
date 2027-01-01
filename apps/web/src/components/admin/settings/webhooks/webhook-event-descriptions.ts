@@ -218,6 +218,38 @@ const DESCRIPTIONS = defineMessages({
     defaultMessage:
       'When a tracker issue linked to a ticket changes status on the external platform',
   },
+  'ticket.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberAdded.description',
+    defaultMessage: 'When someone starts watching a ticket, or a teammate adds them as a watcher',
+  },
+  'ticket.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description',
+    defaultMessage: 'When someone stops watching a ticket, or a teammate removes them as a watcher',
+  },
+  'post.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberAdded.description',
+    defaultMessage: 'When someone follows a post, or a teammate subscribes them to it',
+  },
+  'post.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberRemoved.description',
+    defaultMessage: 'When someone unfollows a post, or a teammate unsubscribes them from it',
+  },
+  'ticket.updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketUpdated.description',
+    defaultMessage: 'When a ticket is renamed',
+  },
+  'ticket.priority_changed': {
+    id: 'admin.settings.developers.webhookEvents.ticketPriorityChanged.description',
+    defaultMessage: "When a ticket's priority changes",
+  },
+  'ticket.reply_updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketReplyUpdated.description',
+    defaultMessage: 'When a public reply on a ticket thread is edited',
+  },
+  'ticket.reply_deleted': {
+    id: 'admin.settings.developers.webhookEvents.ticketReplyDeleted.description',
+    defaultMessage: 'When a public reply on a ticket thread is deleted',
+  },
 })
 
 /** What an event means, or nothing for one the page has no words for. */

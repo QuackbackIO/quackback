@@ -82,6 +82,9 @@ describe('event catalogue coverage', () => {
     'note_added',
     'published',
     'replied',
+    // a public ticket reply edited or deleted (ticket.reply_updated/_deleted)
+    'reply_updated',
+    'reply_deleted',
     'handed_off',
     'resolved',
     'csat_submitted',
@@ -92,6 +95,8 @@ describe('event catalogue coverage', () => {
     'approved',
     'rejected',
     'external_status_changed',
+    'subscriber_added',
+    'subscriber_removed',
     'customer_unresponsive',
     'teammate_unresponsive',
     'approaching_breach',

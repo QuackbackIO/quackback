@@ -188,6 +188,10 @@ export const SCOPE_LABELS = {
     defaultMessage: 'Back office tickets',
   },
   ticketsTracker: { id: 'admin.inbox.labels.scope.ticketsTracker', defaultMessage: 'Trackers' },
+  ticketsWatching: {
+    id: 'admin.inbox.labels.scope.ticketsWatching',
+    defaultMessage: 'Tickets you watch',
+  },
   mentions: { id: 'admin.inbox.inboxNavSidebar.mentions', defaultMessage: 'Mentions' },
   createdByMe: { id: 'admin.inbox.inboxNavSidebar.createdByMe', defaultMessage: 'Created by me' },
   spam: { id: 'admin.inbox.labels.status.spam', defaultMessage: 'Spam' },
