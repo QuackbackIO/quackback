@@ -4,6 +4,7 @@ import {
   deriveImpact,
   deriveViewerImpact,
   deriveUptimeDays,
+  withLoggedPast,
   type UptimeStatusEvent,
 } from '../status.calc'
 import type { StatusComponentStatus } from '@/lib/server/db'
@@ -176,3 +177,55 @@ const _ALL_STATUSES: StatusComponentStatus[] = [
   'under_maintenance',
 ]
 void _ALL_STATUSES
+
+describe('withLoggedPast', () => {
+  const t = (hour: number) => Date.UTC(2026, 5, 14, hour)
+  const event = (hour: number, status: StatusComponentStatus): UptimeStatusEvent => ({
+    status,
+    createdAt: new Date(t(hour)),
+  })
+  const read = (events: UptimeStatusEvent[]) =>
+    events.map((e) => [e.createdAt.getUTCHours(), e.status])
+
+  it('returns the events as they are when nothing was logged', () => {
+    const events = [event(3, 'major_outage')]
+    expect(withLoggedPast(events, [], 'operational')).toBe(events)
+  })
+
+  it('holds the logged status for its span, on a service with no events', () => {
+    const logged = [{ start: t(2), end: t(5), status: 'partial_outage' as const }]
+    expect(read(withLoggedPast([], logged, 'operational'))).toEqual([
+      [2, 'partial_outage'],
+      [5, 'operational'],
+    ])
+  })
+
+  it('takes the worse status where they overlap, then what the events say', () => {
+    const events = [
+      event(1, 'degraded_performance'),
+      event(4, 'major_outage'),
+      event(8, 'operational'),
+    ]
+    const logged = [{ start: t(2), end: t(6), status: 'partial_outage' as const }]
+    expect(read(withLoggedPast(events, logged, 'operational'))).toEqual([
+      [1, 'degraded_performance'],
+      [2, 'partial_outage'],
+      [4, 'major_outage'],
+      [6, 'major_outage'],
+      [8, 'operational'],
+    ])
+  })
+
+  it('takes the worst of several logged at once', () => {
+    const logged = [
+      { start: t(2), end: t(6), status: 'degraded_performance' as const },
+      { start: t(3), end: t(4), status: 'major_outage' as const },
+    ]
+    expect(read(withLoggedPast([], logged, 'operational'))).toEqual([
+      [2, 'degraded_performance'],
+      [3, 'major_outage'],
+      [4, 'degraded_performance'],
+      [6, 'operational'],
+    ])
+  })
+})

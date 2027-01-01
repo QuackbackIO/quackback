@@ -149,6 +149,8 @@ import {
 export * from './migrate-runtime'
 
 export interface UpgradeDatabaseOptions extends RunMigrationsOptions {
+  /** Fleet preflight on the work connection, before the mutex or any upgrade step. */
+  beforeLock?: (sql: postgres.Sql) => Promise<void>
   /**
    * Called when the ledger has a hole: bundled migrations at or below its own
    * high-water mark that it does not record. The run goes on either way and
@@ -752,6 +754,7 @@ export async function upgradeDatabase(
   // run and carry on, on a new backend that holds no lock.
   const sql = postgres(connStr, { max: 1, max_lifetime: null, onnotice: () => {} })
   try {
+    if (options.beforeLock) await options.beforeLock(sql)
     if (!lock) return await steps(sql, UNGUARDED)
 
     onStep('lock')

@@ -29,6 +29,7 @@ import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { withWorkspaceSweepReentrancyGuard } from '@/lib/server/sweep-lock'
 import type { PostId } from '@quackback/ids'
 import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'summary' })
@@ -214,7 +215,7 @@ export async function generateAndSavePostSummary(postId: PostId): Promise<void> 
     })
   } catch (err) {
     if (!isStructuredOutputError(err)) throw err
-    log.error({ post_id: postId, err }, 'failed to parse summary json')
+    log.error({ post_id: postId, ai_error: safeAiError(err) }, 'failed to parse summary json')
     return
   }
 
@@ -333,7 +334,7 @@ async function _doSweep(): Promise<void> {
           break
         }
         totalFailed++
-        log.error({ post_id: id, err }, 'failed to refresh post summary')
+        log.error({ post_id: id, ai_error: safeAiError(err) }, 'failed to refresh post summary')
       }
     }
     if (stoppedByBudget) break

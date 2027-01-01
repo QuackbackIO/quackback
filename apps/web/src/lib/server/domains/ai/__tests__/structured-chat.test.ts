@@ -6,6 +6,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { lines } from './capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('./capture-logs'))
 
 const hoisted = vi.hoisted(() => ({
   chat: vi.fn(),
@@ -33,11 +36,6 @@ vi.mock('@/lib/server/config', () => ({
     },
   },
 }))
-vi.mock('@/lib/server/logger', () => {
-  const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {}, child: () => log }
-  return { logger: log }
-})
-
 import {
   isResponseFormatRejection,
   resetStructuredFallbackMemory,
@@ -80,6 +78,7 @@ describe('structuredChat', () => {
     const out = await structuredChat(base)
     expect(out).toEqual({ sentiment: 'positive', confidence: 0.9 })
     expect(hoisted.chat).toHaveBeenCalledTimes(1)
+    expect(hoisted.chat.mock.calls[0][0].debug).toBe(false)
     expect(hoisted.chat.mock.calls[0][0].outputSchema).toBe(Schema)
   })
 
@@ -139,9 +138,10 @@ describe('structuredChat', () => {
   })
 
   it('drops to prompt-only when json_object is rejected too', async () => {
+    hoisted.cfg.openaiBaseUrl = 'https://user:private-key@llm.invalid:8443/v1?token=private-token'
     hoisted.chat
-      .mockRejectedValueOnce(rejection('json_schema is not supported'))
-      .mockRejectedValueOnce(rejection('json_object is not supported', 'response_format'))
+      .mockRejectedValueOnce(rejection('json_schema private-prompt'))
+      .mockRejectedValueOnce(rejection('json_object private-body', 'response_format'))
       .mockResolvedValueOnce(textResult('{"sentiment":"positive","confidence":1}'))
 
     await structuredChat(base)
@@ -151,6 +151,13 @@ describe('structuredChat', () => {
       type: 'json_object',
     })
     expect(hoisted.chat.mock.calls[2][0].modelOptions.response_format).toBeUndefined()
+    expect(lines).toHaveLength(2)
+    for (const line of lines) {
+      expect.soft(line).not.toContain('private-')
+      expect
+        .soft(JSON.parse(line))
+        .toMatchObject({ base_url: 'llm.invalid', ai_error: { status: 400 } })
+    }
   })
 
   it('keys the memory by model as well as base URL', async () => {
@@ -185,6 +192,7 @@ describe('structuredChat', () => {
 
     await expect(structuredChat(base)).rejects.toMatchObject({
       code: 'structured-output-validation-failed',
+      message: 'structured output did not match the schema',
     })
   })
 
@@ -194,6 +202,7 @@ describe('structuredChat', () => {
       .mockResolvedValueOnce(textResult('not json at all'))
     await expect(structuredChat(base)).rejects.toMatchObject({
       code: 'structured-output-parse-failed',
+      message: 'structured output was not valid JSON',
     })
 
     resetStructuredFallbackMemory()

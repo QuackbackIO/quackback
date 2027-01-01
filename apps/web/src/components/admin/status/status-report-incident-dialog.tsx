@@ -175,7 +175,7 @@ export function ReportIncidentDialog({
               ? intl.formatMessage({
                   id: 'admin.status.reportIncidentDialog.addsAResolvedIncident',
                   defaultMessage:
-                    'Adds a resolved incident to your incident history. It does not change uptime or service status, and subscribers are not emailed.',
+                    'Adds a resolved incident to your incident history. It does not change the current service status, and subscribers are not emailed.',
                 })
               : intl.formatMessage({
                   id: 'admin.status.reportIncidentDialog.publishesToYourStatus',

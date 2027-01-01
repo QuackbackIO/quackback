@@ -371,6 +371,8 @@ export function logStartupBanner(): void {
     // Backfills over hot tables and background indexes are jobs. Startup only
     // enqueues them, after the one-time backfills above have committed, and
     // each job's schedule pass enqueues for a workspace that slept through it.
+    // The fleet pass skips parked workspaces; a visit enqueues for those
+    // (`jobs/parked-visits.ts`).
     startAfterFloorCheck(floorChecked, () =>
       Promise.all([
         import('@/lib/server/auth/backfill-custom-oidc-provider'),

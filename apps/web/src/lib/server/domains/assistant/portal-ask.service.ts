@@ -25,6 +25,7 @@ import { structuredChat } from '@/lib/server/domains/ai/structured-chat'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { incrementBuckets } from '@/lib/server/utils/rate-bucket'
 import {
@@ -352,7 +353,7 @@ export async function askPortalCustomise({
       middleware: [createUsageLoggingMiddleware({ pipelineStep: 'portal_ask', model })],
     })
   } catch (err) {
-    log.warn({ err }, 'portal ask completion failed')
+    log.warn({ ai_error: safeAiError(err) }, 'portal ask completion failed')
     return notUnderstood
   }
 

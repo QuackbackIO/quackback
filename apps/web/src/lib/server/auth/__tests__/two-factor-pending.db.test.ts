@@ -17,7 +17,22 @@ import { createHmac } from 'node:crypto'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { account, eq, oauthResource, principal, session, settings, user } from '@/lib/server/db'
+import {
+  boards,
+  posts,
+  postComments,
+  inAppNotifications,
+  account,
+  eq,
+  oauthResource,
+  principal,
+  session,
+  settings,
+  user,
+} from '@/lib/server/db'
+import { createWidgetIdentityToken } from '@/lib/server/widget/identity-token'
+import { SESSION_AUDIENCE_HEADER } from '@/lib/shared/roles'
+import { invalidateSettingsCache } from '@/lib/server/domains/settings/settings.helpers'
 import { ensureMcpOauthResource } from '@/lib/server/auth/ensure-mcp-oauth-resource'
 import { API_KEY_SCOPES } from '@/lib/server/domains/api-keys/api-key-scopes'
 
@@ -32,11 +47,13 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 
 const hoisted = vi.hoisted(() => {
+  const error = vi.fn()
   const log: Record<string, unknown> = new Proxy(
     {},
     {
       get: (_target, prop) => {
         if (prop === 'child') return () => log
+        if (prop === 'error') return error
         if (prop === 'level') return 'info'
         if (prop === 'isLevelEnabled') return () => true
         if (prop === 'then') return undefined
@@ -44,7 +61,7 @@ const hoisted = vi.hoisted(() => {
       },
     }
   )
-  return { log }
+  return { log, error }
 })
 
 vi.mock('@/lib/server/logger', () => ({ logger: hoisted.log }))
@@ -96,10 +113,17 @@ async function getAuth() {
 async function call(
   method: 'GET' | 'POST',
   path: string,
-  opts: { token?: string; cookie?: string; authorization?: string; body?: unknown } = {}
+  opts: {
+    token?: string
+    cookie?: string
+    authorization?: string
+    portal?: boolean
+    body?: unknown
+  } = {}
 ): Promise<Response> {
   const auth = await getAuth()
   const headers: Record<string, string> = { host: HOST, origin: ORIGIN }
+  if (opts.portal) headers[SESSION_AUDIENCE_HEADER] = 'portal'
   if (opts.token) headers.authorization = `Bearer ${opts.token}`
   if (opts.authorization) headers.authorization = opts.authorization
   if (opts.cookie) headers.cookie = opts.cookie
@@ -139,6 +163,7 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
         authConfig,
       })
     }
+    await invalidateSettingsCache()
   }
 
   async function signIn(): Promise<string> {
@@ -177,7 +202,7 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
       createdAt: new Date(),
       updatedAt: new Date(),
     } as typeof account.$inferInsert)
-  })
+  }, 60_000)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
@@ -186,6 +211,166 @@ describe.skipIf(!fixture.available)('required two-factor, on the server', () => 
     const token = await signIn()
 
     expect((await sessionOf(token))?.user.email).toBe(email)
+  })
+
+  it('does not publish the account email when a new user has no usable name', async () => {
+    await setRequired(false)
+    // A new account is only allowed once setup is finished.
+    await testDb.update(settings).set({
+      setupState: JSON.stringify({
+        version: 2,
+        steps: {
+          core: true,
+          workspace: true,
+          startingPoint: {
+            outcome: 'product_feedback',
+            resourceType: 'board',
+            source: 'wizard',
+            resolution: 'created',
+            completedAt: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      }),
+    })
+    await invalidateSettingsCache()
+    const context = await (await getAuth()).$context
+    const address = `1-${suffix()}@example.test`
+    const created = await context.internalAdapter.createUser(
+      {
+        email: address,
+        name: address,
+        emailVerified: true,
+      },
+      { method: 'email-password' }
+    )
+    const person = await testDb.query.principal.findFirst({
+      where: eq(principal.userId, created.id as UserId),
+    })
+    expect(person?.displayName).toBeNull()
+  })
+
+  it.each(['sign-in', 'widget'])(
+    'uses a safe name in a visitor comment notification after %s',
+    async (source) => {
+      await setRequired(false)
+      await testDb.update(user).set({ name: '1@example.test' }).where(eq(user.email, email))
+      const visitor = await call('POST', '/sign-in/anonymous', {
+        body: {},
+        portal: source === 'sign-in',
+      })
+      expect(visitor.status).toBe(200)
+      const { user: anon } = (await visitor.json()) as { user: { id: UserId } }
+      const author = await testDb.query.principal.findFirst({
+        where: eq(principal.userId, anon.id),
+      })
+      const reader = createId('principal')
+      await testDb
+        .insert(principal)
+        .values({ id: reader, type: 'user', role: 'user', createdAt: new Date() })
+      const boardId = createId('board')
+      const postId = createId('post')
+      const commentId = createId('post_comment')
+      await testDb.insert(boards).values({ id: boardId, name: 'Ideas', slug: boardId })
+      await testDb
+        .insert(posts)
+        .values({ id: postId, boardId, principalId: reader, title: 'Idea', content: '' })
+      await testDb
+        .insert(postComments)
+        .values({ id: commentId, postId, principalId: author!.id, content: 'Yes' })
+      await testDb.insert(inAppNotifications).values({
+        principalId: reader,
+        postId,
+        commentId,
+        type: 'comment_created',
+        title: `${author!.displayName} commented`,
+      })
+      const previousToken = visitor.headers.get('set-auth-token')!
+      if (source === 'widget') {
+        const { Route } = await import('@/routes/api/widget/identify')
+        const widgetSecret = 'wgt_1234567890abcdef'
+        const [workspace] = await testDb.select({ id: settings.id }).from(settings).limit(1)
+        await testDb
+          .update(settings)
+          .set({ widgetConfig: JSON.stringify({ enabled: true }), widgetSecret })
+          .where(eq(settings.id, workspace.id))
+        await invalidateSettingsCache()
+        const ssoToken = createWidgetIdentityToken(
+          { sub: suffix(), email, name: 'sam@example.test' },
+          widgetSecret
+        )
+        const request = new Request(`${ORIGIN}/api/widget/identify`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${previousToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ ssoToken, previousToken }),
+        })
+        type Handlers = { POST: (args: { request: Request }) => Promise<Response> }
+        const { POST } = Route.options.server!.handlers as unknown as Handlers
+        expect((await POST({ request })).status).toBe(200)
+      } else {
+        const res = await call('POST', '/sign-in/email', {
+          token: previousToken,
+          body: { email, password: PASSWORD },
+        })
+        expect(res.status).toBe(200)
+      }
+      const notice = await testDb.query.inAppNotifications.findFirst({
+        where: eq(inAppNotifications.commentId, commentId),
+      })
+      expect(notice?.title).toBe('Person commented')
+    },
+    60_000
+  )
+
+  it('an ordinary session can update the account and public profile together', async () => {
+    await setRequired(false)
+    const token = await signIn()
+    const name = 'Renamed'
+    const image = 'https://example.org/profile.png'
+    const res = await call('POST', '/update-user', { token, body: { name, image } })
+    expect(res.status).toBe(200)
+    const owner = await testDb.query.user.findFirst({ where: eq(user.email, email) })
+    expect(owner).toMatchObject({ name, image })
+    const person = await testDb.query.principal.findFirst({
+      where: eq(principal.userId, owner!.id),
+    })
+    expect(person).toMatchObject({ displayName: name, avatarUrl: image })
+  })
+
+  it.each(['1@example.test', 'sam@example.test'])(
+    'keeps the public name when /update-user supplies %s',
+    async (name) => {
+      await setRequired(false)
+      const token = await signIn()
+      const image = 'https://example.org/profile.png'
+      const res = await call('POST', '/update-user', { token, body: { name, image } })
+      expect(res.status).toBe(200)
+      const owner = await testDb.query.user.findFirst({ where: eq(user.email, email) })
+      expect(owner).toMatchObject({ name, image })
+      const person = await testDb.query.principal.findFirst({
+        where: eq(principal.userId, owner!.id),
+      })
+      expect(person).toMatchObject({ displayName: 'Person', avatarUrl: image })
+    }
+  )
+
+  it('logs a failed public profile sync without failing the saved account update', async () => {
+    await setRequired(false)
+    const token = await signIn()
+    const profile = await import('@/lib/server/domains/principals/profile-write-lock')
+    const err = new Error('Profile write failed')
+    const sync = vi.spyOn(profile, 'syncPrincipalFromAccount').mockRejectedValueOnce(err)
+    try {
+      const res = await call('POST', '/update-user', { token, body: { name: 'Renamed' } })
+      const owner = await testDb.query.user.findFirst({ where: eq(user.email, email) })
+      expect(owner?.name).toBe('Renamed')
+      expect(res.status).toBe(200)
+      expect(hoisted.error).toHaveBeenCalledWith(
+        expect.objectContaining({ err, user_id: owner!.id }),
+        expect.any(String)
+      )
+    } finally {
+      sync.mockRestore()
+    }
   })
 
   it('gives an un-enrolled password sign-in no usable session', async () => {

@@ -46,6 +46,7 @@ import {
 import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { glossaryFor, type TranslationGlossary } from '@/lib/server/translation/glossary'
 import { hold, once, running as heldCall } from '@/lib/server/translation/in-flight'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { newTranslationsAllowed, postsTranslatedFor } from './post-translation.limits'
 import {
@@ -282,7 +283,8 @@ async function translateTitleChunk(
     })
   } catch (err) {
     const reason = err instanceof AiAllowanceExhaustedError ? 'limit' : 'failed'
-    if (reason === 'failed') log.warn({ err, locale }, 'post title translation failed')
+    if (reason === 'failed')
+      log.warn({ ai_error: safeAiError(err), locale }, 'post title translation failed')
     return chunk.map((p) => ({ postId: p.id, status: 'unavailable' as const, reason }))
   }
   if (!answer) return []
@@ -405,7 +407,7 @@ async function translateBody(
     if (err instanceof AiAllowanceExhaustedError) {
       return { postId: post.id, status: 'unavailable', reason: 'limit' }
     }
-    log.warn({ err, post_id: post.id, locale }, 'post translation failed')
+    log.warn({ ai_error: safeAiError(err), post_id: post.id, locale }, 'post translation failed')
     return { postId: post.id, status: 'unavailable', reason: 'failed' }
   }
   if (!answer) return { postId: post.id, status: 'unavailable', reason: 'failed' }
