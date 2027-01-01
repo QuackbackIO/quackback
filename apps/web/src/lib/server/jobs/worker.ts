@@ -172,6 +172,7 @@ interface LoopStats {
 }
 
 const loops = new Map<string, WorkspaceLoop>()
+const drainingLoops = new Map<string, Promise<void>>()
 const stats = new Map<string, LoopStats>()
 /**
  * When each parked workspace next has clock-driven work (ms), as the probe that parked
@@ -274,7 +275,7 @@ function startLoop(opts: {
       resolve?.()
     },
     inFlightCount() {
-      return poolSize(pool)
+      return poolSize(pool) + (pool.claiming ? 1 : 0)
     },
     observe(workspace) {
       const changed = descriptor !== null && descriptor.revision !== workspace.revision
@@ -283,6 +284,9 @@ function startLoop(opts: {
     },
     async tryStartByIds(jobIds) {
       if (jobIds.length === 0 || stopped) return 0
+      const drain = drainingLoops.get(opts.workspaceKey)
+      if (drain) await drain
+      if (stopped) return 0
       return inOwnScope('jobs:start-by-id', async () => {
         if (stopped) return 0
         return startJobsById({
@@ -396,7 +400,9 @@ function startLoop(opts: {
               now + opts.config.reapIntervalMs - reapSlackMs(opts.config.reapIntervalMs)
             if (prune) nextPruneAt = now + opts.config.pruneIntervalMs
           }
-          if (stopped) return { claimed: 0, saturated: true, nextPendingAt: null }
+          if (stopped || drainingLoops.has(opts.workspaceKey)) {
+            return { claimed: 0, saturated: true, nextPendingAt: null }
+          }
           const dispatched = await dispatchPass({
             pool,
             config: opts.config,
@@ -627,11 +633,14 @@ function isParked(workspaceKey: string): boolean {
  * Upkeep that is still pending is not such work: the lane comes back for it,
  * and waking the loop for a retry is what the visit is there to avoid.
  */
-async function recordClockWork(workspaceKey: string): Promise<void> {
+async function recordClockWork(
+  workspaceKey: string,
+  exceptQueues: readonly string[] = UPKEEP_QUEUES
+): Promise<void> {
   if (!running || !isParked(workspaceKey)) return
   const question = Symbol(workspaceKey)
   clockQuestions.set(workspaceKey, question)
-  const clock = await probeClockWork(workspaceKey, Date.now(), UPKEEP_QUEUES)
+  const clock = await probeClockWork(workspaceKey, Date.now(), exceptQueues)
   const recorded = await withLoopSet(() => {
     if (!running || !isParked(workspaceKey) || clockQuestions.get(workspaceKey) !== question)
       return false
@@ -648,6 +657,31 @@ async function recordClockWork(workspaceKey: string): Promise<void> {
   void wakeWorkspace(workspaceKey, []).catch((err: unknown) =>
     log.warn({ err, workspace_key: workspaceKey }, 'could not wake a workspace for its work yet')
   )
+}
+
+/**
+ * Remove a loop under withLoopSet. Shutdown and the next claimant in this
+ * workspace wait for its jobs. The refresh pass can carry on.
+ */
+function retireLoop(loop: WorkspaceLoop): void {
+  const { workspaceKey } = loop
+  loop.deactivate()
+  loops.delete(workspaceKey)
+  // A replacement can itself leave before the original drain ends.
+  const previous = drainingLoops.get(workspaceKey)
+  const drain = loop
+    .stop()
+    .catch((err) => log.error({ err, workspace_key: workspaceKey }, 'job loop drain failed'))
+    .then(() => previous)
+  drainingLoops.set(workspaceKey, drain)
+  void drain.then(() => {
+    if (drainingLoops.get(workspaceKey) !== drain) return
+    drainingLoops.delete(workspaceKey)
+    const replacement = loops.get(workspaceKey)
+    if (replacement) replacement.nudge()
+    // With upkeep, as when it was parked: a retry its loop left is not in the visit lane.
+    else void recordClockWork(workspaceKey, [])
+  })
 }
 
 /**
@@ -669,9 +703,8 @@ async function recordClockWork(workspaceKey: string): Promise<void> {
  * Parking records when the workspace's clock-driven work next falls due, so the
  * refresh can wake it without opening its scope.
  * A job-wake HTTP call starts a parked loop immediately; refresh only
- * reconciles. Park deactivates and deletes the handle from `loops` under
- * the lock, then `stop()`s outside. A concurrent wake sees missing and
- * starts; the old loop will not claim again.
+ * reconciles. A concurrent wake can start a replacement as soon as
+ * retireLoop removes the old loop.
  */
 async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
   const { workspaces, refused } = await listServedWorkspaces()
@@ -681,14 +714,11 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
   }
   const wanted = new Set(workspaces.map((t) => t.workspaceKey))
   const now = Date.now()
-  const toStop: WorkspaceLoop[] = []
 
   await withLoopSet(() => {
     for (const [workspaceKey, loop] of loops) {
       if (wanted.has(workspaceKey)) continue
-      loop.deactivate()
-      loops.delete(workspaceKey)
-      toStop.push(loop)
+      retireLoop(loop)
       markStandingWork(workspaceKey, false)
     }
   })
@@ -754,7 +784,8 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       const keep =
         clock.standing ||
         (existing !== undefined &&
-          (existing.inFlightCount() > 0 ||
+          (drainingLoops.has(key) ||
+            existing.inFlightCount() > 0 ||
             (existing.recentWakeAt > 0 && now - existing.recentWakeAt < WORKSPACE_REFRESH_MS)))
       markStandingWork(key, keep)
       if (keep) {
@@ -763,11 +794,7 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
         else startWorkspaceLoop(workspace, cfg)
         return
       }
-      if (existing) {
-        existing.deactivate()
-        loops.delete(key)
-        toStop.push(existing)
-      }
+      if (existing) retireLoop(existing)
       park(key, clock.nextAt)
       didPark = true
     })
@@ -779,8 +806,6 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       )
     }
   }
-
-  for (const loop of toStop) await loop.stop()
 
   if (parked > 0 || woke > 0) {
     log.info(
@@ -840,7 +865,7 @@ export async function startJobWorker(): Promise<void> {
 
   clockLane = createClockLane({
     isParked,
-    ask: recordClockWork,
+    ask: (workspaceKey) => recordClockWork(workspaceKey),
     onAnswered: () => visitLane?.recheck(),
   })
   visitLane = createParkedVisitLane({
@@ -893,7 +918,7 @@ export async function stopJobWorker(): Promise<void> {
   const all = [...loops.values()]
   for (const loop of all) loop.deactivate()
   loops.clear()
-  await Promise.allSettled([lane?.stop(), ...all.map((l) => l.stop())])
+  await Promise.allSettled([lane?.stop(), ...drainingLoops.values(), ...all.map((l) => l.stop())])
   resetDormancyMarks()
   scheduledWakes.clear()
   clockQuestions.clear()

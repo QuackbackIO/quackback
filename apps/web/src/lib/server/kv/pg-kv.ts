@@ -63,12 +63,16 @@ export interface KvOptions {
   executor?: { execute: (query: SQL) => Promise<unknown> }
 }
 
-/** GET. Returns null for a missing or expired key. */
-export async function kvGet<T>(key: string, opts: KvOptions = {}): Promise<T | null> {
-  const result = await (opts.executor ?? db).execute(sql`
+export function kvGetSql(key: string): SQL {
+  return sql`
     SELECT value FROM kv_store
     WHERE workspace_key = ${currentWorkspaceNamespace()} AND key = ${key} AND expires_at > now()
-  `)
+  `
+}
+
+/** GET. Returns null for a missing or expired key. */
+export async function kvGet<T>(key: string, opts: KvOptions = {}): Promise<T | null> {
+  const result = await (opts.executor ?? db).execute(kvGetSql(key))
   const rows = getExecuteRows<{ value: T }>(result)
   return rows.length > 0 ? rows[0].value : null
 }

@@ -26,7 +26,15 @@ const own = await vi.hoisted(async () => {
 
 const ACTIVE = 'ws_active'
 /** One idle workspace for each kind of work that can wait in it. */
-const IDLE = ['ws_overdue', 'ws_soon', 'ws_snooze', 'ws_deadline', 'ws_later', 'ws_empty'] as const
+const IDLE = [
+  'ws_overdue',
+  'ws_soon',
+  'ws_snooze',
+  'ws_deadline',
+  'ws_warning',
+  'ws_later',
+  'ws_empty',
+] as const
 const ALL = [...IDLE, ACTIVE]
 
 const opened = vi.hoisted(() => [] as string[])
@@ -87,7 +95,7 @@ import {
   getCurrentWorkspace,
   runWithWorkspaceScope,
 } from '@/lib/server/workspaces/workspace-context'
-import { conversations, principal } from '@/lib/server/db'
+import { conversations, principal, workflows } from '@/lib/server/db'
 import { JOB_DEFINITIONS, __setJobDefinitionsForTests } from '../definitions'
 import { getJobWorkerStatus, startJobWorker, stopJobWorker } from '../worker'
 
@@ -208,6 +216,26 @@ it('runs the work waiting in each idle workspace once, in its own database, acro
     } as never,
   })
 
+  const warningAt = start + 2 * 60_000
+  await databases
+    .get('ws_warning')!
+    .db.insert(workflows)
+    .values({
+      name: 'Early reply warning',
+      class: 'background',
+      status: 'live',
+      triggerType: 'sla.approaching_breach',
+      triggerSettings: { breachLeadMinutes: 30 },
+    })
+  await addConversation('ws_warning', {
+    status: 'open',
+    slaApplied: {
+      policyId: createId('sla_policy'),
+      appliedAt: new Date(start).toISOString(),
+      firstResponseDueAt: new Date(warningAt + 30 * 60_000).toISOString(),
+    },
+  })
+
   await startJobWorker()
   // Started without opening an idle workspace, and with the one in use running.
   expect(opened.filter((key) => key !== ACTIVE)).toEqual([])
@@ -231,6 +259,11 @@ it('runs the work waiting in each idle workspace once, in its own database, acro
     interval: 50,
   })
   expect(Date.now()).toBeLessThan(start + 50_000)
+  await vi.waitFor(() =>
+    expect(getJobWorkerStatus().workspaces.map((w) => w.workspaceKey)).toContain('ws_warning')
+  )
+  expect(Date.now()).toBeLessThan(warningAt)
+  expect(await warnings('ws_warning')).toBe(0)
 
   // Its next minute reopens the conversation. Only the clock is moved, a minute on, so the test does not wait for it.
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61_000 })
