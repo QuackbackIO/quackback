@@ -10,6 +10,8 @@ import {
   InboxArrowDownIcon,
   SparklesIcon,
   LinkIcon,
+  EyeIcon,
+  BellAlertIcon,
 } from '@heroicons/react/24/solid'
 import type { NotificationType } from '@/lib/shared/types'
 
@@ -38,6 +40,11 @@ export const notificationTypeConfigs: Record<NotificationType, NotificationTypeC
     icon: AtSymbolIcon,
     iconClass: 'text-amber-500',
     bgClass: 'bg-amber-500/10',
+  },
+  post_subscriber_added: {
+    icon: BellAlertIcon,
+    iconClass: 'text-sky-500',
+    bgClass: 'bg-sky-500/10',
   },
   post_moderated: {
     icon: CheckCircleIcon,
@@ -103,6 +110,11 @@ export const notificationTypeConfigs: Record<NotificationType, NotificationTypeC
     icon: LinkIcon,
     iconClass: 'text-slate-500',
     bgClass: 'bg-slate-500/10',
+  },
+  ticket_subscriber_added: {
+    icon: EyeIcon,
+    iconClass: 'text-sky-500',
+    bgClass: 'bg-sky-500/10',
   },
   // Email-only types (never rendered as bells today; entries satisfy the
   // exhaustive map and future-proof an in-app channel).

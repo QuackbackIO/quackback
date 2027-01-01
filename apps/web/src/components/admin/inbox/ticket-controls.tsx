@@ -300,6 +300,10 @@ const REASON_LABEL: Record<TicketWatcher['reason'], MessageDescriptor> = {
   assignee: { id: 'admin.inbox.ticketControls.reason.assignee', defaultMessage: 'Assignee' },
   replier: { id: 'admin.inbox.ticketControls.reason.replier', defaultMessage: 'Replied' },
   manual: { id: 'admin.inbox.ticketControls.reason.manual', defaultMessage: 'Added' },
+  participant: {
+    id: 'admin.ticketWatchers.reason.participant',
+    defaultMessage: 'Shared with',
+  },
 }
 
 function isMuted(mutedUntil: Date | string | null | undefined): boolean {

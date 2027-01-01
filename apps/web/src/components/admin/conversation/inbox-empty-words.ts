@@ -53,6 +53,11 @@ const M = {
     defaultMessage:
       '{facet, select, open {No open trackers} waiting {No waiting trackers} closed {No closed trackers} other {No trackers}}',
   },
+  watchedTickets: {
+    id: `${P}.watchedTickets`,
+    defaultMessage:
+      '{facet, select, open {No open tickets you watch} waiting {No waiting tickets you watch} closed {No closed tickets you watch} other {No tickets you watch}}',
+  },
   conversations: {
     id: `${P}.conversations`,
     defaultMessage:
@@ -89,6 +94,8 @@ export function emptyStateMessage(
         return intl.formatMessage(M.backOfficeTickets, values)
       case 'tickets_tracker':
         return intl.formatMessage(M.trackers, values)
+      case 'tickets_watching':
+        return intl.formatMessage(M.watchedTickets, values)
     }
     return intl.formatMessage(M.conversations, values)
   }

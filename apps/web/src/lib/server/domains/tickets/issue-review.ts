@@ -4,6 +4,7 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { getIntegration } from '@/lib/server/integrations'
 import { safeDestinationLabel } from '@/lib/server/integrations/destination'
+import { createTarget } from '@/lib/server/integrations/manual-links'
 import {
   installationIdentity,
   syncDestination,
@@ -38,7 +39,8 @@ export async function reviewIssue(
   if (!definition?.issues?.create)
     throw new ValidationError('NOT_SUPPORTED', 'This tracker does not support issue creation.')
   const config = (integration.config ?? {}) as Record<string, unknown>
-  const target = { channelId: config.channelId }
+  // Where an approved issue goes: the same default a create without a choice uses.
+  const target = (await createTarget(integration)) ?? { channelId: config.channelId }
   const destination = syncDestination(target, config, definition)
   const destinationLabel = safeDestinationLabel(definition.destination?.label?.(target))
   const pair = message === 'include' ? await resolvePairConversationId(ticketId) : null

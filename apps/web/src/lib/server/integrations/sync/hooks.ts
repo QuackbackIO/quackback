@@ -28,6 +28,7 @@ import { logRunEvent } from '@/lib/server/domains/workflows/workflow-run-events'
 import { incidentChangeKey } from '@/lib/server/events/status-change'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
+import { outboundAllowed } from '../connection-destinations'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import type { JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { getBaseUrl } from '@/lib/server/config'
@@ -307,6 +308,9 @@ export async function executeHookSync(
     !mappingMatches &&
     !(authority && (await workflowChatStepAllows(authority, integration.id, channel)))
   )
+    return { state: 'cancelled', errorCode: 'installation_changed' }
+  // A repository switched off or made inbound-only since this was queued takes nothing.
+  if (!(await outboundAllowed(integration, channel)))
     return { state: 'cancelled', errorCode: 'installation_changed' }
   // Re-read mutable content instead of re-exposing a removed snapshot.
   if (post && 'post' in event.data) {

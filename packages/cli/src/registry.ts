@@ -121,7 +121,7 @@ function describe(spec: Spec, root: Command) {
 }
 
 function wordsIn(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}_:-]+/gu) ?? []
+  return text.toLowerCase().match(/[\p{L}\p{N}_:-]+(?:\.[\p{L}\p{N}_:-]+)*/gu) ?? []
 }
 
 function pluralOf(word: string) {
@@ -157,8 +157,9 @@ const destructiveVerbs = new Set(
     unlink`)
 )
 
-// Keep flags and scopes intact. Also match their individual words, so "connect"
-// isn't a hit for "disconnect" and "ai" doesn't appear in "email".
+// Keep flags, scopes and permissions intact. Also match flag and scope words,
+// so "connect" isn't a hit for "disconnect", "ai" doesn't appear in "email",
+// and a shared permission such as post.vote_on_behalf doesn't match "vote".
 function searchEntry(spec: Spec) {
   const path = spec.path.split(' ')
   const parts = path.flatMap((part) => part.split('-'))
@@ -170,14 +171,16 @@ function searchEntry(spec: Spec) {
     spec.keywords,
     spec.description,
     spec.scope,
-    spec.permission,
     ...(spec.fields ?? []),
     ...(spec.options?.flatMap(([flag]) => {
       const name = flag.split(' ')[0]!
       return [name, name.replace(/^--/, '')]
     }) ?? []),
   ].join(' ')
-  const terms = new Set(wordsIn(text + ' ' + text.replace(/[-_:]/g, ' ')))
+  const terms = new Set([
+    ...wordsIn(text + ' ' + text.replace(/[-_:]/g, ' ')),
+    ...(spec.permission ? wordsIn(spec.permission) : []),
+  ])
   const read = spec.effect === 'read' || spec.effect === 'offline'
   const destructive = !read && path[1]?.split('-').find((verb) => destructiveVerbs.has(verb))
   return { spec, path, parts, keywords, targets, terms, read, destructive, raw }

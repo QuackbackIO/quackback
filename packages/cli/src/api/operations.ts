@@ -318,6 +318,8 @@ const examples: Record<string, string> = {
   'tickets unread': '--message-id "$MESSAGE_ID"',
   'tickets add-watcher': '--principal-id "$PRINCIPAL_ID"',
   'tickets remove-watcher': '--principal-id "$PRINCIPAL_ID"',
+  'tickets add-participant': '--email customer@example.com',
+  'posts add-subscriber': '--principal-id "$PRINCIPAL_ID"',
   'tickets mute': '--days 7',
   'tickets transcript': '--out ticket.md',
   'conversations transcript': '--out conversation.md',
