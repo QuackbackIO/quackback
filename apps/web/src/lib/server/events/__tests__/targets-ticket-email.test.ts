@@ -56,9 +56,9 @@ vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal)
 }))
 
 // --- watcher service ---
-const getTicketNotifiableWatchers = vi.fn<() => Promise<string[]>>()
+const getTicketNotifiableWatchers = vi.fn<(...args: unknown[]) => Promise<string[]>>()
 vi.mock('@/lib/server/domains/tickets/ticket-subscription.service', () => ({
-  getTicketNotifiableWatchers: () => getTicketNotifiableWatchers(),
+  getTicketNotifiableWatchers: (...args: unknown[]) => getTicketNotifiableWatchers(...args),
   getTicketAgentWatchersForEvent: vi.fn().mockResolvedValue([]),
 }))
 
@@ -129,9 +129,16 @@ vi.mock('@/lib/server/domains/subscriptions/subscription.service', () => ({
   batchGetNotificationPreferences: (ids: string[]) => batchGetNotificationPreferences(ids),
 }))
 
+// --- the once-a-day guard on the shared-ticket email ---
+const incrementBucket = vi.fn<() => Promise<{ count: number | null }>>()
+vi.mock('@/lib/server/utils/rate-bucket', () => ({
+  incrementBucket: () => incrementBucket(),
+}))
+
 const {
   getTicketCreatedEmailTargets,
   getTicketRepliedEmailTargets,
+  getTicketSharedEmailTargets,
   getTicketResolvedEmailTargets,
   getTicketAssignedEmailTargets,
   getSlaEmailTargets,
@@ -158,6 +165,7 @@ beforeEach(() => {
   inboundTicketReplyToAddress.mockReset().mockReturnValue(null)
   getStageLabels.mockReset().mockResolvedValue({ received: 'Received', resolved: 'Resolved' })
   batchGetNotificationPreferences.mockReset().mockResolvedValue(new Map())
+  incrementBucket.mockReset().mockResolvedValue({ count: 1 })
 })
 
 /** Preferences map that denies email for one matrix key. */
@@ -588,6 +596,18 @@ describe('getTicketRepliedEmailTargets', () => {
     expect(byEmail['agent1@example.com']).toMatchObject({ authorName: 'ops-bot' })
   })
 
+  it('leaves the customers a ticket was shared with to the conversation email', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_agent_1'])
+    queueSelect([{ id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null }])
+    const targets = await getTicketRepliedEmailTargets(repliedEvent(), context)
+    // The reply email's set leaves them out: a shared ticket is always paired,
+    // and its conversation emails them the reply itself.
+    expect(getTicketNotifiableWatchers.mock.calls[0]?.[2]).toBe('reply-email')
+    expect(targets.map((t) => (t.target as { email: string }).email)).toEqual([
+      'agent1@example.com',
+    ])
+  })
+
   it('drops a synthetic-anon requester', async () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_requester'])
     queueSelect([
@@ -656,6 +676,7 @@ describe('getTicketResolvedEmailTargets', () => {
   it('fires on open→closed and emails the watching requester with stage labels', async () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_requester'])
     queueSelect([{ id: 'principal_requester', email: 'req@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_requester', type: 'user', role: 'user' }]) // the customers
     queueSelect([{ conversationId: 'conversation_1' }]) // the pair (requester CTA target)
     const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
     expect(targets).toHaveLength(1)
@@ -669,12 +690,28 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets[0].config.closedGeneric).not.toBe(true)
   })
 
+  it('emails a customer the ticket was shared with the customer copy, never the agent one', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_colleague'])
+    queueSelect([{ id: 'principal_colleague', email: 'col@example.com', contactEmail: null }])
+    queueSelect([{ id: 'principal_colleague', type: 'user', role: 'user' }]) // the customers
+    queueSelect([{ conversationId: 'conversation_1' }]) // the pair (CTA target)
+    const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
+    expect(targets).toHaveLength(1)
+    expect(targets[0].config).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved',
+      audience: 'participant',
+      ctaUrl: 'https://p/support/conversation_1',
+    })
+  })
+
   it('sends a watching teammate the resolution as a watched-ticket email, the requester as their own', async () => {
     getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
     queueSelect([
       { id: 'principal_requester', email: 'req@example.com', contactEmail: null },
       { id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null },
     ])
+    queueSelect([{ id: 'principal_requester', type: 'user', role: 'user' }]) // the customers
     queueSelect([{ conversationId: 'conversation_1' }]) // the pair (requester CTA target)
     const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
     const byEmail = Object.fromEntries(
@@ -889,5 +926,78 @@ describe('customer-type gate on requester-facing emails', () => {
       expect(cfg.ctaUrl).toContain('/admin/inbox')
       expect(cfg.replyTo).toBeUndefined()
     }
+  })
+})
+
+// ============================================================================
+// shared (ticket.subscriber_added with reason 'participant')
+// ============================================================================
+
+function sharedEvent(overrides: Record<string, unknown> = {}): EventData {
+  return {
+    id: 'evt-sh',
+    type: 'ticket.subscriber_added',
+    timestamp: '2026-01-01T00:00:00Z',
+    actor: { type: 'user', principalId: 'principal_requester', displayName: 'Rita' },
+    data: {
+      ticket: repliedTicketRef,
+      title: 'Cannot log in',
+      subscriberPrincipalId: 'principal_colleague',
+      reason: 'participant',
+      ...overrides,
+    },
+  } as EventData
+}
+
+describe('getTicketSharedEmailTargets', () => {
+  it('tells the person a ticket was shared with, in the customer view', async () => {
+    queueSelect([{ id: 'principal_colleague', type: 'user', role: 'user' }]) // a customer
+    queueSelect([{ id: 'principal_colleague', email: 'col@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }]) // the pair (CTA target)
+    const targets = await getTicketSharedEmailTargets(sharedEvent(), context)
+    expect(targets).toHaveLength(1)
+    expect(targets[0].target).toMatchObject({ email: 'col@example.com' })
+    expect(targets[0].config).toMatchObject({
+      kind: 'shared',
+      audience: 'participant',
+      authorName: 'Rita',
+      ctaUrl: 'https://p/support/conversation_1',
+    })
+  })
+
+  it("reads the sharer's name from their principal, as the relayed event carries none", async () => {
+    queueSelect([{ id: 'principal_colleague', type: 'user', role: 'user' }])
+    queueSelect([{ id: 'principal_colleague', email: 'col@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    queueSelect([{ displayName: 'Rita' }]) // the sharer's principal
+    const relayed = sharedEvent()
+    relayed.actor = { type: 'user', principalId: 'principal_requester' }
+    const [target] = await getTicketSharedEmailTargets(relayed, context)
+    expect(target.config).toMatchObject({ authorName: 'Rita' })
+  })
+
+  it("leaves a service actor's share unnamed, so the email names the team", async () => {
+    queueSelect([{ id: 'principal_colleague', type: 'user', role: 'user' }])
+    queueSelect([{ id: 'principal_colleague', email: 'col@example.com', contactEmail: null }])
+    queueSelect([{ conversationId: 'conversation_1' }])
+    const byKey = sharedEvent()
+    byKey.actor = { type: 'service', principalId: 'principal_key' }
+    const [target] = await getTicketSharedEmailTargets(byKey, context)
+    expect(target.config).toMatchObject({ authorName: undefined })
+  })
+
+  it('sends nothing for a watch that is not a share, or to a teammate', async () => {
+    expect(await getTicketSharedEmailTargets(sharedEvent({ reason: 'manual' }), context)).toEqual(
+      []
+    )
+    queueSelect([{ id: 'principal_colleague', type: 'user', role: 'member' }]) // a teammate
+    expect(await getTicketSharedEmailTargets(sharedEvent(), context)).toEqual([])
+  })
+
+  it('sends at most once a day per ticket and person', async () => {
+    incrementBucket.mockResolvedValue({ count: 2 })
+    queueSelect([{ id: 'principal_colleague', type: 'user', role: 'user' }])
+    queueSelect([{ id: 'principal_colleague', email: 'col@example.com', contactEmail: null }])
+    expect(await getTicketSharedEmailTargets(sharedEvent(), context)).toEqual([])
   })
 })

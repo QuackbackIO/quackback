@@ -149,7 +149,7 @@ function ticketSample(kind: TicketEmailKind): Sample {
         kind === 'reply'
           ? 'Thanks for the screenshots. The currency now follows your billing country, and the invoices from this month have been corrected.'
           : undefined,
-      authorName: kind === 'reply' ? TEAMMATE : undefined,
+      authorName: kind === 'reply' || kind === 'shared' ? TEAMMATE : undefined,
       statusChange:
         kind === 'status_resolved'
           ? { previousLabel: 'In progress', newLabel: 'Resolved' }
@@ -326,6 +326,7 @@ const SAMPLES: Record<string, Sample> = {
   'TicketEventEmail/status_resolved/team': ticketSample('status_resolved'),
   'TicketEventEmail/assigned': ticketSample('assigned'),
   'TicketEventEmail/assigned_team': ticketSample('assigned_team'),
+  'TicketEventEmail/shared': ticketSample('shared'),
 
   ChangelogPublishedEmail: (ctx) =>
     sendChangelogPublishedEmail({

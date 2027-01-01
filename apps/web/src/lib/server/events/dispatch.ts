@@ -307,6 +307,33 @@ export async function dispatchPostOwnerAssigned(
   })
 }
 
+/** A post subscription changed by hand: see PostSubscriberChangedPayload. */
+export async function dispatchPostSubscriberAdded(
+  actor: EventActor,
+  post: EventPostRef,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'post.subscriber_added',
+    data: { post, subscriberPrincipalId, reason },
+  })
+}
+
+export async function dispatchPostSubscriberRemoved(
+  actor: EventActor,
+  post: EventPostRef,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'post.subscriber_removed',
+    data: { post, subscriberPrincipalId, reason },
+  })
+}
+
 export async function dispatchPostUpdated(
   actor: EventActor,
   post: EventPostRef & { attachments?: EventAttachment[] },
@@ -766,6 +793,35 @@ export async function dispatchTicketReplied(
   await dispatchEvent(event)
 }
 
+/** A watch changed by hand: see TicketSubscriberChangedPayload. */
+export async function dispatchTicketSubscriberAdded(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.subscriber_added',
+    data: { ticket, title, subscriberPrincipalId, reason },
+  })
+}
+
+export async function dispatchTicketSubscriberRemoved(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  subscriberPrincipalId: string,
+  reason: string | null
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.subscriber_removed',
+    data: { ticket, title, subscriberPrincipalId, reason },
+  })
+}
+
 export async function dispatchTicketExternalStatusChanged(
   actor: EventActor,
   ticket: EventTicketRef,
@@ -789,6 +845,87 @@ export async function dispatchTicketExternalStatusChanged(
       transition,
     },
   })
+}
+
+/** A ticket field was edited (today: the title). */
+export async function dispatchTicketUpdated(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  previousTitle: string,
+  changedKeys: string[]
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.updated',
+    data: { ticket, title, previousTitle, changedKeys },
+  })
+}
+
+export async function dispatchTicketPriorityChanged(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  title: string,
+  previousPriority: string,
+  newPriority: string
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.priority_changed',
+    data: { ticket, title, previousPriority, newPriority },
+  })
+}
+
+/** A public reply on a ticket thread was edited (ticket.replied's shape + editedAt). */
+export async function dispatchTicketReplyUpdated(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  messageId: string,
+  content: string,
+  attachments: EventTicketMessageAttachment[] | null,
+  senderType: 'agent' | 'visitor',
+  title: string,
+  authorName: string | null,
+  editedAt: string
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.reply_updated',
+    data: { ticket, messageId, content, attachments, senderType, title, authorName, editedAt },
+  })
+}
+
+/** A public reply was deleted from a ticket thread. */
+export async function dispatchTicketReplyDeleted(
+  actor: EventActor,
+  ticket: EventTicketRef,
+  messageId: string,
+  senderType: 'agent' | 'visitor',
+  title: string
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'ticket.reply_deleted',
+    data: { ticket, messageId, senderType, title },
+  })
+}
+
+/** A file was added to or removed from a public reply already sent. */
+export async function dispatchTicketAttachmentChanged(
+  type: 'ticket.attachment_added' | 'ticket.attachment_removed',
+  actor: EventActor,
+  ticket: EventTicketRef,
+  messageId: string,
+  senderType: 'agent' | 'visitor',
+  title: string,
+  attachment: EventTicketMessageAttachment
+): Promise<void> {
+  const data = { ticket, messageId, senderType, title, attachment }
+  await dispatchEvent(
+    type === 'ticket.attachment_added'
+      ? { ...eventEnvelope(actor), type, data }
+      : { ...eventEnvelope(actor), type, data }
+  )
 }
 
 export async function dispatchTicketNoteAdded(

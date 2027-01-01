@@ -134,6 +134,13 @@ export async function updateInstallation(
       }
 
       await tx.update(integrations).set(updates).where(eq(integrations.id, integrationId))
+      // A provider serving several destinations also keeps a row for each, so
+      // choosing one nobody synced yet starts syncing it.
+      if (typeof data.config?.channelId === 'string') {
+        const { ensureDestinations } =
+          await import('@/lib/server/integrations/connection-destinations')
+        await ensureDestinations({ ...integration, config: updates.config ?? {} }, tx)
+      }
 
       // Batch upsert all event mappings in a single query
       if (data.eventMappings && data.eventMappings.length > 0) {
@@ -205,6 +212,27 @@ export async function disconnectInstallation(data: DeleteIntegrationInput, expec
         'INTEGRATION_RECONNECTED',
         'Integration was reconnected. Reload before disconnecting.'
       )
+    // A provider with a webhook per destination (one per GitHub repository)
+    // removes them all here, while the token can still authorize it and
+    // before onDisconnect revokes that token. Their rows go with the
+    // connection by cascade. Best effort, like onDisconnect.
+    if (current.secrets && definition?.destination?.multiple) {
+      try {
+        const { unregisterDestinationWebhooks } =
+          await import('@/lib/server/integrations/connection-destinations')
+        const { accessToken } = decryptSecrets<{ accessToken?: string }>(current.secrets)
+        await unregisterDestinationWebhooks({
+          integration: current,
+          accessToken: accessToken ?? '',
+          executor: tx,
+        })
+      } catch (err) {
+        log.error(
+          { err, integration_type: current.integrationType },
+          'destination webhook cleanup failed'
+        )
+      }
+    }
     if (current.secrets && definition?.onDisconnect) {
       try {
         await definition.onDisconnect(

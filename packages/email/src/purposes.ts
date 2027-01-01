@@ -34,7 +34,7 @@ export type EmailPurposeAudience = 'customers' | 'team' | 'both' | 'subscribers'
  */
 export type EmailPurposeMode = 'switch' | 'always' | 'workflow' | 'personal' | 'on_request'
 
-/** The seven copies the ticket email renders. */
+/** The eight copies the ticket email renders. */
 export const TICKET_EMAIL_KINDS = [
   'created',
   'reply',
@@ -43,6 +43,7 @@ export const TICKET_EMAIL_KINDS = [
   'assigned_team',
   'sla_warning',
   'sla_breach',
+  'shared',
 ] as const
 
 export type TicketEmailKind = (typeof TICKET_EMAIL_KINDS)[number]
@@ -235,6 +236,14 @@ export const EMAIL_PURPOSES = [
       { emailType: 'TicketEventEmail', kind: 'assigned' },
       { emailType: 'TicketEventEmail', kind: 'assigned_team' },
     ],
+  },
+  {
+    // A customer told that a teammate shared a ticket with them.
+    id: 'tickets.shared',
+    module: 'tickets',
+    audience: 'customers',
+    mode: 'switch',
+    templates: [{ emailType: 'TicketEventEmail', kind: 'shared' }],
   },
 
   // Changelog
