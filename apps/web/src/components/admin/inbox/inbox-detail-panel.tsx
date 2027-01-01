@@ -772,6 +772,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                     </span>
                   )}
                 </Row>
+                <LinkedTicketWatchersRow ticketId={ticket.id} />
               </>
             )}
             {ticket.dueAt && !ticket.resolvedAt && (
@@ -1309,3 +1310,27 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
     </aside>
   )
 })
+
+/**
+ * The watch control on a conversation's linked ticket card, so a pair (which
+ * lists as its conversation row) can be watched without opening the ticket.
+ * The conversation is visible to the caller, but its ticket may not be (it
+ * can be assigned to a team they are not on): when the watch status can't be
+ * read the row stays out rather than showing controls that would fail.
+ */
+function LinkedTicketWatchersRow({ ticketId }: { ticketId: TicketId }) {
+  const intl = useOptionalIntl()
+  const { isSuccess } = useQuery(ticketQueries.watchStatus(ticketId))
+  if (!isSuccess) return null
+  return (
+    <Row
+      label={intl.formatMessage({
+        id: 'admin.inbox.inboxDetailPanel.watchers',
+        defaultMessage: 'Watchers',
+      })}
+      align="start"
+    >
+      <TicketWatchControl ticketId={ticketId} />
+    </Row>
+  )
+}

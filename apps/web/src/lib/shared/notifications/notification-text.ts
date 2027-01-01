@@ -99,6 +99,18 @@ export function notificationText(
           { name }
         ),
       }
+    case 'post_subscriber_added':
+      if (!name) return stored
+      return {
+        ...stored,
+        title: intl.formatMessage(
+          {
+            id: 'portal.notifications.text.postSubscriberAdded',
+            defaultMessage: '{name} subscribed you to a post',
+          },
+          { name }
+        ),
+      }
     case 'comment_mentioned':
       if (!name) return stored
       return {

@@ -7,7 +7,7 @@ import {
   badRequestResponse,
   handleDomainError,
 } from '@/lib/server/domains/api/responses'
-import { parseOptionalTypeId } from '@/lib/server/domains/api/validation'
+import { parseOptionalTypeId, parseTypeId } from '@/lib/server/domains/api/validation'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { TICKET_TYPES } from '@/lib/shared/db-types'
@@ -68,6 +68,11 @@ export const Route = createFileRoute('/api/v1/tickets/')({
             'companyId'
           )
           const sort = (url.searchParams.get('sort') as TicketSort | null) ?? undefined
+          // Only the tickets a teammate watches; a malformed id is a 400.
+          const watcherParam = url.searchParams.get('watcherPrincipalId')
+          const watcherPrincipalId = watcherParam
+            ? parseTypeId<PrincipalId>(watcherParam, 'principal', 'watcher principal ID')
+            : undefined
 
           const actor = serviceActorFromApiAuth(auth)
 
@@ -80,6 +85,7 @@ export const Route = createFileRoute('/api/v1/tickets/')({
               stage,
               requesterPrincipalId,
               companyId,
+              watcherPrincipalId,
               sort,
               limit,
               cursor,

@@ -6,6 +6,25 @@ import type { TicketStatusId } from '@quackback/ids'
 export type StatusMappings = Record<string, string | null>
 
 /**
+ * The mapping for an external status name, falling back to `fallbackStatus`
+ * when the name has no entry at all. An entry mapped to null (ignore) does
+ * not fall back.
+ */
+function mappedStatus(
+  externalStatus: string,
+  mappings: StatusMappings | undefined,
+  fallbackStatus?: string
+): string | null {
+  if (!mappings) return null
+  const key = Object.hasOwn(mappings, externalStatus)
+    ? externalStatus
+    : fallbackStatus && Object.hasOwn(mappings, fallbackStatus)
+      ? fallbackStatus
+      : undefined
+  return key === undefined ? null : (mappings[key] ?? null)
+}
+
+/**
  * Resolve an external status name to a Quackback TicketStatusId, using the
  * ticketStatusMappings stored in integrations.config (the ticket-side sibling
  * of statusMappings — same shape, resolving to ticket_statuses ids).
@@ -13,25 +32,28 @@ export type StatusMappings = Record<string, string | null>
  */
 export function resolveTicketStatusMapping(
   externalStatus: string,
-  mappings: StatusMappings | undefined
+  mappings: StatusMappings | undefined,
+  fallbackStatus?: string
 ): TicketStatusId | null {
-  if (!mappings || !Object.hasOwn(mappings, externalStatus)) return null
-
-  const mapped = mappings[externalStatus]
-  if (mapped === undefined || mapped === null) return null
-
-  return mapped as TicketStatusId
+  return mappedStatus(externalStatus, mappings, fallbackStatus) as TicketStatusId | null
 }
 
 export { normaliseStatusRules, type StatusRule }
 
-export function inboundStatusRule(rules: StatusRule[], externalStatus: string, boardId: string) {
-  return rules.find(
+/** `fallbackStatus` stands in when no rule takes `externalStatus` on this board. */
+export function inboundStatusRule(
+  rules: StatusRule[],
+  externalStatus: string,
+  boardId: string,
+  fallbackStatus?: string
+): StatusRule | undefined {
+  const rule = rules.find(
     (rule) =>
       rule.direction !== 'to_remote' &&
       rule.externalStatus === externalStatus &&
       (rule.boardId === null || rule.boardId === boardId)
   )
+  return rule ?? (fallbackStatus ? inboundStatusRule(rules, fallbackStatus, boardId) : undefined)
 }
 
 export function outboundStatusRule(rules: StatusRule[], postStatusId: string, boardId: string) {

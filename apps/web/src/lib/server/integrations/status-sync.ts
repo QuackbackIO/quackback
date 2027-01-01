@@ -16,6 +16,7 @@ import { statusMaps } from '../domains/api/status-sync-contract'
 import { getIntegrationAuth } from './token-refresh'
 import { installationIdentity, installationRevision } from './sync/identity'
 import { changeStatusSync } from './management'
+import { switchDestinationWebhooks } from './connection-destinations'
 import {
   generateWebhookSecret,
   buildWebhookCallbackUrl,
@@ -175,13 +176,14 @@ export async function switchSync(
   let manualSecret: string | undefined
   let providerFailed = false
   let cleanupRequired = false
+  let destinationFailure: string | null = null
   try {
     // Permit only our own refresh of the exact revision reviewed. A concurrent
     // edit before or after it must still fail the check under the row lock.
     const reviewed = expected ?? installationRevision(row)
     const refresh = credentials?.refreshed
     const revision = refresh?.before === reviewed ? refresh.after : reviewed
-    await changeStatusSync(id, revision, async (_tx, current) => {
+    await changeStatusSync(id, revision, async (tx, current) => {
       if (credentials?.installation && credentials.installation !== installationIdentity(current))
         throw new ConflictError(
           'INTEGRATION_RECONNECTED',
@@ -196,8 +198,21 @@ export async function switchSync(
         'enabled' in labelRule &&
         labelRule.enabled === true
       const accessToken = credentials?.accessToken
+      // One webhook per destination, each with its own secret stored on it.
+      const multiple = definition.destination?.multiple
       if (!enabled) {
         if (inboxEnabled || labels) return { ...config, statusSyncEnabled: false }
+        if (multiple) {
+          const result = await switchDestinationWebhooks({
+            integration: current,
+            enabled,
+            accessToken: accessToken ?? '',
+            inboxEnabled,
+            executor: tx,
+          })
+          cleanupRequired = result.cleanupRequired
+          return clearRegistration(config)
+        }
         const externalWebhookId = config.externalWebhookId
         if (typeof externalWebhookId === 'string' && registration !== 'manual') {
           if (!accessToken) cleanupRequired = true
@@ -229,6 +244,18 @@ export async function switchSync(
           'INTEGRATION_RECONNECT_REQUIRED',
           'Reconnect the integration before enabling status sync'
         )
+      if (multiple) {
+        const { failure } = await switchDestinationWebhooks({
+          integration: current,
+          enabled,
+          accessToken,
+          inboxEnabled,
+          executor: tx,
+        })
+        // Keep what did register, and leave the switch off until all of them do.
+        destinationFailure = failure
+        return failure ? clean : { ...clean, statusSyncEnabled: true }
+      }
       try {
         const result = await registration.register({
           accessToken,
@@ -269,6 +296,13 @@ export async function switchSync(
       ).catch(() => {})
     }
     throw error
+  }
+  if (destinationFailure) {
+    // Each destination also carries its own error, where a repair is offered.
+    const message = `Failed to register webhook: ${destinationFailure}`
+    log.error({ integration_type: type }, 'destination webhook registration failed')
+    await recordIntegrationLastError(id, message).catch(() => {})
+    throw new Error(message)
   }
   return { success: true, callbackUrl, isManual, manualSecret, cleanupRequired }
 }
