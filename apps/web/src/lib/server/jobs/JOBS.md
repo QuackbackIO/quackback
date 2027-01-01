@@ -177,6 +177,13 @@ Two properties follow, and both match what the repeatable jobs did:
   restart, not three times.
 - **No duplicate on a race.** Two replicas ticking the same slot produce one row.
 
+A worker that is running but behind does not build a backlog either. A slot is
+not written while an earlier slot of the same schedule is due and has not had its
+first run: a scheduled handler works on the state it finds, so the waiting row
+does the later slot's work too. Schedules that share a queue (one per segment,
+say) are told apart by their payload, and a row waiting to retry does not hold
+the next slot back.
+
 A scheduler's first pass adopts the slot in progress rather than running it, so a
 restart does not replay one of everything. A job that sets `runOnFirstPass` runs
 that slot instead, and the dedupe key makes it a no-op when the slot already ran.
