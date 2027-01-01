@@ -194,6 +194,19 @@ export interface EnqueueJobInput {
    */
   maxAttempts?: number
   /**
+   * For a schedule's slots: write nothing while an earlier slot of the same
+   * schedule is still waiting for its first run.
+   *
+   * A scheduled handler works on the state it finds when it runs, so a second
+   * waiting row would repeat the first one's work. Without this, a queue that
+   * falls behind its cron gains a row per slot and takes that whole backlog to
+   * recover. Slots of one schedule are the rows whose payload differs only in
+   * `scheduledFor`, so schedules that share a queue never hold each other back.
+   * A row that has run once and waits to retry does not count: its backoff can
+   * be much longer than the gap between slots.
+   */
+  skipWhileSlotWaits?: boolean
+  /**
    * Caller's transaction (or any drizzle executor). When set, the INSERT
    * participates in that transaction: a rollback leaves no job row, and this
    * function does not fire the HTTP nudge (NOTIFY from the job_queue trigger
@@ -217,7 +230,10 @@ export type JobSqlExecutor = {
 
 export interface EnqueueJobResult {
   jobId: string
-  /** False when `dedupeKey` already existed, so nothing was written. */
+  /**
+   * False when nothing was written: `dedupeKey` already existed, or
+   * `skipWhileSlotWaits` found an earlier slot waiting.
+   */
   inserted: boolean
 }
 
@@ -328,17 +344,29 @@ export async function enqueueJob(input: EnqueueJobInput): Promise<EnqueueJobResu
   }
 
   const executor = input.executor ?? db
+  const payload = sql`${JSON.stringify(input.payload ?? {})}::jsonb`
+  const unlessSlotWaits = input.skipWhileSlotWaits
+    ? sql`WHERE NOT EXISTS (
+        SELECT 1 FROM job_queue AS waiting
+        WHERE waiting.queue = ${input.queue}
+          AND waiting.status = 'pending'
+          AND waiting.run_at <= now()
+          AND waiting.attempts = 0
+          AND waiting.payload ? 'scheduledFor'
+          AND waiting.payload - 'scheduledFor' = ${payload} - 'scheduledFor'
+      )`
+    : sql``
   const result = await executor.execute(sql`
     INSERT INTO job_queue (job_id, queue, dedupe_key, workspace_key, payload, run_at, max_attempts)
-    VALUES (
-      ${jobId},
-      ${input.queue},
-      ${input.dedupeKey ?? null},
-      ${currentWorkspaceKey()},
-      ${JSON.stringify(input.payload ?? {})}::jsonb,
-      ${input.runAt ? input.runAt.toISOString() : sql`now()`},
-      ${maxAttempts}
-    )
+    SELECT
+      ${jobId}::text,
+      ${input.queue}::text,
+      ${input.dedupeKey ?? null}::text,
+      ${currentWorkspaceKey()}::text,
+      ${payload},
+      ${input.runAt ? sql`${input.runAt.toISOString()}::timestamptz` : sql`now()`},
+      ${maxAttempts}::int
+    ${unlessSlotWaits}
     ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
     RETURNING job_id
   `)

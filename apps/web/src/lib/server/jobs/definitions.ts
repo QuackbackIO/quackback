@@ -1315,6 +1315,11 @@ export function concurrencyFor(def: JobDefinition): number {
   return def.concurrency ?? DEFAULT_CONCURRENCY
 }
 
+/** Does this queue have a schedule? Some such queues also take rows a request writes. */
+export function isScheduled(def: JobDefinition): boolean {
+  return def.cron !== undefined || def.dynamicSchedules !== undefined
+}
+
 /** The process-wide cap for a queue; unlimited when the definition sets none. */
 export function fleetConcurrencyFor(def: JobDefinition): number {
   return def.fleetConcurrency ?? Number.POSITIVE_INFINITY
