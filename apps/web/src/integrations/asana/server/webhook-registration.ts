@@ -65,10 +65,11 @@ export async function registerAsanaWebhook(
  * Delete a webhook from Asana.
  */
 export async function deleteAsanaWebhook(accessToken: string, webhookId: string): Promise<void> {
-  await integrationFetch(`${ASANA_API}/webhooks/${webhookId}`, {
+  const response = await integrationFetch(`${ASANA_API}/webhooks/${webhookId}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
   })
+  if (!response.ok && response.status !== 404) throw new Error(`Asana API error ${response.status}`)
 }

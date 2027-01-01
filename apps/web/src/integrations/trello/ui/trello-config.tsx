@@ -15,11 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import {
-  useUpdateIntegration,
-  useEnableStatusSync,
-  useDisableStatusSync,
-} from '@/lib/client/mutations'
+import { useUpdateIntegration } from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import {
   StatusSyncConfig,
@@ -107,9 +103,6 @@ export function TrelloConfig({
 }: TrelloConfigProps) {
   const intl = useIntl()
   const updateMutation = useUpdateIntegration()
-  const enableSync = useEnableStatusSync()
-  const disableSync = useDisableStatusSync()
-  const [resyncError, setResyncError] = useState<string | null>(null)
   const statusSyncEnabled = initialConfig.statusSyncEnabled === true
   const [boards, setBoards] = useState<TrelloBoard[]>([])
   const [lists, setLists] = useState<TrelloList[]>([])
@@ -188,48 +181,12 @@ export function TrelloConfig({
   }
 
   const handleBoardChange = async (boardId: string) => {
-    setSelectedBoard(boardId)
-    setSelectedList('')
-    setResyncError(null)
     try {
       await updateMutation.mutateAsync({ id: integrationId, config: { boardId, channelId: '' } })
+      setSelectedBoard(boardId)
+      setSelectedList('')
     } catch {
-      return
-    }
-    if (!statusSyncEnabled) return
-    // The status sync webhook watches one board, so it moves with the board.
-    const target = { integrationId, integrationType: 'trello' }
-    try {
-      await disableSync.mutateAsync(target)
-    } catch {
-      setResyncError(
-        intl.formatMessage({
-          id: 'admin.integrationProviders.trello.resyncStillPrevious',
-          defaultMessage:
-            'Status sync still follows the previous board. Turn it off and on to follow this one.',
-        })
-      )
-      return
-    }
-    try {
-      await enableSync.mutateAsync(target)
-    } catch (error) {
-      const reason = errorText(
-        error,
-        intl.formatMessage({
-          id: 'admin.integrationProviders.trello.resyncBoardNotWatched',
-          defaultMessage: 'the new board could not be watched',
-        })
-      )
-      setResyncError(
-        intl.formatMessage(
-          {
-            id: 'admin.integrationProviders.trello.resyncOff',
-            defaultMessage: 'Status sync is off: {reason}',
-          },
-          { reason }
-        )
-      )
+      // The mutation error is shown below. Keep the saved board and list.
     }
   }
 
@@ -253,7 +210,7 @@ export function TrelloConfig({
     })
   }
 
-  const saving = updateMutation.isPending || enableSync.isPending || disableSync.isPending
+  const saving = updateMutation.isPending
 
   return (
     <div className="space-y-4">
@@ -376,8 +333,6 @@ export function TrelloConfig({
             ))}
           </div>
         </div>
-
-        {resyncError && <div className="text-sm text-destructive">{resyncError}</div>}
 
         {statusSyncEnabled && !initialConfig.externalWebhookId && (
           <p className="text-xs text-muted-foreground">
