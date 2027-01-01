@@ -56,9 +56,9 @@ const CONNECTION_CODES = new Set([
 const PG_LEVEL = /^(ERROR|FATAL|PANIC|WARNING|NOTICE|INFO|LOG|DEBUG)$/
 
 // These messages name objects, limits and addresses. Others can quote bound
-// values, including a to_tsquery input (42601) or a role name (42704).
-const SAFE_CLASS = /^(08|25|26|28|3D|40|53|54|55|57|58)[0-9A-Z]{3}$/
-const SAFE_CODE = /^(XX001|XX002|42P01|42703|42883|42804|42501|42P18)$/
+// values, including a to_tsquery input (42601, 54000) or a role name (42704).
+const SAFE_CLASS = /^(08|25|26|28|3D|40|53|55|57|58)[0-9A-Z]{3}$/
+const SAFE_CODE = /^(XX001|XX002|54001|54011|54023|42P01|42703|42883|42804|42501|42P18)$/
 
 function hasDriverCode(fields: Record<string, unknown>, code: string): boolean {
   const bound =
@@ -74,6 +74,7 @@ function hasDriverCode(fields: Record<string, unknown>, code: string): boolean {
   )
 }
 
+// Cuts at an exact quote of a nested message, not at a reworded or shortened one.
 function beforeQuote(message: string, nested: string[]): string {
   let end = message.length
   for (const quote of ['Failed query:', ...nested]) {
@@ -114,9 +115,11 @@ function visit(
       hasDriverCode(fields, code))
   const database = driver || wrapped || isFailedQuery(message)
   const sql = database && typeof query === 'string' ? query : undefined
-  const cause = visit(fields.cause, seen, wrapped || message.startsWith('Failed query:'), sql)
+  // Anything beneath a database failure can quote the value it failed on.
+  const below = driver || wrapped || message.startsWith('Failed query:')
+  const cause = visit(fields.cause, seen, below, sql)
   const members: Report[] = Array.isArray(fields.errors)
-    ? fields.errors.flatMap((item) => visit(item, seen) ?? [])
+    ? fields.errors.flatMap((item) => visit(item, seen, below, sql) ?? [])
     : []
   seen.delete(error)
   const originals = [...(cause?.originals ?? []), ...members.flatMap((item) => item.originals)]

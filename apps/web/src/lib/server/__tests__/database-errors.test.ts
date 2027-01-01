@@ -1,4 +1,4 @@
-import { errorMessageForLog } from '@quackback/logger/errors'
+import { errorMessageForDisplay, errorMessageForLog } from '@quackback/logger/errors'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { PostgresError } from 'postgres'
 import { describe, expect, it } from 'vitest'
@@ -204,6 +204,19 @@ describe('database errors in logs', () => {
     expect(sink.last().err.message).toBe(`22P02: Failed query: ${query}`)
   })
 
+  it.each([
+    ['a deeper cause', () => new Error('Encoding failed', { cause: new TypeError(secret) })],
+    ['a driver cause', () => Object.assign(driverError(), { cause: new Error(secret) })],
+    ['an aggregate', () => new AggregateError([new TypeError(secret)], 'Encoding failed')],
+  ])('drops text beneath a failed statement from %s', (_, cause) => {
+    const sink = capture()
+    const err = new DrizzleQueryError(query, [value], cause())
+    sink.log.error({ err })
+    expect(sink.raw()).not.toContain(secret)
+    expect(errorMessageForLog(err)).not.toContain(secret)
+    expect(errorMessageForDisplay(err)).not.toContain(secret)
+  })
+
   it('ignores a client severity alongside a five-letter code', () => {
     const sink = capture()
     const err = Object.assign(new Error('Bad request'), { severity: 'high', code: 'LIMIT' })
@@ -219,7 +232,7 @@ describe('database errors in logs', () => {
     '3D000',
     '40001',
     '53300',
-    '54000',
+    '54001',
     '55P03',
     '57014',
     '58030',
@@ -240,7 +253,7 @@ describe('database errors in logs', () => {
     expect(sink.raw()).not.toContain(secret)
   })
 
-  it.each(['42601', '42704', 'XX000', '22P02', '23505', 'P0001', 'ZZ999'])(
+  it.each(['42601', '42704', '54000', 'XX000', '22P02', '23505', 'P0001', 'ZZ999'])(
     'keeps a sentence without a quoted value from %s',
     (code) => {
       const sink = capture()
