@@ -58,6 +58,7 @@ import {
   createJobPool,
   createScheduleState,
   dispatchPass,
+  leaveTurnLine,
   poolSize,
   primeJobHandlers,
   resetJobHandlers,
@@ -226,7 +227,7 @@ function startLoop(opts: {
   // A pooled loop spreads its slots by its workspace key; a single install runs
   // on the minute.
   const schedule = createScheduleState({ spreadKey: opts.workspace ? opts.workspaceKey : null })
-  const pool = createJobPool()
+  const pool = createJobPool({ onTurn: () => handle.nudge() })
   // Every pass and every job runs in a request scope of its own, opened
   // outside the workspace scope so the workspace scope is a child of it. The
   // request memo (`request-memo.ts`) lives on that scope: shared, it would
@@ -279,6 +280,7 @@ function startLoop(opts: {
     deactivate() {
       if (stopped) return
       stopped = true
+      leaveTurnLine(pool)
       handle.nudge()
     },
     isStopped() {

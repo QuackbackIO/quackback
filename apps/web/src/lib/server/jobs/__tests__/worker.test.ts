@@ -173,6 +173,7 @@ async function bootJobWorker(
       maxConcurrency: 4,
     }),
     createJobPool: () => ({}),
+    leaveTurnLine: () => {},
     poolSize: () => 0,
     createScheduleState: (opts?: unknown) => {
       plan.scheduleStates?.push(opts)
