@@ -320,6 +320,50 @@ questions of half a second a turn is a second and a half, so 400 idle workspaces
 take about ten minutes, and longer when the database is slow. A job-wake still starts a parked loop at once, and a
 request that counts as use starts it on the next refresh pass.
 
+### Notifications that keep an idle workspace awake
+
+The per-minute SLA sweep records a breach for reporting. The five-minute
+`workflow-sweep` still owes a separate `sla.breached` event. Its deadline
+checks the same unsettled clocks and time window as the sweep, from the
+later of the first sweep and 24 hours ago. The deadline clears when the
+sweep marks the clock, it pauses or settles, or it leaves the window.
+Deleted tickets count toward neither sweep. Tickets without a customer
+conversation get a marker without an event.
+
+The same probe checks when each running clock first needs a warning.
+It subtracts the widest live workflow lead, at least 15 minutes, from
+the earliest unhandled clock. The worker wakes ahead of that instant.
+After the warning fires the workspace can park until the breach is near.
+Overdue clocks have no warning left to send.
+The deadline only controls parking. The workflow schedule still runs its
+other checks every five minutes.
+
+The `events` deadline is the earliest publication time of a changelog entry
+that requests an announcement and has no publication claim. This wakes the
+workspace for the fleet reconciler even if the delayed job is missing.
+Drafts, deleted entries, quiet publications and entries awaiting a choice
+have no announcement deadline. An announcement can keep the workspace
+awake for up to 24 hours after publication. The reconciler still tries
+older entries whenever the workspace is awake.
+
+### Draining a loop
+
+When a workspace leaves the registry or parks, the worker removes its loop
+and drains it alongside the refresh pass. Other workspaces can still wake
+on later passes. A replacement starts immediately, but its polls and
+starts by ID wait for that workspace's drains. The last drain wakes the
+replacement so a serial queue still runs one job at a time.
+
+An outstanding claim counts as work when deciding whether to park. After
+a parked loop drains, the worker checks its deadlines and pending jobs
+again to catch retries left behind since the parking probe.
+
+Shutdown waits for retired and active loops. Closing a pool stops new
+claims, including polls and starts by ID waiting for the claim lock.
+A peek spends no attempt and can finish after shutdown. The pool waits
+for claims sent to the database and drains the jobs they return. A claim spends an attempt (§2), which can be the job's
+only one.
+
 ### A parked workspace is visited, not woken, for its upkeep
 
 A pooled worker parks a workspace nobody has used for a while: it has no loop, so
@@ -375,6 +419,8 @@ own, and leaves the workspace parked.
   visit lane comes back for it.
 - **A wake wins.** A workspace that wakes before its visit is skipped. One that
   wakes during it gets its loop at once, and the visit claims nothing more.
+  Only upkeep queues can overlap a loop or a drain this way. None relies
+  on the order in which a single pool runs its jobs.
 - **Stopping waits.** `stopJobWorker()` starts no further visit and waits for
   any in flight, those left behind included, as it does for running jobs.
 
