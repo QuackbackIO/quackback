@@ -8,6 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import type { AskDraftContext } from '@/lib/shared/portal-customise/ask'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockConfig = vi.hoisted(() => ({
   openaiApiKey: 'test-key' as string | undefined,
@@ -309,10 +312,14 @@ describe('askPortalCustomise: the model', () => {
 
   it('refuses safely when the call fails', async () => {
     mockStructuredChat.mockImplementation(async () => {
-      throw Object.assign(new Error('bad'), { code: 'structured-output-validation-failed' })
+      throw Object.assign(new Error('private-answer'), {
+        code: 'structured-output-validation-failed',
+      })
     })
     const answer = await askPortalCustomise({ request: OPEN_REQUEST, draft: draft() })
     expect(answer).toMatchObject({ outcome: 'refused', handled: 'refused' })
+    expect(lines.join()).toContain('portal ask completion failed')
+    expect(lines.join()).not.toContain('private-answer')
   })
 
   it('refuses a patch naming a tab the draft does not have', async () => {

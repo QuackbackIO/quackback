@@ -8,6 +8,9 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type BoardId, type PostId, type PrincipalId } from '@quackback/ids'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -245,6 +248,16 @@ describe('the languages posts are translated into', () => {
 })
 
 describe('titles', () => {
+  it('omits provider text from both list and post translation failures', async () => {
+    const id = await seedPost()
+    mockChat.mockRejectedValue(new Error('private-text'))
+    expect(await titles([id])).toMatchObject([{ reason: 'failed' }])
+    expect(await body(id)).toMatchObject({ reason: 'failed' })
+    expect(lines.join()).toContain('post title translation failed')
+    expect(lines.join()).toContain('post translation failed')
+    expect(lines.join()).not.toContain('private-text')
+  })
+
   it('translates once per post and language, then reads the kept row', async () => {
     const id = await seedPost()
     mockChat.mockResolvedValue(titleAnswer([id]))

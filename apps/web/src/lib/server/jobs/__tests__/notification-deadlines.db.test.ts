@@ -32,6 +32,16 @@ import { JOB_DEFINITIONS } from '../definitions'
 import '@/lib/server/domains/sla/sla-breach-sweep-queue'
 import { workflowSlaDeadlineSql } from '@/lib/server/domains/workflows/workflow-sweep-queue'
 import '@/lib/server/events/hook-job'
+import { createOwnDatabase, dropOwnDatabase, OWN_DATABASE_TIMEOUT_MS } from './own-database'
+
+// The deadlines and sweeps read whole tables, so this suite has a database of its own.
+const own = await vi.hoisted(async () => {
+  const { claimOwnDatabase } = await import('./own-database')
+  const own = claimOwnDatabase('test_deadlines')
+  // The transaction fixture reads the test database's address from here.
+  process.env.TEST_DATABASE_URL = own.url
+  return own
+})
 
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
@@ -44,10 +54,14 @@ vi.mock('@/lib/server/domains/changelog/changelog-embedding.service', () => ({
   embedChangelogEntryOnPublish: vi.fn(),
 }))
 
+await createOwnDatabase(own)
 const fixture = await createDbTestFixture()
 beforeEach(fixture.begin)
 afterEach(fixture.rollback)
-afterAll(fixture.close)
+afterAll(async () => {
+  await fixture.close()
+  await dropOwnDatabase(own)
+}, OWN_DATABASE_TIMEOUT_MS)
 
 async function eventsOfType(type: string) {
   const rows = await testDb

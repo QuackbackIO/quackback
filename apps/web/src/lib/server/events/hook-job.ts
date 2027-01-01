@@ -46,6 +46,7 @@ import {
   handleMaintenanceStart,
   handleMaintenanceComplete,
 } from '@/lib/server/domains/status/status.maintenance'
+import { rethrowSafeAiError } from '@/lib/server/domains/ai/safe-error'
 import { checkPostForMergeCandidates } from '@/lib/server/domains/merge-suggestions/merge-check.service'
 import {
   HELD_STATUS_NOTICE_HANDLER,
@@ -261,6 +262,6 @@ async function handlePostMergeRecheck(hookConfig: Record<string, unknown>): Prom
   const postId = hookConfig.postId as string | undefined
   if (!postId) return
 
-  await checkPostForMergeCandidates(postId as PostId)
+  await checkPostForMergeCandidates(postId as PostId).catch(rethrowSafeAiError)
   log.debug({ post_id: postId }, 'post-merge recheck complete')
 }

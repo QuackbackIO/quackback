@@ -6,9 +6,9 @@
  * operational tables.
  */
 
-import { errorMessageForLog } from '@quackback/logger/errors'
 import { db, aiUsageLog, sql } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
+import { safeAiErrorSummary } from './safe-error'
 
 const log = logger.child({ component: 'ai-usage-log' })
 
@@ -25,7 +25,7 @@ export interface LogAiUsageParams {
   durationMs: number
   retryCount?: number
   status?: 'success' | 'error'
-  error?: string
+  error?: ReturnType<typeof safeAiErrorSummary> | 'aborted'
   metadata?: Record<string, unknown>
 }
 
@@ -47,7 +47,10 @@ export async function logAiUsage(params: LogAiUsageParams): Promise<void> {
     durationMs: params.durationMs,
     retryCount: params.retryCount ?? 0,
     status: params.status ?? 'success',
-    error: params.error ?? null,
+    error:
+      typeof params.error === 'object'
+        ? JSON.stringify(params.error, ['class', 'status', 'code', 'name'])
+        : (params.error ?? null),
     metadata: params.metadata ?? null,
   })
 }
@@ -133,7 +136,6 @@ export async function withUsageLogging<T>(
     return result
   } catch (error) {
     const durationMs = Date.now() - start
-    const errorMessage = errorMessageForLog(error)
 
     // Extract retryCount from withRetry's error context if available
     const retryCount =
@@ -148,7 +150,7 @@ export async function withUsageLogging<T>(
       durationMs,
       retryCount,
       status: 'error',
-      error: errorMessage,
+      error: safeAiErrorSummary(error),
     }).catch((logErr) => {
       log.warn({ err: logErr }, 'failed to log ai usage error entry')
     })
