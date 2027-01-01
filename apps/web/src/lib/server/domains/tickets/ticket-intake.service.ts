@@ -39,6 +39,7 @@ import { canActAsAgent } from '@/lib/server/policy/conversation'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { Actor } from '@/lib/server/policy/types'
 import { ValidationError, InternalError } from '@/lib/shared/errors'
+import { copyLinkedAttributes } from './pair-attributes'
 import { logger } from '@/lib/server/logger'
 import { publishTicketEvent } from '@/lib/server/realtime/conversation-channels'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
@@ -304,6 +305,7 @@ export async function createTicketCore(
         ticketType: 'customer',
         linkedByPrincipalId: actor.principalId ?? null,
       })
+      await copyLinkedAttributes(tx, ticket, backingConversation.id)
     }
 
     if (hasOpeningMessage && !openingViaRedirect) {

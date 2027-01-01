@@ -257,6 +257,10 @@ export interface TicketDTO {
    *  envelopes or bare legacy values — read via readAttributeValue). The
    *  registry is shared with conversations (unified inbox §3.5). */
   customAttributes: Record<string, JsonValue>
+  /** Bare values on an unpaired ticket that do not belong to its form. */
+  legacyAttributeKeys?: string[]
+  /** Bare ticket form answers, including keys also used by a workspace attribute. */
+  fieldValues?: Record<string, JsonValue>
   /** The latest customer-visible message's preview text (same truncation as the
    *  conversation inbox's `lastMessagePreview`), falling back to the ticket
    *  title when only internal notes exist or the thread is empty. */

@@ -13,9 +13,10 @@ import {
   sql,
   conversations,
   tickets,
+  ticketTypes,
   conversationAttributeDefinitions,
 } from '@/lib/server/db'
-import type { ConversationAttributeOption, Database, Transaction } from '@/lib/server/db'
+import type { ConversationAttributeOption, Transaction } from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import type { JsonValue } from '@/lib/shared/json'
@@ -29,6 +30,15 @@ import type { EventActor } from '@/lib/server/events/types'
 import type { Actor } from '@/lib/server/policy/types'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
+import {
+  attributePairs,
+  attributeKeys,
+  pairAttributesPending,
+  copyPendingAttributes,
+  rememberPairClear,
+  sharedValues,
+  ticketAttributeValues,
+} from '../tickets/pair-attributes'
 import { dispatchConversationAttributeChanged } from '@/lib/server/events/dispatch'
 
 /** Attributes live on conversations AND tickets; one writer serves both. */
@@ -176,25 +186,29 @@ async function writeConversationAttribute(
   }
   const normalized = validateAttributeValue(def, value)
 
-  const table = 'conversationId' in target ? conversations : tickets
-  const id = 'conversationId' in target ? target.conversationId : target.ticketId
-  // Re-evaluate the caller's assignment at write time as well. System
-  // effects (AI and workflows) already have an authorized target.
   const scope = viewer
     ? 'conversationId' in target
       ? conversationFilter(viewer)
       : ticketFilter(viewer)
     : undefined
-  const targetRow = and(eq(table.id, id), scope)
-  // Classification and collection can race a teammate's edit. Check
-  // precedence under the chat lock and hold it until this field is saved.
+  // Classification and collection check precedence while holding the chat lock.
   const protectChoice = (src === 'ai' || src === 'customer') && 'conversationId' in target
-  const save = async (connection: Database | Transaction) => {
+  const save = async (connection: Transaction, pairId?: ConversationId) => {
+    const conversationId = 'conversationId' in target ? target.conversationId : pairId
+    const table = conversationId ? conversations : tickets
+    const id = pairId ?? ('conversationId' in target ? target.conversationId : target.ticketId)
+    // A ticket edit always rechecks ticket scope, even when the UPDATE lands on its pair.
+    const writeScope =
+      pairId && scope && 'ticketId' in target
+        ? sql`exists (select 1 from ${tickets} where ${eq(tickets.id, target.ticketId)} and ${scope})`
+        : scope
+    const targetRow = and(eq(table.id, id), writeScope)
     const selection = connection
       .select({ customAttributes: table.customAttributes })
       .from(table)
       .where(targetRow)
-    const [row] = await (protectChoice ? selection.for('no key update') : selection)
+    const pending = conversationId && (await pairAttributesPending(connection))
+    const [row] = await (protectChoice || pending ? selection.for('no key update') : selection)
     const missingTarget = () =>
       'conversationId' in target
         ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
@@ -202,7 +216,18 @@ async function writeConversationAttribute(
     if (!row) throw missingTarget()
 
     // jsonb is JSON-safe by construction, hence the serializable value type.
-    const current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    let current = (row.customAttributes ?? {}) as Record<string, JsonValue>
+    let rememberClear = false
+    if (conversationId && pending) {
+      const pairs = await attributePairs(connection, eq(conversations.id, conversationId))
+      if (pairs.length) {
+        const changes = await copyPendingAttributes(connection, pairs)
+        if (changes) {
+          current = { ...current, ...changes.get(conversationId) }
+          rememberClear = normalized === null && Object.hasOwn(pairs[0].ticketValues ?? {}, key)
+        }
+      }
+    }
     // Live and handoff classifications can agree after reading the same
     // snapshot. Only the first writer should get an event and a note.
     if (
@@ -250,6 +275,7 @@ async function writeConversationAttribute(
       .returning({ customAttributes: table.customAttributes })
 
     if (!updated) throw missingTarget()
+    if (conversationId && rememberClear) await rememberPairClear(connection, conversationId, key)
 
     return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
   }
@@ -275,9 +301,48 @@ async function writeConversationAttribute(
     else void dispatchConversationAttributeChanged(...change)
   }
 
+  if ('ticketId' in target) {
+    const match = eq(tickets.id, target.ticketId)
+    // Linkers lock the conversation first. If a link appeared while waiting
+    // on an unpaired ticket, release the ticket and start in that order.
+    for (;;) {
+      const result = await db.transaction(async (tx) => {
+        const [pair] = await attributePairs(tx, match).for('no key update', { of: conversations })
+        const [ticket] = await tx
+          .select({ attributes: tickets.customAttributes, typeId: tickets.ticketTypeId })
+          .from(tickets)
+          .where(and(match, scope))
+          .for('no key update')
+        if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+        if (!pair) {
+          if ((await attributePairs(tx, match)).length) return null
+          if (ticket.typeId) {
+            const type = await tx.query.ticketTypes.findFirst({
+              columns: { fields: true },
+              where: eq(ticketTypes.id, ticket.typeId),
+            })
+            if (type?.fields.some((field) => field.key === key)) {
+              throw new ValidationError(
+                'VALIDATION_ERROR',
+                `A ticket field already uses the key '${key}'.`
+              )
+            }
+          }
+          return save(tx)
+        }
+        const saved = await save(tx, pair.conversationId)
+        if (saved.written && src !== 'workflow') await emitChange(pair.conversationId, tx)
+        const shared = sharedValues(saved.attributes, await attributeKeys(tx))
+        const { customAttributes } = ticketAttributeValues(ticket.attributes, shared)
+        return { ...saved, attributes: customAttributes }
+      })
+      if (result) return result
+    }
+  }
+
   // Keep the conversation locked through event insertion so a later edit
   // cannot overtake the customer or teammate write.
-  if ((classification || src === 'teammate' || src === 'customer') && 'conversationId' in target) {
+  if (classification || src === 'teammate' || src === 'customer') {
     const write = async (tx: Transaction) => {
       const result = await save(tx)
       if (result.written) await emitChange(target.conversationId, tx)
@@ -286,10 +351,10 @@ async function writeConversationAttribute(
     return classification ? write(classification.tx) : db.transaction(write)
   }
 
-  const result = protectChoice ? await db.transaction(save) : await save(db)
+  const result = await db.transaction(save)
   // Workflow writes must never trigger themselves. AI edits keep their
   // existing post-write dispatch and actor lookup.
-  if (result.written && src !== 'workflow' && 'conversationId' in target) {
+  if (result.written && src !== 'workflow') {
     await emitChange(target.conversationId)
   }
 

@@ -8,6 +8,7 @@
 import type { BatchedBackfill } from './batched'
 import { nativePassageBackfills } from '@/lib/server/domains/assistant/native-passages.backfill'
 import { ticketFirstResponseBackfill } from '@/lib/server/domains/tickets/ticket-first-response.backfill'
+import { pairAttributesBackfill } from '@/lib/server/domains/tickets/pair-attributes.backfill'
 import { conversationPreviewMentionsBackfill } from '@/lib/server/domains/conversation/conversation-preview-mentions.backfill'
 import {
   assistantDocumentChunksBackfill,
@@ -33,6 +34,7 @@ export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   helpCenterArticleSearchVectorBackfill,
   helpCenterTranslationSearchVectorBackfill,
   ticketFirstResponseBackfill,
+  pairAttributesBackfill,
   conversationPreviewMentionsBackfill,
   assistantDocumentChunksBackfill,
   assistantWebSourceChunksBackfill,

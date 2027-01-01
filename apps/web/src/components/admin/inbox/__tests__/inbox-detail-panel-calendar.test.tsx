@@ -32,6 +32,12 @@ vi.mock('@/lib/server/functions/conversation', () => ({
   listConversationsForUserFn: vi.fn().mockResolvedValue({ conversations: [], hasMore: false }),
   getConversationAssistantActivityFn: vi.fn().mockResolvedValue(null),
 }))
+vi.mock('@/lib/server/functions/conversation-attributes', () => ({
+  listTicketAttributeDefinitionsFn: async () => [
+    { id: 'conv_attr_day', key: 'incident_day', label: 'Incident', fieldType: 'text' },
+    { id: 'conv_attr_tier', key: 'tier', label: 'Tier', fieldType: 'text' },
+  ],
+}))
 vi.mock('@/lib/server/functions/admin', () => ({
   getPortalUserFn: vi.fn().mockResolvedValue(null),
 }))
@@ -83,7 +89,7 @@ afterEach(() => {
 })
 
 describe('InboxDetailPanel ticket date field', () => {
-  it('shows a date answer as the day it names, west of UTC', () => {
+  it.each([false, true])('separates form and workspace values west of UTC (%s)', async (shared) => {
     setRuntimeLocale('en-US', 'America/Los_Angeles')
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(ticketKeys.types(), [
@@ -106,7 +112,22 @@ describe('InboxDetailPanel ticket date field', () => {
         <QueryClientProvider client={client}>
           <InboxDetailPanel
             item={{ kind: 'ticket', id: ticket.id }}
-            ticket={ticket}
+            ticket={
+              shared
+                ? {
+                    ...ticket,
+                    fieldValues: ticket.customAttributes,
+                    customAttributes: {
+                      incident_day: { v: '2026-10-02', src: 'teammate' },
+                      tier: 'legacy',
+                    },
+                  }
+                : {
+                    ...ticket,
+                    customAttributes: { ...ticket.customAttributes, tier: 'legacy' },
+                    legacyAttributeKeys: ['tier'],
+                  }
+            }
             onChanged={() => {}}
             onSelectItem={() => {}}
             onTrackAsFeedback={() => {}}
@@ -120,5 +141,8 @@ describe('InboxDetailPanel ticket date field', () => {
 
     const row = screen.getByText('Day it happened').closest('div')!.parentElement!
     expect(row.textContent).toContain('Oct 1, 2026')
+    const [day, tier] = await screen.findAllByRole('textbox')
+    expect(day).toHaveValue(shared ? '2026-10-02' : '')
+    expect(tier).toHaveValue(shared ? '' : 'legacy')
   })
 })

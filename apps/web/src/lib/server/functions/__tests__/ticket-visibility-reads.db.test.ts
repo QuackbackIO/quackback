@@ -122,6 +122,8 @@ import {
 } from '../tickets'
 import { exportConversationTranscriptFn } from '../conversation'
 import { getConversationTicketLinkFn } from '../inbox'
+import { QueryClient } from '@tanstack/react-query'
+import { conversationAttributeQueries } from '@/lib/client/queries/conversation-attributes'
 import { setConversationAttributeValueFn } from '../conversation-attributes'
 import { loadAgentConversationPanels } from '../conversation-panels'
 import { getTicketEmbedForViewer } from '@/lib/server/domains/tickets/ticket-embed.service'
@@ -275,6 +277,45 @@ describe('ticket reads check visibility (real DB, rolled back)', () => {
     const visible = await w.ticket(w.teamX)
     const page = await listTicketMessagesFn({ data: { ticketId: visible } })
     expect(page.messages.map((m) => m.content)).toEqual(['Acme cannot sign in'])
+  })
+
+  it('a ticket-only teammate can load the editor and edit a visible ticket without conversation access', async () => {
+    const w = await seedWorld()
+    const { ticketId, conversationId } = await w.pair(w.teamX)
+    const hidden = await w.ticket(w.teamY)
+    const key = `tier_${suffix()}`
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key, label: 'Tier', fieldType: 'text' })
+    await testDb
+      .update(conversations)
+      .set({
+        subject: 'Private subject',
+        customAttributes: { [key]: { v: 'one', src: 'workflow' }, private: 'hidden' },
+      })
+      .where(eq(conversations.id, conversationId))
+    session.actor = { ...w.actor, permissions: new Set([PERMISSIONS.TICKET_VIEW]) }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const definitions = (id?: TicketId) => client.fetchQuery(conversationAttributeQueries.live(id))
+    expect(await definitions(ticketId)).toContainEqual(expect.objectContaining({ key }))
+    await expect(definitions(hidden)).rejects.toMatchObject(TICKET_NOT_FOUND)
+    await expect(definitions()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const dto = await getTicketFn({ data: { ticketId } })
+    expect(dto.customAttributes).toEqual({ [key]: { v: 'one', src: 'workflow' } })
+    expect(JSON.stringify(dto)).not.toContain(conversationId)
+    expect(JSON.stringify(dto)).not.toContain('Private subject')
+    const edit = () => setConversationAttributeValueFn({ data: { ticketId, key, value: 'two' } })
+    await expect(edit()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    session.actor = {
+      ...w.actor,
+      permissions: new Set([PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_SET_STATUS]),
+    }
+    expect(await edit()).toEqual({
+      customAttributes: { [key]: expect.objectContaining({ v: 'two', src: 'teammate' }) },
+    })
+    expect((await getTicketFn({ data: { ticketId } })).customAttributes[key]).toMatchObject({
+      v: 'two',
+    })
   })
 
   it('a ticket attribute write on a hidden ticket is NotFound and changes nothing', async () => {

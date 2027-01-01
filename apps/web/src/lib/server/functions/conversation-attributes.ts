@@ -1,6 +1,6 @@
 /**
  * Server functions for conversation attribute definitions + values. Reading
- * the registry needs conversation.view (every picker and the inbox panel);
+ * the registry needs conversation.view or a visible ticket for its live fields;
  * defining/archiving needs conversation.manage; writing a VALUE onto a
  * conversation or ticket always records src 'teammate' (workflow/AI writers
  * call the domain writer directly). The required permission depends on the
@@ -59,6 +59,18 @@ export const listConversationAttributesFn = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.CONVERSATION_VIEW })
     return listConversationAttributes({ includeArchived: data?.includeArchived })
+  })
+
+export const listTicketAttributeDefinitionsFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ ticketId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
+    if (!isValidTypeId(data.ticketId, 'ticket')) {
+      throw new ValidationError('VALIDATION_ERROR', 'Invalid ticket id')
+    }
+    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
+    await assertTicketVisible(data.ticketId as TicketId, await policyActorFromAuth(ctx))
+    return listConversationAttributes()
   })
 
 export const createConversationAttributeFn = createServerFn({ method: 'POST' })

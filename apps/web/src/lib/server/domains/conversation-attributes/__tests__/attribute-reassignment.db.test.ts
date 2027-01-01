@@ -4,13 +4,20 @@ import postgres from 'postgres'
 import { createId } from '@quackback/ids'
 import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { requireTestDatabaseUrl } from '@/lib/server/__tests__/test-database'
-import { conversationAttributeDefinitions, conversations, eq, sql, tickets } from '@/lib/server/db'
+import {
+  conversationAttributeDefinitions,
+  conversations,
+  eq,
+  sql,
+  ticketConversations,
+  tickets,
+} from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 
 const schema = 'attribute_scope_' + randomUUID().replaceAll('-', '')
 const pool = postgres(requireTestDatabaseUrl(), {
-  max: 3,
+  max: 4,
   prepare: false,
   onnotice: () => {},
   connection: { search_path: schema },
@@ -26,6 +33,8 @@ beforeAll(async () => {
   for (const table of [
     'conversations',
     'tickets',
+    'ticket_conversations',
+    'kv_store',
     'conversation_attribute_definitions',
     'team_members',
     'principal',
@@ -54,7 +63,7 @@ afterAll(async () => {
   }
 })
 
-it.each(['conversation', 'ticket'] as const)(
+it.each(['conversation', 'ticket', 'pair'] as const)(
   'rechecks the assignment when an attribute write waits for a %s handoff',
   async (kind) => {
     const viewer: Actor = {
@@ -99,6 +108,19 @@ it.each(['conversation', 'ticket'] as const)(
                 .returning({ id: tickets.id })
             )[0]!.id,
           }
+
+    if (kind === 'pair' && target.ticketId) {
+      const [chat] = await db
+        .insert(conversations)
+        .values({
+          visitorPrincipalId: createId('principal'),
+          channel: 'messenger',
+        })
+        .returning()
+      await db
+        .insert(ticketConversations)
+        .values({ ticketId: target.ticketId, conversationId: chat.id, ticketType: 'customer' })
+    }
 
     // The service can read the committed assignment but its UPDATE will wait.
     // Only release the row once Postgres confirms the waiter, without guessing
@@ -187,4 +209,54 @@ it('records the customer event before a teammate edit that arrives during dispat
   await setAttribute(target, 'plan', 'starter', 'customer')
   await expect(edit).resolves.toMatchObject({ plan: { v: 'growth', src: 'teammate' } })
   expect(recorded).toEqual(['customer', 'teammate'])
+}, 12000)
+
+it('follows a link committed while waiting for the ticket and preserves a concurrent conversation edit', async () => {
+  const [chat] = await db
+    .insert(conversations)
+    .values({
+      visitorPrincipalId: createId('principal'),
+      channel: 'messenger',
+    })
+    .returning()
+  const [ticket] = await db
+    .insert(tickets)
+    .values({
+      title: 'Request',
+      statusId: createId('ticket_status'),
+    })
+    .returning()
+  await db
+    .insert(conversationAttributeDefinitions)
+    .values({ key: 'area', label: 'Area', fieldType: 'text' })
+  let pending: Promise<unknown> | undefined
+  await db.transaction(async (tx) => {
+    const [{ pid }] = getExecuteRows<{ pid: number }>(
+      await tx.execute(sql`select pg_backend_pid() as pid`)
+    )
+    await tx.select().from(conversations).where(eq(conversations.id, chat.id)).for('no key update')
+    await tx.select().from(tickets).where(eq(tickets.id, ticket.id)).for('update')
+    await tx
+      .insert(ticketConversations)
+      .values({ ticketId: ticket.id, conversationId: chat.id, ticketType: 'customer' })
+    pending = Promise.all([
+      setAttribute({ ticketId: ticket.id }, 'plan', 'new', 'teammate'),
+      setAttribute({ conversationId: chat.id }, 'area', 'west', 'teammate'),
+    ])
+    await expect
+      .poll(
+        async () => {
+          const [row] =
+            await pool`select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`
+          return row.n
+        },
+        { timeout: 5000, interval: 20 }
+      )
+      .toBe(2)
+  })
+  await pending
+  const [saved] = await db.select().from(conversations).where(eq(conversations.id, chat.id))
+  expect(saved.customAttributes).toMatchObject({ plan: { v: 'new' }, area: { v: 'west' } })
+  const [original] = await db.select().from(tickets).where(eq(tickets.id, ticket.id))
+  expect(original.customAttributes).toEqual({})
 }, 12000)

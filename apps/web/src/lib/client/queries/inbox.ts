@@ -192,6 +192,7 @@ export const inboxKeys = {
   item: (filterKey: string) => [...inboxKeys.items(), filterKey] as const,
   /** The nav-badge counts (mine/unassigned/tickets-by-type). */
   counts: () => [...inboxKeys.all(), 'counts'] as const,
+  conversationTicketLinks: () => [...inboxKeys.all(), 'conversation-ticket-link'] as const,
 }
 
 export const inboxQueries = {
@@ -219,7 +220,7 @@ export const inboxQueries = {
    *  row, so this is the only way either surface learns about the link. */
   conversationTicketLink: (conversationId: ConversationId) =>
     queryOptions({
-      queryKey: [...inboxKeys.all(), 'conversation-ticket-link', conversationId] as const,
+      queryKey: [...inboxKeys.conversationTicketLinks(), conversationId] as const,
       queryFn: () => getConversationTicketLinkFn({ data: { conversationId } }),
       staleTime: 30_000,
     }),

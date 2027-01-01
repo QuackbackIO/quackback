@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import type { ConversationAttributeId, ConversationId, TicketId } from '@quackback/ids'
 import { assertConversationVisible } from '../conversation/conversation-visibility'
+import { loadPairAttributes, ticketAttributeValues } from '../tickets/pair-attributes'
 import { assertTicketVisible } from '../tickets/ticket.service'
 import * as attributes from '../conversation-attributes/conversation-attribute.service'
 import { setConversationAttribute } from '../conversation-attributes/set-attribute.service'
@@ -53,6 +54,11 @@ async function values(
     'conversationId' in target
       ? await assertConversationVisible(target.conversationId, actor)
       : await assertTicketVisible(target.ticketId, actor)
+  if (!input && 'type' in row) {
+    const shared = (await loadPairAttributes([row])).get(row.id)
+    const { customAttributes } = ticketAttributeValues(row.customAttributes, shared)
+    return { id: row.id, customAttributes }
+  }
   const customAttributes = input
     ? await setConversationAttribute(target, input.key, input.value, 'teammate', actor)
     : row.customAttributes
