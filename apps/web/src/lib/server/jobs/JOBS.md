@@ -361,8 +361,7 @@ again to catch retries left behind since the parking probe.
 Shutdown waits for retired and active loops. Closing a pool stops new
 claims, including polls and starts by ID waiting for the claim lock.
 A peek spends no attempt and can finish after shutdown. The pool waits
-for claims sent to the database and drains the jobs they return within
-their leases. A claim spends an attempt (§2), which can be the job's
+for claims sent to the database and drains the jobs they return. A claim spends an attempt (§2), which can be the job's
 only one.
 
 ### A parked workspace is visited, not woken, for its upkeep
