@@ -85,8 +85,8 @@ describe.skipIf(!fixture.available)('ticket-subscription.service (real DB, rolle
     const ticketId = await seedTicket()
     const principalId = await seedPrincipal()
 
-    await subscribeToTicket(principalId, ticketId, 'requester')
-    await subscribeToTicket(principalId, ticketId, 'assignee')
+    expect(await subscribeToTicket(principalId, ticketId, 'requester')).toBe(true)
+    expect(await subscribeToTicket(principalId, ticketId, 'assignee')).toBe(false)
 
     const rows = await readRows(ticketId)
     expect(rows).toHaveLength(1)
@@ -98,7 +98,9 @@ describe.skipIf(!fixture.available)('ticket-subscription.service (real DB, rolle
     const principalId = await seedPrincipal()
 
     await subscribeToTicket(principalId, ticketId, 'requester')
-    await unsubscribeFromTicket(principalId, ticketId)
+    // Resolves the removed row's reason, and null once nothing is left to remove.
+    expect(await unsubscribeFromTicket(principalId, ticketId)).toBe('requester')
+    expect(await unsubscribeFromTicket(principalId, ticketId)).toBeNull()
     expect(await readRows(ticketId)).toHaveLength(0)
 
     await subscribeToTicket(principalId, ticketId, 'assignee')
@@ -185,6 +187,30 @@ describe.skipIf(!fixture.available)('ticket-subscription.service (real DB, rolle
     // With no requester named, only team members remain.
     const teamOnly = await getTicketNotifiableWatchers(ticketId, null)
     expect([...teamOnly].sort()).toEqual([admin, member].sort())
+  })
+
+  it('getTicketNotifiableWatchers adds the customers a ticket is shared with, except to the reply email', async () => {
+    const ticketId = await seedTicket()
+    const requester = await seedPrincipal('user')
+    const colleague = await seedPrincipal('user')
+    const blocked = await seedPrincipal('user')
+    const stranger = await seedPrincipal('user')
+
+    await subscribeToTicket(requester, ticketId, 'requester')
+    await subscribeToTicket(colleague, ticketId, 'participant')
+    await subscribeToTicket(blocked, ticketId, 'participant')
+    await subscribeToTicket(stranger, ticketId, 'manual')
+    await testDb.update(principal).set({ blockedAt: new Date() }).where(eq(principal.id, blocked))
+
+    // The reply email's set: the conversation emails a shared customer itself.
+    expect(await getTicketNotifiableWatchers(ticketId, requester, 'reply-email')).toEqual([
+      requester,
+    ])
+    // The bells' and the status email's set, never someone we blocked.
+    expect([...(await getTicketNotifiableWatchers(ticketId, requester))].sort()).toEqual(
+      [requester, colleague].sort()
+    )
+    expect(await getTicketNotifiableWatchers(ticketId, null)).toEqual([colleague])
   })
 
   it('getTicketAgentWatchersForEvent keeps team members only, mute-filtered', async () => {

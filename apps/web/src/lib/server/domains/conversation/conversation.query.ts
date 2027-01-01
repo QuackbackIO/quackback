@@ -6,6 +6,7 @@ import {
   db,
   conversations,
   conversationMessages,
+  conversationParticipants,
   principal,
   eq,
   and,
@@ -63,7 +64,12 @@ import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
-import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import {
+  customerListedThreadSql,
+  hasLinkedCustomerTicketSql,
+  pairTicketWatchedBySql,
+  participantThreadAccessSql,
+} from '@/lib/server/messages/pair-link'
 import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
@@ -880,6 +886,31 @@ export async function listConversationsForVisitor(
   side: MessageSenderType = 'agent',
   options: { ticketActivity?: boolean } = {}
 ): Promise<VisitorConversationListItem[]> {
+  const rows = await listVisitorRows(
+    visitorPrincipalId,
+    eq(conversations.visitorPrincipalId, visitorPrincipalId),
+    limit,
+    options
+  )
+  const dtos = await conversationsForOneVisitor(
+    rows.map((row) => row.conversation),
+    side
+  )
+  return rows.map((row, i) => ({ ...dtos[i], activityAt: row.activityAt.toISOString() }))
+}
+
+/**
+ * The rows behind a customer's conversation list, newest activity first:
+ * those `where` admits, each with its customer ticket when `principalId` is its
+ * requester. A shared ticket thread (someone else's ticket) joins no ticket,
+ * so it sorts by its last message.
+ */
+async function listVisitorRows(
+  visitorPrincipalId: PrincipalId,
+  where: SQL,
+  limit: number,
+  options: { ticketActivity?: boolean }
+) {
   const select = (activityAt: SQL<Date>) =>
     db
       .select({ conversation: conversations, activityAt, pairedTicketId: tickets.id })
@@ -901,7 +932,7 @@ export async function listConversationsForVisitor(
           isNull(tickets.deletedAt)
         )
       )
-      .where(eq(conversations.visitorPrincipalId, visitorPrincipalId))
+      .where(where)
       .orderBy(desc(activityAt), desc(conversations.id))
       .limit(limit)
 
@@ -925,11 +956,124 @@ export async function listConversationsForVisitor(
       )
     )
   }
-  const dtos = await conversationsForOneVisitor(
-    rows.map((row) => row.conversation),
-    side
+  return rows
+}
+
+/** How a customer reaches a conversation: as its visitor, or as a customer
+ *  its paired ticket was shared with (ticket sharing). */
+export type CustomerConversationRole = 'owner' | 'participant'
+
+export interface CustomerConversationResult extends ActiveConversationResult {
+  /** Null exactly when `conversation` is. */
+  role: CustomerConversationRole | null
+}
+
+/**
+ * A conversation a customer asked for by id (history row / ?c= deep link):
+ * their own, or a shared ticket thread they were given. Anything else is
+ * hidden exactly as `getConversationForVisitor` hides it. Never used to pick a
+ * customer's default thread: a ticket shared with them must not take over
+ * their own Messenger conversation.
+ */
+export async function getConversationForCustomer(
+  conversationId: ConversationId,
+  principalId: PrincipalId
+): Promise<CustomerConversationResult> {
+  const [row] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  const owned = resolveVisitorConversation(row ?? null, principalId)
+  if (owned.conversation) return { ...owned, role: 'owner' }
+  if (!row) return { conversation: null, isReadOnly: false, role: null }
+  const [shared] = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(and(eq(conversations.id, conversationId), participantThreadAccessSql(principalId)))
+    .limit(1)
+  if (!shared) return { conversation: null, isReadOnly: false, role: null }
+  return {
+    conversation: row,
+    isReadOnly: !RESUMABLE_STATUSES.has(row.status),
+    role: 'participant',
+  }
+}
+
+/**
+ * The visitor-side DTO of a shared ticket thread, as its participant sees it:
+ * unread counted from their own watermark, never the requester's, and no CSAT
+ * of the requester's.
+ */
+export async function participantConversationToDTO(
+  conversation: Conversation,
+  principalId: PrincipalId
+): Promise<ConversationDTO> {
+  const [dto, readRow] = await Promise.all([
+    conversationToDTO(conversation, 'visitor'),
+    db
+      .select({ lastReadAt: conversationParticipants.lastReadAt })
+      .from(conversationParticipants)
+      .where(
+        and(
+          eq(conversationParticipants.conversationId, conversation.id),
+          eq(conversationParticipants.principalId, principalId)
+        )
+      )
+      .limit(1),
+  ])
+  const lastReadAt = readRow[0]?.lastReadAt ?? null
+  const unread =
+    (await unreadCountsFor([{ ...conversation, visitorLastReadAt: lastReadAt }], 'visitor')).get(
+      conversation.id
+    ) ?? 0
+  return {
+    ...dto,
+    unreadCount: unread,
+    visitorLastReadAt: lastReadAt?.toISOString() ?? null,
+    csatRating: null,
+  }
+}
+
+/**
+ * A customer's conversations for their Messages list, newest-first: their own
+ * plus the shared ticket threads they were given (`sharedIds`). Visitor-side
+ * DTOs, each from the caller's point of view.
+ */
+export async function listConversationsForCustomer(
+  principalId: PrincipalId,
+  limit = 50,
+  options: { ticketActivity?: boolean } = {}
+): Promise<{ conversations: VisitorConversationListItem[]; sharedIds: ConversationId[] }> {
+  // One query for both halves: a customer with nothing shared pays nothing
+  // extra for sharing.
+  const rows = await listVisitorRows(
+    principalId,
+    customerListedThreadSql(principalId),
+    limit,
+    options
   )
-  return rows.map((row, i) => ({ ...dtos[i], activityAt: row.activityAt.toISOString() }))
+  // Their own conversations share one visitor, so they build in one batch; a
+  // shared thread belongs to someone else and builds from the caller's side.
+  const own = rows.filter((r) => r.conversation.visitorPrincipalId === principalId)
+  const ownDtos = await conversationsForOneVisitor(
+    own.map((r) => r.conversation),
+    'visitor'
+  )
+  const ownById = new Map(own.map((r, i) => [r.conversation.id, ownDtos[i]]))
+  const listed = await Promise.all(
+    rows.map(async (r) => ({
+      ...(ownById.get(r.conversation.id) ??
+        (await participantConversationToDTO(r.conversation, principalId))),
+      activityAt: r.activityAt.toISOString(),
+    }))
+  )
+  return {
+    conversations: listed,
+    sharedIds: rows
+      .filter((r) => r.conversation.visitorPrincipalId !== principalId)
+      .map((r) => r.conversation.id as ConversationId),
+  }
 }
 
 /**
@@ -940,6 +1084,8 @@ export async function listConversationsForVisitor(
  * agent messages newer than each conversation's visitor read watermark, summed.
  * A never-read conversation (null watermark) counts all its agent messages,
  * mirroring `unreadCountsFor`; internal notes and deleted rows never count.
+ * Shared ticket threads the customer was given count from their own
+ * participant watermark, summed in the same statement.
  */
 export async function countVisitorUnreadMessages(visitorPrincipalId: PrincipalId): Promise<number> {
   return (await summarizeVisitorUnreadReplies(visitorPrincipalId)).count
@@ -947,14 +1093,17 @@ export async function countVisitorUnreadMessages(visitorPrincipalId: PrincipalId
 
 /**
  * The badge total and the newest unread reply's id, in one read: the widget
- * reads the reply preview again only when either changes.
+ * reads the reply preview again only when either changes. The total also
+ * counts the shared ticket threads the customer was given, each from their
+ * own participant read mark; the newest id stays on their own conversations,
+ * which are what the reply preview shows.
  */
 export async function summarizeVisitorUnreadReplies(
   visitorPrincipalId: PrincipalId
 ): Promise<{ count: number; newestId: ConversationMessageId | null }> {
   const [row] = await db
     .select({
-      c: sql<number>`count(*)::int`,
+      c: sql<number>`count(*)::int + (${sharedUnreadReplies(visitorPrincipalId)})`,
       // Decoded through the id column, so it reads as the TypeID every other
       // message id does, not the stored UUID.
       newest:
@@ -983,6 +1132,32 @@ function visitorUnreadReplySql(visitorPrincipalId: PrincipalId) {
       gt(conversationMessages.createdAt, conversations.visitorLastReadAt)
     )
   )
+}
+
+/** The shared ticket threads' part of the badge: replies newer than each
+ *  participant row's own read mark, by the same reply rule. */
+function sharedUnreadReplies(principalId: PrincipalId) {
+  return db
+    .select({ c: sql<number>`count(*)::int` })
+    .from(conversationMessages)
+    .innerJoin(conversations, eq(conversationMessages.conversationId, conversations.id))
+    .innerJoin(
+      conversationParticipants,
+      and(
+        eq(conversationParticipants.conversationId, conversations.id),
+        eq(conversationParticipants.principalId, principalId)
+      )
+    )
+    .where(
+      and(
+        participantThreadAccessSql(principalId),
+        visitorReplyMessageSql(),
+        or(
+          isNull(conversationParticipants.lastReadAt),
+          gt(conversationMessages.createdAt, conversationParticipants.lastReadAt)
+        )
+      )
+    )
 }
 
 /**
@@ -1392,6 +1567,9 @@ export interface ConversationListFilter extends CursorPolicy {
    *  standalone ticket rows from the ticket branch. Never set by the plain
    *  conversation scopes (their rows are unrestricted). */
   hasLinkedCustomerTicket?: boolean
+  /** The inbox's Watching view: only pairs whose customer ticket this
+   *  principal watches (see `pairTicketWatchedBySql`). */
+  pairTicketWatchedBy?: PrincipalId
   /** "Spam" view: only conversations ended as spam. Spam-ended threads are
    *  excluded from every other list (the triage facets, queues, and searches
    *  must never surface them) — this flag is the one opt-in that lists them. */
@@ -2086,6 +2264,9 @@ export async function listConversationsForAgent(
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
         filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
+        filter.pairTicketWatchedBy
+          ? pairTicketWatchedBySql(filter.pairTicketWatchedBy, actor)
+          : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
         mentionTimes

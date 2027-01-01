@@ -42,6 +42,11 @@ export const EVENT_TYPES = [
   'post.mentioned',
   'post.owner_assigned',
   'post.voted',
+  // Someone started or stopped following a post by hand (their own bell, or a
+  // teammate adding or removing them). Automatic subscriptions (author, vote,
+  // comment, owner) are side effects of other events and announce nothing.
+  'post.subscriber_added',
+  'post.subscriber_removed',
   'comment.created',
   'comment.updated',
   'comment.deleted',
@@ -85,6 +90,12 @@ export const EVENT_TYPES = [
   // Notification-only: a linked tracker issue changed status upstream (fired by
   // the inbound integration webhook path, independent of any status mapping).
   'ticket.external_status_changed',
+  // Someone started or stopped watching a ticket by hand (their own watch
+  // toggle, or a teammate adding or removing them). Automatic watches
+  // (requester, assignee, replier) are side effects of other events and
+  // announce nothing.
+  'ticket.subscriber_added',
+  'ticket.subscriber_removed',
   'assistant.handed_off',
   'assistant.resolved',
   // Help center translations: one language of an article.
@@ -279,6 +290,20 @@ export interface PostUpdatedPayload {
  * different principal. Self-contained (no DB round-trip needed downstream),
  * mirroring post.mentioned's shape rather than nesting an EventPostRef.
  */
+/**
+ * Payload for post.subscriber_added / post.subscriber_removed: a subscription
+ * to a post's thread changed by hand. The actor is whoever changed it, the
+ * subscriber whose subscription it is; they are the same person when someone
+ * follows or unfollows a post themselves. Ids only, no name or email:
+ * consumers hydrate the principal by id.
+ */
+export interface PostSubscriberChangedPayload {
+  post: EventPostRef
+  subscriberPrincipalId: string
+  /** Why the subscriber follows (added) or followed (removed) the post. */
+  reason: string | null
+}
+
 export interface PostOwnerAssignedPayload {
   postId: string
   postTitle: string
@@ -707,6 +732,21 @@ export interface TicketExternalStatusChangedPayload {
   transition: 'closed' | 'reopened' | null
 }
 
+/**
+ * Payload for ticket.subscriber_added / ticket.subscriber_removed: a watch
+ * changed by hand. The actor is whoever changed it, the subscriber whose watch
+ * it is; they are the same person for a self watch or unwatch. Ids only, no
+ * name or email: consumers hydrate the principal by id.
+ */
+export interface TicketSubscriberChangedPayload {
+  ticket: EventTicketRef
+  /** Ticket title — the ref carries no title, notification copy needs it. */
+  title: string
+  subscriberPrincipalId: string
+  /** Why the subscriber watches (added) or watched (removed) the ticket. */
+  reason: string | null
+}
+
 /** A message attachment carried on a ticket reply/note event. */
 export interface EventTicketMessageAttachment {
   name: string
@@ -886,6 +926,12 @@ export interface StatusComponentChangedEvent extends EventBase<'status.component
 export interface PostMentionedEvent extends EventBase<'post.mentioned'> {
   data: EventPostMentionedData
 }
+export interface PostSubscriberAddedEvent extends EventBase<'post.subscriber_added'> {
+  data: PostSubscriberChangedPayload
+}
+export interface PostSubscriberRemovedEvent extends EventBase<'post.subscriber_removed'> {
+  data: PostSubscriberChangedPayload
+}
 export interface PostOwnerAssignedEvent extends EventBase<'post.owner_assigned'> {
   data: PostOwnerAssignedPayload
 }
@@ -952,6 +998,12 @@ export interface TicketNoteAddedEvent extends EventBase<'ticket.note_added'> {
 export interface TicketExternalStatusChangedEvent extends EventBase<'ticket.external_status_changed'> {
   data: TicketExternalStatusChangedPayload
 }
+export interface TicketSubscriberAddedEvent extends EventBase<'ticket.subscriber_added'> {
+  data: TicketSubscriberChangedPayload
+}
+export interface TicketSubscriberRemovedEvent extends EventBase<'ticket.subscriber_removed'> {
+  data: TicketSubscriberChangedPayload
+}
 
 export interface AssistantHandedOffEvent extends EventBase<'assistant.handed_off'> {
   /** Workflow-only metadata. Keep it outside the public payload. */
@@ -1000,6 +1052,8 @@ export type EventData =
   | PostUnmergedEvent
   | PostMentionedEvent
   | PostOwnerAssignedEvent
+  | PostSubscriberAddedEvent
+  | PostSubscriberRemovedEvent
   | CommentCreatedEvent
   | CommentUpdatedEvent
   | CommentDeletedEvent
@@ -1030,6 +1084,8 @@ export type EventData =
   | TicketRepliedEvent
   | TicketNoteAddedEvent
   | TicketExternalStatusChangedEvent
+  | TicketSubscriberAddedEvent
+  | TicketSubscriberRemovedEvent
   | AssistantHandedOffEvent
   | AssistantResolvedEvent
   | ConversationCustomerUnresponsiveEvent

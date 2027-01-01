@@ -213,6 +213,7 @@ function inboxListParamsKey(params: InboxListParams): string {
     // A custom view can produce the same kinds+ticketType with this unset —
     // key it so the two never share a cache entry.
     params.linkedPairsOnly ? 'pairs' : '',
+    params.watching ? 'watching' : '',
     params.channel ?? '',
     params.mentions ? 'mentions' : '',
   ].join('|')

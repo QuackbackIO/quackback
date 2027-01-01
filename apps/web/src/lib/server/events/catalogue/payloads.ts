@@ -148,6 +148,16 @@ export const P = {
     ownerPrincipalId: id,
     previousOwnerPrincipalId: nullableStr,
   }),
+  'post.subscriber_added': z.looseObject({
+    post: postRef,
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
+  'post.subscriber_removed': z.looseObject({
+    post: postRef,
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
   // comment family
   'comment.created': z.looseObject({
     comment: commentData,
@@ -445,6 +455,18 @@ export const P = {
     externalUrl: nullableStr,
     externalStatus: z.string(),
     transition: z.enum(['closed', 'reopened']).nullable(),
+  }),
+  'ticket.subscriber_added': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    subscriberPrincipalId: id,
+    reason: nullableStr,
+  }),
+  'ticket.subscriber_removed': z.looseObject({
+    ticket: ticketRef,
+    title: z.string(),
+    subscriberPrincipalId: id,
+    reason: nullableStr,
   }),
   // assistant + sla
   'assistant.handed_off': z.looseObject({ conversationId: id, reason: z.string() }),

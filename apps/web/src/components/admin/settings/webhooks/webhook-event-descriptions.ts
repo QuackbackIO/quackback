@@ -218,6 +218,22 @@ const DESCRIPTIONS = defineMessages({
     defaultMessage:
       'When a tracker issue linked to a ticket changes status on the external platform',
   },
+  'ticket.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberAdded.description',
+    defaultMessage: 'When someone starts watching a ticket, or a teammate adds them as a watcher',
+  },
+  'ticket.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description',
+    defaultMessage: 'When someone stops watching a ticket, or a teammate removes them as a watcher',
+  },
+  'post.subscriber_added': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberAdded.description',
+    defaultMessage: 'When someone follows a post, or a teammate subscribes them to it',
+  },
+  'post.subscriber_removed': {
+    id: 'admin.settings.developers.webhookEvents.postSubscriberRemoved.description',
+    defaultMessage: 'When someone unfollows a post, or a teammate unsubscribes them from it',
+  },
 })
 
 /** What an event means, or nothing for one the page has no words for. */
