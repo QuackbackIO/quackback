@@ -836,31 +836,17 @@ export const hooksBefore = createAuthMiddleware(async (ctx) => {
  * The auth catch-all rewrites a pre-1.7 return onto `/callback/:id`
  * before Better Auth sees it.
  *
- * Two responsibilities:
- *
- * 1. **Bootstrap-only admin promotion.** Replaces the buggy
- *    `databaseHooks.account.create.after` block in auth/index.ts that
- *    upgraded *every* SSO sign-in to admin. The new behavior: only the
- *    first OIDC sign-in into a workspace with no existing admin claims
- *    admin. Wraps in a transaction with `pg_advisory_xact_lock` so
- *    concurrent first-sign-ins don't race the existing-admin
- *    check. Recovery-scoped — a healthy workspace post-onboarding
- *    always has an admin so this is a no-op.
- *
- * 2. **`lastSsoSignInAt` write.** Read by `setVerifiedDomainEnforcedFn`'s
- *    bootstrap guard to refuse turning per-domain enforcement on
- *    without a recent SSO sign-in. Written here on every successful
- *    OIDC callback (newSession exists). Link callbacks have no
- *    newSession and are correctly skipped — explicit account-link
- *    isn't a sign-in.
+ * Bootstrap admin promotion is restricted to the first eligible OIDC
+ * sign-in when no human admin exists. Return the user id so the caller
+ * can record the sign-in after the policy and block checks. Account links
+ * have no new session and never count as sign-ins.
  *
  * H8 (Task 13): bootstrap promotion is restricted to a callback whose
  * IdP-asserted email is at a verified domain OWNED BY THE CALLBACK
  * PROVIDER (see {@link shouldBootstrapPromote}). A public, button-only
  * provider (no verified domains) never triggers promotion — otherwise the
  * first internet visitor to a declared public provider would seize admin
- * on a fresh / recovered workspace. The `lastSsoSignInAt` stamp is
- * provider-independent (it lives on `principal`) and runs unconditionally.
+ * on a fresh / recovered workspace.
  *
  * On top of H8, promotion also requires `isOpenToBootstrapClaim`: on a
  * workspace a control plane created, the owner is recorded where it was
@@ -885,11 +871,11 @@ export async function handleSsoCallbackAfter(
   /** The provider said this sign-in's address is not verified
    *  ({@link providerDisavowsEmail}). Such a sign-in is never promoted. */
   emailDisavowed = false
-): Promise<void> {
+): Promise<UserId | null> {
   const providerId = oidcCallbackProviderId(ctx)
-  if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return
+  if (!providerId || !isRegisteredOidcProvider(providerId, registeredOidcIds)) return null
   const userId = ctx.context?.newSession?.user?.id
-  if (typeof userId !== 'string' || userId.length === 0) return
+  if (typeof userId !== 'string' || userId.length === 0) return null
   const email = ctx.context?.newSession?.user?.email
 
   // H8: resolve the callback provider and decide promotion eligibility BEFORE
@@ -901,8 +887,7 @@ export async function handleSsoCallbackAfter(
   const { db } = await import('@/lib/server/db')
   const { bootstrapAdminLock, findHumanAdmin, isOpenToBootstrapClaim } =
     await import('@/lib/server/domains/principals/bootstrap-admin')
-  const { setPrincipalRole, updatePrincipalFields } =
-    await import('@/lib/server/domains/principals/principal.factory')
+  const { setPrincipalRole } = await import('@/lib/server/domains/principals/principal.factory')
   // Cast through the typeid-branded type so Drizzle's eq() narrows.
   type UserId = `user_${string}`
   const userIdTyped = userId as UserId
@@ -944,22 +929,13 @@ export async function handleSsoCallbackAfter(
         log.info({ user_id: userId }, 'sso bootstrap admin promotion')
       }
     }
-
-    // Stamp lastSsoSignInAt for the bootstrap guard's window check.
-    // Run in the same tx so the lock window covers both writes; the
-    // promotion path needs the timestamp first so the same admin can
-    // immediately enable enforcement.
-    await updatePrincipalFields(
-      { userId: userIdTyped },
-      { lastSsoSignInAt: new Date() },
-      { executor: tx }
-    )
   })
 
   if (bootstrapCacheKeys.length) {
     const { cacheDel } = await import('@/lib/server/cache')
     await cacheDel(...bootstrapCacheKeys)
   }
+  return userIdTyped
 }
 
 /**
@@ -1198,14 +1174,12 @@ export async function handleAutoProvisionAfter(
       columns: { name: true, image: true },
     })
     // ensurePrincipalForUser wins the documented race vs getOptionalAuth's lazy
-    // 'user' create. Stamp lastSsoSignInAt on the rebuilt row — the bootstrap
-    // UPDATE ran first and missed it while the principal didn't exist.
+    // 'user' create. The sign-in timestamp is written after policy cleanup.
     const { created, principal: rebuilt } = await ensurePrincipalForUser({
       userId: userIdTyped,
       role: targetRole,
       displayName: u?.name ?? null,
       avatarUrl: u?.image ?? null,
-      lastSsoSignInAt: new Date(),
     })
     // If a concurrent lazy create won the race it seeded role 'user'; reapply the
     // provisioned role so the SSO attestation isn't silently dropped. A
@@ -2192,16 +2166,14 @@ export async function handleCountryCapture(ctx: {
 /**
  * Composed `hooks.after` middleware. Order matters:
  *
- *  1. `handleSsoCallbackAfter` — bootstrap admin promotion +
- *     lastSsoSignInAt stamp. Only fires on SSO callbacks.
+ *  1. `handleSsoCallbackAfter` handles bootstrap admin promotion.
  *  2. `handleAutoProvisionAfter` — for SSO callbacks, set the user's role
  *     from the CALLBACK PROVIDER's autoProvisionRole / claimMapping
  *     config, scoped to that provider's own verified domains (brand-new
  *     sign-ins default to `role='user'`).
  *  3. `handleCallbackPolicyCleanup` — revoke sessions that violate
- *     per-domain SSO enforcement or a disabled per-method toggle. SSO is
- *     allowed for every role, so verified-domain users pass this step; it
- *     gates the non-SSO providers.
+ *     per-domain SSO enforcement or a disabled per-method toggle. Check
+ *     blocks next, then record the surviving SSO sign-in.
  *  4. `handleProfileRefreshAfter`: fill an empty avatar and, with profile
  *     sync on, keep provider-set name and avatar following the provider.
  *     After cleanup so a revoked session changes nothing; never throws.
@@ -2334,7 +2306,7 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
     }
   }
 
-  await handleSsoCallbackAfter(
+  const ssoUserId = await handleSsoCallbackAfter(
     ctx as Parameters<typeof handleSsoCallbackAfter>[0],
     registeredOidcIds,
     providers,
@@ -2363,6 +2335,11 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
   // joins it (which ends their block) before this asks; before the profile,
   // audit and device steps, so a refused sign-in reaches none of them.
   await handleBlockedSignInAfter(ctx as Parameters<typeof handleBlockedSignInAfter>[0])
+  if (ssoUserId && ctx.context.newSession) {
+    const { updatePrincipalFields } =
+      await import('@/lib/server/domains/principals/principal.factory')
+    await updatePrincipalFields({ userId: ssoUserId }, { lastSsoSignInAt: new Date() })
+  }
   // After cleanup, so a revoked session changes no profile. Never throws.
   await handleProfileRefreshAfter(
     ctx as Parameters<typeof handleProfileRefreshAfter>[0],
