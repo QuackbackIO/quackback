@@ -23,6 +23,7 @@ import {
   isNull,
   isNotNull,
   lte,
+  gte,
   inArray,
   sql,
   type Transaction,
@@ -51,6 +52,7 @@ import { kvGet, kvSetNx } from '@/lib/server/kv/pg-kv'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 
 import { isSameDay } from 'date-fns'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
 import type {
   CreateChangelogInput,
@@ -621,23 +623,38 @@ export async function getChangelogById(id: ChangelogId): Promise<ChangelogEntryW
 // Publish notification
 // ============================================================================
 
-/**
- * Predicates for an entry that is publicly live (published, due, not deleted)
- * but not yet announced. Shared by the atomic claim and the reconciler so the
- * two can't drift. Mirrors `publicChangelogConditions` in changelog.public.ts
- * (kept separate to avoid an import cycle) plus the not-yet-notified guard, so
- * an entry is announced exactly when it becomes publicly visible.
- */
-function liveUnnotifiedConditions(now: Date) {
+/* The publish job and the reconciler claim both quiet and announced entries.
+ * Only announcements need a wake if the publish job is missing. */
+function unnotifiedConditions() {
   return [
     isNull(changelogEntries.notifiedAt),
     // Unresolved legacy schedules are public when due but need an explicit
     // choice before either path can announce them. Exclude them before LIMIT.
     isNotNull(changelogEntries.notifyOnPublish),
     isNotNull(changelogEntries.publishedAt),
-    lte(changelogEntries.publishedAt, now),
     isNull(changelogEntries.deletedAt),
   ]
+}
+
+function liveUnnotifiedConditions(now: Date) {
+  return [...unnotifiedConditions(), lte(changelogEntries.publishedAt, now)]
+}
+
+export async function nextChangelogAnnouncementAt(): Promise<Date | null> {
+  const [entry] = await db
+    .select({ publishedAt: changelogEntries.publishedAt })
+    .from(changelogEntries)
+    .where(
+      and(
+        ...unnotifiedConditions(),
+        eq(changelogEntries.notifyOnPublish, true),
+        // Older failures can still reconcile whenever the workspace is awake.
+        gte(changelogEntries.publishedAt, new Date(Date.now() - 24 * 60 * 60_000))
+      )
+    )
+    .orderBy(asc(changelogEntries.publishedAt))
+    .limit(1)
+  return entry?.publishedAt ?? null
 }
 
 /**
@@ -682,7 +699,7 @@ export async function notifyChangelogPublished(
         {
           id: claimed.id,
           title: claimed.title,
-          contentPreview: claimed.content.slice(0, 200),
+          contentPreview: firstCharacters(claimed.content, 200),
           contentHtml: changelogBodyHtml(claimed.content, claimed.contentJson),
           publishedAt: claimed.publishedAt!,
           linkedPostCount: linkedPosts.length,

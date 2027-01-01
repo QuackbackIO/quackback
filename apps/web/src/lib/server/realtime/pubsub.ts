@@ -43,11 +43,13 @@
  * nothing else would have caught it.
  */
 import { sql, type SQL } from 'drizzle-orm'
+import { config } from '@/lib/server/config'
 import { db, type Transaction } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { currentWorkspaceNamespace } from '../workspaces/workspace-keyed'
 import { isPooledTenancy } from '../workspaces/mode'
-import { directConnection, onPoolSweep, workspaceLeftFleet } from '../workspaces/pool-cache'
+import { requireWorkspaceScope } from '../workspaces/workspace-context'
+import { onPoolSweep, resolveWorkspacePassword, workspaceLeftFleet } from '../workspaces/pool-cache'
 import { openRealtimeListener, type RealtimeListener } from './pg-listener'
 import { logger } from '@/lib/server/logger'
 
@@ -224,14 +226,14 @@ async function acquireConnection(namespace: string): Promise<WorkspaceConnection
 
   const promise = (async () => {
     const openedAt = Date.now()
-    const { url, password } = await directConnection()
+    const workspace = isPooledTenancy() ? requireWorkspaceScope().workspace : null
     // `dispatch` needs the listener to read overflow rows back on its own
     // connection, and the listener needs `onPayload` to construct. The box
     // closes the cycle without a partially-initialised binding.
     const box: { listener: RealtimeListener | null } = { listener: null }
     const listener = await openRealtimeListener({
-      directUrl: url,
-      password,
+      directUrl: workspace ? workspace.database.directUrl : config.databaseUrl,
+      password: workspace ? () => resolveWorkspacePassword(workspace) : undefined,
       label: namespace,
       onPayload: (raw) => {
         if (box.listener) dispatch(namespace, box.listener, raw)

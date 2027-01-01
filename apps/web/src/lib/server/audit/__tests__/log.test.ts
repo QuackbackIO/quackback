@@ -30,6 +30,30 @@ beforeEach(() => {
   mockInsert.mockReturnValue({ values: mockInsertValues })
 })
 
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getAuthConfig: async () => ({}),
+  updateAuthConfig: async () => {
+    throw new Error('Failed query: select $1\nparams: private-9fb4')
+  },
+}))
+vi.mock('@/lib/server/auth/sign-in-method-availability', () => ({
+  signInMethodGuard: async () => undefined,
+}))
+
+it('omits bound values from failed sign-in settings audits', async () => {
+  const { changeSignInMethods } = await import('@/lib/server/domains/settings/sign-in-management')
+  await expect(
+    changeSignInMethods(
+      { actor: {}, headers: new Headers() },
+      { oauth: { password: true }, ssoOidc: { enabled: false } }
+    )
+  ).rejects.toThrow('private-9fb4')
+  expect(mockInsertValues.mock.calls.map(([row]) => row.metadata.reason)).toEqual([
+    'UNEXPECTED',
+    'UNEXPECTED',
+  ])
+})
+
 describe('recordAuditEvent', () => {
   it('records an event with the supplied actor, target, and metadata', async () => {
     await recordAuditEvent({
@@ -282,6 +306,16 @@ describe('withAuditEvent', () => {
     ).rejects.toThrow('plain failure')
 
     expect(mockInsertValues.mock.calls[0][0].metadata).toMatchObject({ reason: 'plain failure' })
+  })
+
+  it('omits bound values from the failure reason and rethrows the original error', async () => {
+    const error = new Error('Failed query: select $1\nparams: private-9fb4')
+    await expect(
+      withAuditEvent({ event: 'sso.config.changed', actor: {} }, async () => {
+        throw error
+      })
+    ).rejects.toBe(error)
+    expect(mockInsertValues.mock.calls[0][0].metadata.reason).toBe('UNEXPECTED')
   })
 
   it('caps reason length to keep PII out of unbounded error messages', async () => {

@@ -10,6 +10,9 @@
  * mechanics are pinned in agui.test.ts); only `runCopilotTransform` is mocked.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { lines } from '@/lib/server/domains/ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('@/lib/server/domains/ai/__tests__/capture-logs'))
 
 const mockRequireAuth = vi.fn()
 const mockPolicyActorFromAuth = vi.fn()
@@ -300,6 +303,8 @@ describe('POST /api/admin/assistant/transform', () => {
     })
     expect(chunks.some((c) => c.type === 'RUN_FINISHED')).toBe(false)
     expect(JSON.stringify(chunks)).not.toContain('model exploded')
+    expect(lines.join()).toContain('copilot transform failed')
+    expect(lines.join()).not.toContain('model exploded')
   })
 
   it('calls runCopilotTransform with the acting principal, the transform, and the exact source text, never the conversation', async () => {

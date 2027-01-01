@@ -54,6 +54,7 @@ import {
 } from '@/lib/server/translation/glossary'
 import { MAX_BUTTON_LABEL, MAX_CSAT_COMMENT_PROMPT } from './workflow.schemas'
 import type { BlockSendSpec } from './action.executor'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'workflow-translation' })
@@ -424,7 +425,7 @@ export async function translateBlockForSend(
     return applyBlockTranslation(input.block, checked)
   } catch (err) {
     log.warn(
-      { err, workflow_id: input.workflowId, node_id: input.nodeId, locale },
+      { ai_error: safeAiError(err), workflow_id: input.workflowId, node_id: input.nodeId, locale },
       'workflow translation unavailable; sending the original'
     )
     return null

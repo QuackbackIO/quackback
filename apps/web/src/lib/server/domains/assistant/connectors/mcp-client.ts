@@ -20,6 +20,7 @@ import {
 } from '@modelcontextprotocol/client'
 import { ConnectorReconnectRequiredError, withCallDeadline } from './connector-tokens'
 import { safePinnedFetch } from '@/lib/server/content/ssrf-guard'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import {
   CONNECTOR_MAX_RESPONSE_BYTES,
@@ -175,7 +176,7 @@ export async function openConnectorSession(input: {
         })
       } catch (err) {
         if (err instanceof ConnectorReconnectRequiredError) throw err
-        log.warn({ err, tool: name }, 'connector tool call failed')
+        log.warn({ ai_error: safeAiError(err), tool: name }, 'connector tool call failed')
         return {
           ok: false,
           data: '',

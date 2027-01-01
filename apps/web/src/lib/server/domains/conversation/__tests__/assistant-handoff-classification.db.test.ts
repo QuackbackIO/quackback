@@ -9,6 +9,9 @@ import {
   events,
   principal,
   settings,
+  ticketConversations,
+  ticketStatuses,
+  tickets,
 } from '@/lib/server/db'
 import { classifyConversationAttributes } from '../../conversation-attributes/ai-classification.service'
 import { completeJob } from '@/lib/server/jobs/job-queue'
@@ -16,6 +19,12 @@ import { ensureAssistantPrincipal } from '../../assistant/assistant.principal'
 import { createConversationAttribute } from '../../conversation-attributes/conversation-attribute.service'
 import { runAssistantHandoff } from '../assistant-handoff-queue'
 import { claimHandoff } from './assistant-handoff-fixture'
+import { publishTicketEvent } from '@/lib/server/realtime/conversation-channels'
+
+vi.mock('@/lib/server/realtime/conversation-channels', async (original) => ({
+  ...(await original<typeof import('@/lib/server/realtime/conversation-channels')>()),
+  publishTicketEvent: vi.fn(),
+}))
 
 const crash = vi.hoisted(() => ({ afterCommit: undefined as (() => Promise<void>) | undefined }))
 vi.mock('@/lib/server/db', async (original) => {
@@ -273,4 +282,35 @@ it.each(['fast', 'failed'])('finishes the handoff with a %s provider', async (ou
   expect(await announcements()).toHaveLength(1)
   if (outcome === 'fast') expect(await topic()).toMatchObject({ v: optionId, src: 'ai' })
   else expect(await topic()).toBeUndefined()
+})
+
+it('pushes the classification note to an open paired ticket', async () => {
+  const { conversationId, answer } = await handoff()
+  const [status] = await testDb
+    .insert(ticketStatuses)
+    .values({ name: 'Open', slug: 'open' })
+    .returning()
+  const [ticket] = await testDb
+    .insert(tickets)
+    .values({ title: 'Receipt', type: 'customer', statusId: status.id })
+    .returning()
+  await testDb
+    .insert(ticketConversations)
+    .values({ conversationId, ticketId: ticket.id, ticketType: 'customer' })
+  chat.mockResolvedValueOnce(answer)
+  await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
+  const [note] = await testDb
+    .select()
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.isInternal, true)
+      )
+    )
+  expect(publishTicketEvent).toHaveBeenCalledWith(ticket.id, {
+    kind: 'ticket_message',
+    ticketId: ticket.id,
+    message: expect.objectContaining({ id: note.id, isInternal: true }),
+  })
 })

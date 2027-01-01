@@ -11,6 +11,21 @@
 import { describe, expect, it } from 'vitest'
 import { SELECT_COLUMNS, interpretRow, normalizeHostHeader } from '../registry'
 
+it('omits bound values from the last control read error', async () => {
+  const { __setControlSqlForTests, probeControlDatabase, getControlReadState } =
+    await import('../registry')
+  const error = new Error('Failed query: select $1\nparams: private-9fb4')
+  __setControlSqlForTests((async () => {
+    throw error
+  }) as never)
+  try {
+    await expect(probeControlDatabase()).rejects.toBe(error)
+    expect(getControlReadState().lastError).toBe('Failed query: select $1')
+  } finally {
+    __setControlSqlForTests(null)
+  }
+})
+
 const ROW: {
   workspace_key: string
   contract_version: number

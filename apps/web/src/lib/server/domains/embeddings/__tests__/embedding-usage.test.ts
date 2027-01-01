@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Every embedding call is recorded in ai_usage_log and counts toward the AI
  * allowance, including calls made without a log context (search-as-you-type
@@ -12,6 +13,9 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { aiUsageLog, eq } from '@/lib/server/db'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -19,6 +23,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 }))
 const provider = vi.hoisted(() => ({
   baseUrl: '',
+  fail: false,
   usage: { prompt_tokens: 7, total_tokens: 7 } as Record<string, number> | null,
 }))
 vi.mock('@/lib/server/config', () => ({
@@ -62,6 +67,14 @@ describe.skipIf(!fixture.available)('embedding usage accounting', () => {
       req.resume()
       req.on('end', () => {
         res.setHeader('content-type', 'application/json')
+        if (provider.fail) {
+          res.statusCode = 400
+          res.setHeader('x-request-id', 'req_0123456789abcdef0123456789abcdef')
+          res.end(
+            JSON.stringify({ error: { code: 'invalid_request_error', message: 'private-text' } })
+          )
+          return
+        }
         res.end(
           JSON.stringify({
             object: 'list',
@@ -82,11 +95,32 @@ describe.skipIf(!fixture.available)('embedding usage accounting', () => {
 
   beforeEach(async () => {
     await fixture.begin()
+    provider.fail = false
     provider.usage = { prompt_tokens: 7, total_tokens: 7 }
   })
 
   afterEach(async () => {
     await fixture.rollback()
+  })
+
+  it.each([
+    ['post', generateEmbedding],
+    ['article', generateKbEmbedding],
+  ] as const)('keeps provider text out of %s logs and usage rows', async (_, generate) => {
+    provider.fail = true
+    expect(await generate('private-text', { pipelineStep: 'test_failure' })).toBeNull()
+    const rows = await embeddingRows('test_failure')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].status).toBe('error')
+    expect(lines.join()).not.toContain('private-text')
+    expect(lines.join()).toContain('req_0123456789abcdef0123456789abcdef')
+    expect(lines.join()).toContain('400')
+    expect(JSON.parse(rows[0].error!)).toEqual({
+      class: 'invalid_request',
+      status: 400,
+      code: 'invalid_request_error',
+      name: 'Error',
+    })
   })
 
   it('records a call made without a log context under its own step', async () => {

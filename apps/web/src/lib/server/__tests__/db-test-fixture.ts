@@ -89,6 +89,8 @@ export const guardedTestDb: Database = new Proxy({} as Database, {
 })
 
 export interface DbTestFixtureOptions {
+  /** The suite's own database (see own-database.ts), instead of the shared one. */
+  database?: { url: string }
   /**
    * Schema-currency probe, run against the test database before any test.
    * Select the columns your suite depends on (`limit(0)` is enough); a stale
@@ -139,7 +141,9 @@ export async function createDbTestFixture(
   }
   created = true
 
-  const choice = chooseTestDatabase()
+  const choice = options.database
+    ? chooseTestDatabase({ TEST_DATABASE_URL: options.database.url })
+    : chooseTestDatabase()
   if (!choice.ok) throw new Error(choice.message)
 
   const candidate = createDb(choice.url, { max: 1, prepare: false, logger: options.logger })
