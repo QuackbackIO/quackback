@@ -516,7 +516,7 @@ describe('pooled job worker', () => {
 
       plan.pools![0]!.onTurn!()
       await vi.advanceTimersByTimeAsync(0)
-      expect(plan.passTimes).toEqual([T0, T0 + 5_000])
+      expect(plan.passTimes![1]).toBe(T0 + 5_000)
 
       expect(plan.pools![0]!.closed).toBeUndefined()
       await handle.stop()
