@@ -10,6 +10,8 @@
  * the claim values are not.
  */
 
+import { errorMessageForLog } from '@quackback/logger/errors'
+
 /** Better-Auth's `Logger['log']` levels, minus the unused `success`. */
 type AuthLogLevel = 'error' | 'warn' | 'info' | 'debug'
 
@@ -29,8 +31,9 @@ export interface LogSink {
  */
 export function redactLogArgs(args: readonly unknown[]): unknown[] {
   return args.map((arg) => {
+    if (typeof arg === 'string') return errorMessageForLog(arg)
     if (arg === null || typeof arg !== 'object') return arg
-    if (arg instanceof Error) return { error: arg.name, message: arg.message }
+    if (arg instanceof Error) return { error: arg.name, message: errorMessageForLog(arg) }
     if (Array.isArray(arg)) return { items: arg.length }
     return { keys: Object.keys(arg as Record<string, unknown>) }
   })

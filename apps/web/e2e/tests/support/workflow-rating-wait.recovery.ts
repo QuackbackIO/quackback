@@ -337,8 +337,8 @@ async function afterOutage(
       lease_token=NULL,locked_by=NULL,locked_until=NULL
       WHERE queue='workflow-rating' AND payload->>'runId'=${id} AND status IN ('pending','running')`
     expect(delayed.count).toBe(1)
-    const declining = timing === 'correction during decline'
-    await app.start(request, { gateMessageWrites: declining })
+    const next = timing === 'correction during decline' ? '0' : '1'
+    await app.start(request, { gateMessageWrites: true })
     const releaseWorker = async () => {
       const released = await sql`UPDATE job_queue SET run_at=now()
           WHERE queue='workflow-rating' AND payload->>'runId'=${id} AND status='pending'`
@@ -348,8 +348,8 @@ async function afterOutage(
     try {
       await sql.begin(async (tx) => {
         await tx`SET LOCAL idle_in_transaction_session_timeout='45s'`
-        // The decline checks the transcript under the parent lock. Let it
-        // save the fallback, then stop the priority write before its lock.
+        // Let record_csat and any decline finish under the chat lock.
+        // Queue the correction just before the first follow-up takes it.
         const queueCorrection = async () => {
           const [gate] =
             await tx`SELECT pg_backend_pid() AS pid FROM conversations WHERE id=${String(first.id)} FOR NO KEY UPDATE`
@@ -365,19 +365,19 @@ async function afterOutage(
             { timeoutMs: 15000 }
           )
         }
-        const queueDuringDecline = async () => {
+        const queueDuringFollowUp = async () => {
           const uuid = String(first.id)
           const [lock] =
             await tx`SELECT pg_backend_pid() AS pid, pg_advisory_lock(2419,hashtext(${uuid}))`
           try {
             await releaseWorker()
             await pollFor(
-              'the saved fallback to reach its first write',
+              'the rating follow-up to reach its first write',
               async () => {
                 const [blocked] = await sql`SELECT 1 FROM pg_stat_activity
                 WHERE datname=current_database() AND query ILIKE '%pg_advisory_xact_lock_shared%'
                   AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND EXISTS (SELECT 1 FROM workflow_runs
-                    WHERE id=${run} AND state='running' AND cursor#>>'{checkpoint,next}'='0')`
+                    WHERE id=${run} AND state='running' AND cursor#>>'{checkpoint,next}'=${next})`
                 return blocked
               },
               { timeoutMs: 17000 }
@@ -387,8 +387,7 @@ async function afterOutage(
             await tx`SELECT pg_advisory_unlock(2419,hashtext(${uuid}))`
           }
         }
-        const writer = declining ? await queueDuringDecline() : await queueCorrection()
-        if (!declining) await releaseWorker()
+        const writer = await queueDuringFollowUp()
         await pollFor(
           'the rating worker to queue behind the correction',
           async () => {
@@ -396,7 +395,7 @@ async function afterOutage(
               WHERE datname=current_database() AND ${writer.pid}=ANY(pg_blocking_pids(pid))
               AND query ILIKE '%conversations%'
               AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=${run} AND state='running'
-                AND cursor#>>'{checkpoint,next}'=${timing === 'correction during decline' ? '0' : '1'})`
+                AND cursor#>>'{checkpoint,next}'=${next})`
             return blocked
           },
           { timeoutMs: 17000 }

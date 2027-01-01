@@ -203,7 +203,10 @@ export const statusComponents = pgTable(
   ]
 )
 
-/** Append-only status history; uptime bars are a step function over this log. */
+/**
+ * Append-only status history; a manual service's uptime bar is a step function
+ * over this log and the past incidents logged on it.
+ */
 export const statusComponentEvents = pgTable(
   'status_component_events',
   {

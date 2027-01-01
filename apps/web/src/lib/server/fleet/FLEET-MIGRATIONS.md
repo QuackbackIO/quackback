@@ -630,11 +630,22 @@ reset between clients. A `statement_timeout=7654ms` set by one client was read
 back by a _different_ client landing on the same backend. Any per-session `SET`
 through the pooled endpoint is shared state, not client state.
 
-It does **not** go through the workspace pool cache, for two reasons that are both
-correctness: the pool cache terminates at the _pooled_ endpoint, and it asserts
-the §3 fingerprint on checkout — which a freshly provisioned database has not
-been stamped for yet. A migrator that could only run against already-stamped
-databases could not do the job provisioning needs it for.
+The migrator uses the direct endpoint for session mode. It checks identity on
+the ledger probe and again on the work connection before taking the lock or
+changing the database. A stamped database must pass the same fingerprint and
+secret key checks as pool checkout. Only the fleet can migrate an unstamped
+database, and only if it matches the registry's physical identity checks and
+is empty. The ledger must be empty or absent, with no other user tables or
+views. Relations owned by extensions do not count.
+
+`refused_identity` means the migrator could not verify the database or its
+key. Check the reason in `last_error` and the workspace logs. Verify ownership
+before correcting the direct address, registry record, stamp or key. If the
+first migration stops after creating tables but before provisioning stamps
+the database, the next run refuses it. Finish stamping the verified database
+or recreate it if it is disposable. Check `plan --workspace inst_x` again.
+If attempts ran out, use `set-target --workspace inst_x --target <version>` with
+the intended version to requeue the workspace, then run the migrator.
 
 **A migrator holds a direct session-mode connection for the duration of a
 workspace's migration, which keeps that workspace's compute awake.** That is

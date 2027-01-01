@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mocks = vi.hoisted(() => ({
   callTranslationModel: vi.fn(),
@@ -137,6 +140,8 @@ describe('drafting settings texts', () => {
     expect((await draftHomepage()).kind).toBe('failed')
     mocks.callTranslationModel.mockResolvedValue({ homepageTitle: ' ' })
     expect((await draftHomepage()).kind).toBe('failed')
+    expect(lines.join()).toContain('settings text translation failed')
+    expect(lines.join()).not.toContain('boom')
   })
 })
 

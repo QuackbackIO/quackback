@@ -110,8 +110,10 @@ export function AsanaConfig({
   }
 
   const handleProjectChange = (projectId: string) => {
-    setSelectedProject(projectId)
-    updateMutation.mutate({ id: integrationId, config: { channelId: projectId } })
+    updateMutation.mutate(
+      { id: integrationId, config: { channelId: projectId } },
+      { onSuccess: () => setSelectedProject(projectId) }
+    )
   }
 
   const handleEventToggle = (eventId: string, checked: boolean) => {

@@ -72,6 +72,12 @@ describe('extractMentionExcerpts', () => {
     expect(out.get('principal_a' as PrincipalId)).toBe('Hey , take a look.')
   })
 
+  it('keeps the last code point whole in post and comment mention events', () => {
+    const excerpt = 'x'.repeat(199) + '🦆'
+    const tree = doc([para(text(excerpt + ' more'), mention('principal_a', 'A'))])
+    expect([...extractMentionExcerpts(tree).values()]).toEqual([excerpt])
+  })
+
   it('respects maxLen', () => {
     const long = 'a'.repeat(500)
     const tree = doc([para(text(long), mention('principal_a', 'A'))])

@@ -14,6 +14,7 @@ import { structuredChat } from '@/lib/server/domains/ai/structured-chat'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
 import { getChatModel } from '@/lib/server/domains/ai/models'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'sentiment' })
@@ -119,7 +120,7 @@ export async function analyzeSentiment(
     // schema-invalid one (chat() throws on either with outputSchema set) —
     // both collapse to the same best-effort null the old parse-and-validate
     // branch returned.
-    log.error({ err: error }, 'sentiment generation failed')
+    log.error({ ai_error: safeAiError(error) }, 'sentiment generation failed')
     return null
   }
 }

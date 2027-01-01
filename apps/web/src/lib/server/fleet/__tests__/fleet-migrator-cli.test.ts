@@ -58,6 +58,13 @@ describe('fleet-migrator CLI invocation', () => {
     expect(result.stderr).toMatch(/no control database/)
   })
 
+  it('omits parameters when a failure quotes a query', async () => {
+    const result = await runCli(['enrol', 'Failed query: select $1\nparams: private-9fb4'])
+    expect(result.code).toBe(2)
+    expect(result.stderr).toContain('select $1')
+    expect(result.stderr).not.toContain('private-9fb4')
+  })
+
   it('exits 2 on a bad argument rather than starting work', async () => {
     const result = await runCli(['enrol', '--not-a-flag'])
     expect(result.code).toBe(2)

@@ -514,14 +514,15 @@ export async function sweepUnresponsiveConversations(now: Date): Promise<number>
 // later workflow warnings from that event.
 // ---------------------------------------------------------------------------
 
-/** The live workflows subscribed to `triggerType`, or `[]` when none. */
-async function liveWorkflowsForTrigger(triggerType: string): Promise<Workflow[]> {
+export function liveWarningSettings() {
   return db
-    .select()
+    .select({
+      settings: sql<Workflow['triggerSettings'][] | null>`jsonb_agg(${workflows.triggerSettings})`,
+    })
     .from(workflows)
     .where(
       and(
-        eq(workflows.triggerType, triggerType),
+        eq(workflows.triggerType, 'sla.approaching_breach'),
         eq(workflows.status, 'live'),
         isNull(workflows.deletedAt)
       )
@@ -529,9 +530,11 @@ async function liveWorkflowsForTrigger(triggerType: string): Promise<Workflow[]>
 }
 
 /** Keep the public event at the widest lead, with the usual 15-minute floor. */
-async function resolveBreachLeadMinutes(): Promise<number> {
-  const approachingWorkflows = await liveWorkflowsForTrigger('sla.approaching_breach')
-  return Math.max(DEFAULT_BREACH_LEAD_MINUTES, ...approachingWorkflows.map(warningLeadMinutes))
+export function resolveBreachLeadMinutes(settings: Workflow['triggerSettings'][] | null): number {
+  return Math.max(
+    DEFAULT_BREACH_LEAD_MINUTES,
+    ...(settings ?? []).map((triggerSettings) => warningLeadMinutes({ triggerSettings }))
+  )
 }
 
 /** The kv key holding when this workspace's breach trigger started firing
@@ -645,7 +648,8 @@ async function dispatchScannedSlaTimer(
 export async function sweepSlaTimerTriggers(now: Date): Promise<number> {
   let fired = 0
 
-  const leadMinutes = await resolveBreachLeadMinutes()
+  const [{ settings }] = await liveWarningSettings()
+  const leadMinutes = resolveBreachLeadMinutes(settings)
   const candidates = await sweepApproachingSlaBreaches(leadMinutes, now)
   await mapWithConcurrency(candidates, SWEEP_DISPATCH_CONCURRENCY, async (c) => {
     if (await dispatchScannedSlaTimer(c, 'warning', now)) fired++
