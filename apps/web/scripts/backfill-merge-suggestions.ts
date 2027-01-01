@@ -31,6 +31,7 @@ import postgres from 'postgres'
 import { eq, and, or, isNull, desc, sql, count } from 'drizzle-orm'
 import { posts, mergeSuggestions } from '@quackback/db/schema'
 import { toUuid, type PostId } from '@quackback/ids'
+import { logger } from '../src/lib/server/logger'
 import { getOpenAI } from '../src/lib/server/domains/ai/config'
 import { getChatModel } from '../src/lib/server/domains/ai/models'
 
@@ -504,15 +505,10 @@ async function main() {
         processed++
       } catch (err) {
         failed++
-        const errMsg = err instanceof Error ? err.message : String(err)
-        const cause =
-          err instanceof Error && 'cause' in err
-            ? (err as Error & { cause: unknown }).cause
-            : undefined
-        console.error(
-          `  [${processed + failed}/${totalToProcess}] ${truncate(post.title, 45)} - FAILED: ${errMsg}`
+        logger.error(
+          { err, post_id: post.id, failed, processed },
+          'merge suggestion backfill failed'
         )
-        if (cause) console.error(`    Cause:`, cause)
       }
 
       // Delay between posts
@@ -538,7 +534,7 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  console.error('Fatal error:', error)
+  logger.error({ err: error }, 'merge suggestion backfill stopped')
   await client.end()
   process.exit(1)
 })

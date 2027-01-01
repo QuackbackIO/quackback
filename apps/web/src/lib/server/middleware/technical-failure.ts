@@ -7,6 +7,7 @@
  * carries a 4xx status, and so passes for planned, but has the shape of
  * something technical is hidden all the same.
  */
+import { isFailedQuery } from '@quackback/logger/errors'
 import { DomainException } from '@/lib/shared/errors'
 
 const RUNTIME_ERROR_NAMES = new Set([
@@ -28,11 +29,6 @@ const DATABASE_ERROR_NAMES = new Set([
   'PostgresError',
 ])
 
-// Drizzle words a failed statement this way, followed by the SQL and its
-// values. Matched in the text too, because services wrap it ("Failed to fetch
-// board: Failed query: ...").
-const FAILED_QUERY = /Failed query:/
-
 const SYSTEM_ERROR_CODE = /^E[A-Z0-9_]{2,}$/
 const HTTP_CLIENT_ERROR_CODE = /^UND_ERR_/
 
@@ -40,7 +36,7 @@ export function isTechnicalFailure(error: unknown): boolean {
   if (!(error instanceof Error)) return true
   if (error instanceof DomainException) return error.statusCode >= 500
   if (RUNTIME_ERROR_NAMES.has(error.name) || DATABASE_ERROR_NAMES.has(error.name)) return true
-  if (FAILED_QUERY.test(error.message)) return true
+  if (isFailedQuery(error.message)) return true
 
   const fields = error as Error & {
     code?: unknown

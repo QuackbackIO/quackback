@@ -15,6 +15,7 @@
  * `all`) starts a loop per active registry workspace. `QUACKBACK_ROLE=web`
  * is a no-op so HTTP replicas stay producer-only.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 import { runWithLogContext } from '@/lib/server/log-context'
@@ -326,7 +327,7 @@ function startLoop(opts: {
       const code = refusalCode(err)
       s.refusedCode = code
       if (descriptor) {
-        const entry = noteWorkspaceRefusal(descriptor, code, errText(err))
+        const entry = noteWorkspaceRefusal(descriptor, code, errorMessageForLog(err))
         if (entry.disposition === 'transient') {
           log.warn(
             { workspace_key: opts.workspaceKey, code, attempts: entry.attempts },
@@ -454,10 +455,6 @@ function startLoop(opts: {
   )
 
   return handle
-}
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
 }
 
 function startSingleWorkspaceLoop(cfg: RunnerConfig): void {
