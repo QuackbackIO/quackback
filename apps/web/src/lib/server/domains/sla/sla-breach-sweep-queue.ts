@@ -70,7 +70,7 @@ async function nextSlaBreachAt(): Promise<Date | null> {
                         AND sla_applied ->> 'resolutionBreachedAt' IS NULL
                        THEN sla_applied ->> 'timeToResolveDueAt' END)
          FROM tickets
-        WHERE sla_applied IS NOT NULL AND (sla_applied ->> 'pausedAt') IS NULL
+        WHERE deleted_at IS NULL AND sla_applied IS NOT NULL AND (sla_applied ->> 'pausedAt') IS NULL
           AND ${notTestTicket(sql`tickets.id`)})
     ) AS due_at
   `)

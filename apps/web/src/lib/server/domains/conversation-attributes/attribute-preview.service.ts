@@ -16,6 +16,7 @@
  */
 import { config } from '@/lib/server/config'
 import { isAiClientConfigured } from '@/lib/server/domains/ai/config'
+import { rethrowSafeAiError } from '@/lib/server/domains/ai/safe-error'
 import { getChatModel } from '@/lib/server/domains/ai/models'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
 import { ValidationError } from '@/lib/shared/errors'
@@ -95,7 +96,7 @@ export async function previewAttributeDetection(
     definitions: [def],
     transcript,
     usageMetadata: { pipelineContext: 'attribute_preview', key },
-  })
+  }).catch(rethrowSafeAiError)
 
   const result = results.find((r) => r.key === key)
   if (!result) {

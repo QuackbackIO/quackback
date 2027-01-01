@@ -58,13 +58,22 @@ describe('WidgetShell tab badges', () => {
           orgSlug="acme"
           activeTab="home"
           onTabChange={() => {}}
-          enabledTabs={{ feedback: true, messages: true, tickets: true }}
+          enabledTabs={{
+            feedback: true,
+            messages: true,
+            tickets: true,
+            help: true,
+            changelog: true,
+          }}
         >
           home
         </WidgetShell>
       </IntlProvider>
     )
 
+    const tabs = document.querySelector('[aria-current="page"]')!.parentElement!
+    expect(tabs.children).toHaveLength(6)
+    expect(tabs).toHaveClass('flex-wrap')
     expect(document.querySelector('[aria-label="2 tickets updated"]')).toBeTruthy()
     expect(document.querySelector('[aria-label="3 unread"]')).toBeTruthy()
     expect(document.querySelector('[aria-label="2 unread"]')).toBeNull()

@@ -7,6 +7,9 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -122,6 +125,15 @@ describe.skipIf(!fixture.available)('translating a changelog entry with AI', () 
     })
     expect(await translateChangelogEntry(ENTRY, 'de')).toEqual({ kind: 'exists' })
     expect((await getChangelogTranslation(ENTRY, 'de'))?.title).toBe('Von Hand')
+  })
+
+  it('does not log text echoed by the provider', async () => {
+    ai.call.mockRejectedValue(new Error('private-text'))
+    await expect(translateChangelogEntry(ENTRY, 'fr')).rejects.toMatchObject({
+      code: 'AI_TRANSLATION_FAILED',
+    })
+    expect(lines.join()).toContain('changelog translation failed')
+    expect(lines.join()).not.toContain('private-text')
   })
 
   it('pauses when the AI allowance is used up, writing nothing', async () => {

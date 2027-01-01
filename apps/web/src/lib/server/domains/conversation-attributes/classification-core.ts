@@ -22,7 +22,7 @@ import { abortControllerFor } from '@/lib/server/domains/ai/abort'
 import { structuredOutputProviderOptions } from '@/lib/server/domains/ai/config'
 import { outputBudgetOptions } from '@/lib/server/domains/ai/output-budget'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 /**
  * Bounds any transcript handed to the classifier call, real conversation or
@@ -152,7 +152,7 @@ export async function runClassificationCall(
   ].join('\n')
 
   const object = await chat({
-    threadId: oneShotThreadId(),
+    ...oneShotChatOptions(),
     abortController: abortControllerFor(params.signal),
     adapter: openaiCompatibleText(model, {
       baseURL: config.openaiBaseUrl!,

@@ -17,6 +17,7 @@ import {
 } from '@/lib/server/db'
 import { ensurePrincipalForUser } from '@/lib/server/domains/principals/principal.factory'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { isTeamMember } from '@/lib/shared/roles'
 import { getWidgetConfig, getWidgetSecret } from '@/lib/server/domains/settings/settings.widget'
 import { recordTokenExpiryWarning } from '@/lib/server/domains/settings/widget-token-expiry'
@@ -38,7 +39,7 @@ import {
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
 import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
-import { writeUserUpdates } from '@/lib/server/domains/users/user.identify'
+import { writeIdentifyUpdates } from '@/lib/server/domains/users/user.identify'
 import {
   EVERY_PERSON_FIELD,
   changedMetadataFields,
@@ -379,13 +380,10 @@ export const Route = createFileRoute('/api/widget/identify')({
           const isTeammate = isTeamMember(existingPrincipal?.role)
 
           const updates: Record<string, unknown> = {}
+          const profile: { name?: string; image?: string } = {}
           if (!isTeammate) {
-            if (identified.name && identified.name !== userRecord.name) {
-              updates.name = identified.name
-            }
-            if (identified.avatarURL && identified.avatarURL !== userRecord.image) {
-              updates.image = identified.avatarURL
-            }
+            if (identified.name) profile.name = identified.name
+            if (identified.avatarURL) profile.image = identified.avatarURL
             if (hasAttrs) {
               // Atomic JSONB merge in SQL (not a JS read/merge/write) so a
               // concurrent writer landing between the load above and this
@@ -438,13 +436,18 @@ export const Route = createFileRoute('/api/widget/identify')({
             }
           }
 
-          if (Object.keys(updates).length > 0) {
-            // A token that first verifies the address also clears the sign-in
-            // links and sessions that predate it, in the same transaction.
-            // Clearing them changes the sign-up source, which it reports.
-            segmentFields.push(
-              ...(await writeUserUpdates(userRecord.id, updates, userRecord.emailVerified))
-            )
+          const alsoChanged =
+            Object.keys(updates).length || profile.name || profile.image
+              ? await writeIdentifyUpdates(
+                  userRecord.id,
+                  updates,
+                  userRecord.emailVerified,
+                  profile,
+                  'widget'
+                )
+              : null
+          if (alsoChanged) {
+            segmentFields.push(...alsoChanged.fields)
             if ('name' in updates) segmentFields.push('name')
             if ('email' in updates) segmentFields.push('email')
             if ('emailVerified' in updates) segmentFields.push('email_verified')
@@ -452,9 +455,9 @@ export const Route = createFileRoute('/api/widget/identify')({
             if ('metadata' in updates) {
               segmentFields.push(...changedMetadataFields(userRecord.metadata, validAttrs, []))
             }
-            if (typeof updates.name === 'string') userRecord.name = updates.name
+            if (profile.name) userRecord.name = profile.name
             if (typeof updates.email === 'string') userRecord.email = updates.email
-            if ('image' in updates) userRecord.image = (updates.image as string | null) ?? null
+            if (profile.image) userRecord.image = profile.image
             if (typeof updates.externalId === 'string') userRecord.externalId = updates.externalId
           }
         } else {
@@ -490,7 +493,7 @@ export const Route = createFileRoute('/api/widget/identify')({
           await ensurePrincipalForUser({
             userId,
             role: 'user',
-            displayName: userRecord.name,
+            displayName: accountDisplayName(userRecord.name, userRecord.email),
             avatarUrl: userRecord.image ?? null,
           })
 
@@ -569,10 +572,16 @@ export const Route = createFileRoute('/api/widget/identify')({
           const authHeader = request.headers.get('authorization') ?? ''
           const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
           if (bearerToken && bearerToken === body.previousToken) {
+            const person = await db.query.principal.findFirst({
+              where: eq(principal.id, principalId),
+              columns: { displayName: true },
+            })
             await resolveAndMergeAnonymousToken({
               previousToken: body.previousToken,
               targetPrincipalId: principalId,
-              targetDisplayName: userRecord.name || 'User',
+              targetDisplayName:
+                accountDisplayName(person?.displayName || userRecord.name, userRecord.email) ??
+                'User',
             })
           }
         }

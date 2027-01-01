@@ -6,6 +6,7 @@
  * subscriber IDs at once and batch inserts for efficiency.
  */
 
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { HookHandler, HookResult } from '../hook-types'
 import {
   isModerationDecisionEventType,
@@ -218,7 +219,7 @@ export const notificationHook: HookHandler = {
         externalId: ids[0], // Return first ID as representative
       }
     } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown error'
+      const errorMsg = errorMessageForLog(error, 'Unknown error')
       log.error({ err: error, event_type: event.type }, 'failed to create notifications')
       return {
         success: false,

@@ -172,7 +172,15 @@ export function JiraConfig({
   const handleIssueTypeChange = (issueTypeId: string) => {
     setSelectedIssueType(issueTypeId)
     const channelId = `${selectedProject}:${issueTypeId}`
-    updateMutation.mutate({ id: integrationId, config: { channelId } })
+    updateMutation.mutate(
+      { id: integrationId, config: { channelId } },
+      {
+        onError: () => {
+          setSelectedProject(initialProjectId)
+          setSelectedIssueType(initialIssueTypeId)
+        },
+      }
+    )
   }
 
   const handleEventToggle = (eventId: string, checked: boolean) => {

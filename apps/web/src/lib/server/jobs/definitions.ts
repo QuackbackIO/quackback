@@ -107,10 +107,11 @@ export interface JobDefinition {
   cron?: string
   /**
    * Run the slot in progress when a scheduler first sees this cron, instead of
-   * adopting it and waiting for the next one. For a daily job whose missed run
-   * costs more than a repeat: a loop started for a workspace that woke from
-   * dormancy (or after a restart) would otherwise wait up to a day. The slot's
-   * dedupe key still makes it a no-op when the slot already ran.
+   * adopting it and waiting for the next one. For a job whose missed run costs
+   * more than a repeat, because the next is a day away or its work expires
+   * first: a loop started for a workspace that woke from dormancy (or after a
+   * restart) would otherwise wait for the next slot. The slot's dedupe key
+   * still makes it a no-op when the slot already ran.
    */
   runOnFirstPass?: boolean
   /**
@@ -175,8 +176,8 @@ export class WaitingRetryError extends Error {
  * remain.
  */
 export class TerminalJobError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'TerminalJobError'
   }
 }
@@ -410,6 +411,10 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
+    // A parked workspace is woken a few minutes before a deadline. Its loop must
+    // not wait for the next slot, which can come after the deadline: the warning
+    // that a deadline is near is sent only before it.
+    runOnFirstPass: true,
     maxAttempts: 3,
     handler: () =>
       import('@/lib/server/domains/workflows/workflow-sweep-queue').then((m) => m.runWorkflowSweep),
@@ -1342,6 +1347,11 @@ export function maxAttemptsFor(def: JobDefinition): number {
 
 export function concurrencyFor(def: JobDefinition): number {
   return def.concurrency ?? DEFAULT_CONCURRENCY
+}
+
+/** Does this queue have a schedule? Some such queues also take rows a request writes. */
+export function isScheduled(def: JobDefinition): boolean {
+  return def.cron !== undefined || def.dynamicSchedules !== undefined
 }
 
 /** The process-wide cap for a queue; unlimited when the definition sets none. */

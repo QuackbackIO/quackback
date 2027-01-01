@@ -63,7 +63,7 @@ import {
 import { lockConversation } from './workflow-lock-order'
 import { captureMessageFacts, pinnedRunValues, withMessageFacts } from './workflow-values'
 import { needsTicket } from '@/lib/shared/workflows/skips'
-import { applyAction, type ResolvedBlockDeps } from './action.executor'
+import { applyAction, type ResolvedBlockDeps, type WorkflowContext } from './action.executor'
 import { walkWorkflow, type WorkflowGraph, type WalkResult } from '@/lib/shared/workflows/graph'
 import type {
   ConditionContext,
@@ -882,7 +882,7 @@ async function runPlanAndSettle(
       // first follow-up, including on restart after the record_csat no-op.
       // Later actions can deliberately change the state of this chat.
       const rating = prior.ratingOnFile
-      let beforeWrite: ((current: Conversation) => void) | undefined
+      let beforeWrite: WorkflowContext['beforeWrite']
       if (rating != null && index <= firstFollowUp) {
         const [current] = await db
           .select({
@@ -908,6 +908,15 @@ async function runPlanAndSettle(
           return interruptWithReason(run, late ? 'rating_after_deadline' : 'rating_superseded')
         }
         beforeWrite = (chat) => {
+          if (missingScore) {
+            if (
+              chat.status !== 'closed' ||
+              chat.resolvedAt?.getTime() !== current.resolvedAt?.getTime() ||
+              (chat.csatRating != null && chat.csatRating !== rating)
+            )
+              throw new RatingSuperseded()
+            return
+          }
           if (!ratingMatches(chat, rating, prior.expiresAt)) throw new RatingSuperseded()
         }
       }
@@ -971,7 +980,8 @@ async function runPlanAndSettle(
         checkTarget ||
         action.type === 'set_field' ||
         action.type === 'notify_teammates' ||
-        ((action.type === 'add_note' || action.type === 'convert_to_ticket') && saved)
+        ((action.type === 'add_note' || action.type === 'convert_to_ticket') &&
+          (saved || beforeWrite))
           ? { ...run }
           : null
       let missingTarget = false
