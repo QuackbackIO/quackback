@@ -16,6 +16,7 @@
  * config, matching `process-role.ts`: these knobs must work in any context,
  * including a worker process that has not loaded the full application config.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { logger } from '@/lib/server/logger'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { runWithAuditAttribution, SYSTEM_ATTRIBUTION } from '@/lib/server/audit/attribution'
@@ -291,7 +292,8 @@ export async function runJob(job: ClaimedJob): Promise<'succeeded' | 'failed' | 
     if (err instanceof RescheduleJobError && job.maxAttempts > 1) {
       return (await rescheduleJob(job, err.runAt)) ? 'retrying' : 'failed'
     }
-    const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+    const reason = errorMessageForLog(err)
+    const message = err instanceof Error ? `${err.name}: ${reason}` : reason
     // A terminal error is the reference's `UnrecoverableError`: retrying an
     // unknown hook type or a deleted segment burns attempts to reach the same
     // answer. It only ever makes the outcome final sooner — see failJob.
@@ -311,7 +313,7 @@ export async function runJob(job: ClaimedJob): Promise<'succeeded' | 'failed' | 
     // for something busy says so quietly, without a stack, and once if it
     // gives up.
     if (err instanceof WaitingRetryError && outcome !== 'lease-lost') {
-      const waiting = { ...result, reason: err.message }
+      const waiting = { ...result, reason }
       if (outcome === 'retrying') {
         log.debug(jobFields(job, { event: 'job.waiting', ...waiting }), 'job waiting')
       } else {

@@ -6,6 +6,7 @@
  * in apps.webhook_secret_enc (encrypted via integrations/encryption) and is
  * decrypted just-in-time here — it never travels in the BullMQ job payload.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { webhookSignatureHeaders } from '@/lib/server/domains/webhooks/signing'
 import type { HookHandler, HookResult, HookRunContext } from '../hook-types'
 import type { EventData } from '../types'
@@ -118,7 +119,7 @@ export const appWebhookHook: HookHandler = {
       else await failHookDelivery(ctx?.jobId)
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: errorMessageForLog(error, 'Unknown error'),
         shouldRetry: retryable,
       }
     }

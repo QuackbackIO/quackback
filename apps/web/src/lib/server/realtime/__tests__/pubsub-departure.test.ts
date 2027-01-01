@@ -28,7 +28,6 @@ vi.mock('../pg-listener', () => ({
 vi.mock('@/lib/server/db', () => ({ db: { execute: async () => [] } }))
 vi.mock('../../workspaces/mode', () => ({ isPooledTenancy: () => true }))
 vi.mock('../../workspaces/pool-cache', () => ({
-  directConnection: async () => ({ url: 'postgresql://direct/x' }),
   workspaceLeftFleet: (key: string) => hoisted.left.has(key),
   onPoolSweep: (hook: () => Promise<void>) => {
     hoisted.hook = hook
