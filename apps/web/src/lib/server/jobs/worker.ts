@@ -41,6 +41,7 @@ import {
   markStandingWork,
   resetDormancyMarks,
 } from '@/lib/server/workspaces/activity'
+import { createClockLane, type ClockLane } from './clock-lane'
 import { clockWakeLeadMs, earliestWorkspaceDeadline, withinWakeLead } from './deadlines'
 import {
   createParkedVisitLane,
@@ -166,11 +167,14 @@ const loops = new Map<string, WorkspaceLoop>()
 const stats = new Map<string, LoopStats>()
 /**
  * When each parked workspace next has clock-driven work (ms), as the probe that parked
- * it found. In memory: a restart probes every idle workspace once, which re-learns it.
+ * it found. In memory: after a restart the clock lane asks every idle workspace once,
+ * which re-learns it.
  */
 const scheduledWakes = new Map<string, number>()
 /** Visits to parked workspaces (`parked-visits.ts`). Null on a single-workspace install. */
 let visitLane: ParkedVisitLane | null = null
+/** Asks workspaces that were parked unopened (`clock-lane.ts`). Null on a single-workspace install. */
+let clockLane: ClockLane | null = null
 let running = false
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let storedConfig: RunnerConfig | null = null
@@ -573,11 +577,12 @@ function isParked(workspaceKey: string): boolean {
 }
 
 /**
- * Ask a visited workspace what parking it asked: when is its next clock-driven
- * work? The visit can have moved that (the usage report checks plan limits, which
- * can start a grace with a deadline of its own).
+ * Ask a parked workspace when its next clock-driven work is due. The clock lane
+ * asks for one that was parked unopened. The visit lane asks after a visit, which
+ * can have moved the answer (the usage report checks plan limits, which can start
+ * a grace with a deadline of its own).
  *
- * Upkeep the visit left unfinished is not such work: the lane comes back for it,
+ * Upkeep that is still pending is not such work: the lane comes back for it,
  * and waking the loop for a retry is what the visit is there to avoid.
  */
 async function recordClockWork(workspaceKey: string): Promise<void> {
@@ -609,6 +614,8 @@ async function recordClockWork(workspaceKey: string): Promise<void> {
  * The standing-work probe is the only cost a dormant candidate pays, and it is
  * paid once per refresh only while the candidate still has a loop (to decide
  * whether to park it) — a workspace already parked is not reopened to ask again.
+ * An idle workspace with no loop, which is every idle one when a worker starts,
+ * is parked unopened, and the clock lane asks it at a pace of its own.
  * Parking records when the workspace's clock-driven work next falls due, so the
  * refresh can wake it without opening its scope.
  * A job-wake HTTP call starts a parked loop immediately; refresh only
@@ -670,10 +677,24 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       continue
     }
 
-    // With no loop there is nothing to keep running for upkeep left pending: the
-    // lane comes back for it once the workspace is parked. Counting it would start
-    // every such loop in one pass when a worker starts.
-    const clock = await probeClockWork(key, now, loops.has(key) ? [] : UPKEEP_QUEUES)
+    if (!loops.has(key)) {
+      // Nothing runs here, so nothing is lost by parking before asking. Asking
+      // first would open every idle database in one pass when a worker starts.
+      const unopened = await withLoopSet(() => {
+        if (loops.has(key)) return false
+        markStandingWork(key, false)
+        scheduledWakes.delete(key)
+        markDormant(key, true)
+        return true
+      })
+      if (unopened) {
+        clockLane?.add(key)
+        parked += 1
+        continue
+      }
+    }
+
+    const clock = await probeClockWork(key, now)
     let didPark = false
     await withLoopSet(() => {
       const existing = loops.get(key)
@@ -767,8 +788,11 @@ export async function startJobWorker(): Promise<void> {
     return
   }
 
+  clockLane = createClockLane({ isParked, ask: recordClockWork })
   visitLane = createParkedVisitLane({
-    parked: listDormantWorkspaces,
+    // Not before the clock lane has its answer: a visit can move it, and the later
+    // answer must be the one that is kept.
+    parked: () => listDormantWorkspaces().filter((key) => !clockLane?.isWaiting(key)),
     isParked,
     visit: async (workspaceKey, month, mayContinue) => {
       const { settled } = await visitParkedWorkspace({
@@ -807,10 +831,12 @@ export async function stopJobWorker(): Promise<void> {
   }
   const lane = visitLane
   visitLane = null
+  const questions = clockLane
+  clockLane = null
   const all = [...loops.values()]
   for (const loop of all) loop.deactivate()
   loops.clear()
-  await Promise.allSettled([lane?.stop(), ...all.map((l) => l.stop())])
+  await Promise.allSettled([questions?.stop(), lane?.stop(), ...all.map((l) => l.stop())])
   resetDormancyMarks()
   scheduledWakes.clear()
   resetJobHandlers()

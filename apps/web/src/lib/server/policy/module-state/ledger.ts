@@ -1662,11 +1662,11 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'workspace-scoped-key',
     keyedBy: 'workspaceKey',
     reason:
-      'The next instant each parked workspace has clock-driven work, as the probe that parked it ' +
-      'found it, so the refresh pass can start that workspace loop when the work falls due. One ' +
+      'The next instant each parked workspace has clock-driven work, as the worker last asked it, ' +
+      ' so the refresh pass can start that workspace loop when the work falls due. One ' +
       'entry per parked workspace, deleted when the loop wakes or the workspace leaves the active ' +
       'set. Per-process and safe to lose on restart: the dormancy marks are in memory too, so a ' +
-      'boot treats every idle workspace as unprobed and re-learns the schedule with one probe each. ' +
+      'boot asks every idle workspace again, one at a time on the clock lane. ' +
       'Each replica holds the schedule for the loops it runs, so replicas never need to agree on it. ' +
       'A wrong entry costs one extra probe if it is early, and delays that workspace clock-driven ' +
       'work until the stored instant if it is late.',
@@ -1680,6 +1680,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'dropped by stopJobWorker. One per process is the point: it is what keeps visits to one at a ' +
       'time. Which month each workspace was visited for lives inside the lane, keyed by ' +
       'workspaceKey, and each visit runs inside that workspace\u2019s own scope.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/worker.ts',
+    name: 'clockLane',
+    category: 'process-lifetime',
+    reason:
+      'The one lane this worker process asks workspaces it parked unopened on, made by ' +
+      'startJobWorker and dropped by stopJobWorker. One per process is the point: it keeps those ' +
+      'questions to one at a time. Which workspaces still wait lives inside the lane, keyed by ' +
+      'workspaceKey, and each question runs inside that workspace\u2019s own scope.',
   },
   {
     file: 'apps/web/src/lib/server/jobs/worker.ts',

@@ -299,6 +299,20 @@ would become the tick interval times the workspace count.
 A workspace whose database has not yet run the job-queue migration is
 **skipped with a warning**, not crash-looped.
 
+### A worker that starts parks idle workspaces unopened
+
+When a worker starts, no workspace has a loop. It starts the loops of the
+workspaces in use and parks the idle ones as they are, without opening their
+databases. The **clock lane** (`clock-lane.ts`) then asks each parked one whether
+it has a delayed job or a deadline, and the workspace is woken in time for it.
+
+It asks one workspace at a time, with a rest of twice the last question, between
+half a second and 30 seconds, so a start does not open every idle database at
+once and a slow database slows the lane. The price is that work which fell due
+while no worker ran can wait for its workspace's turn: about a second and a half
+per idle workspace when a question takes half a second. A request that counts as
+use, or a job-wake, still starts a parked loop without waiting for the lane.
+
 ### A parked workspace is visited, not woken, for its upkeep
 
 A pooled worker parks a workspace nobody has used for a while: it has no loop, so
