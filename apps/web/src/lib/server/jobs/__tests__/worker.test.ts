@@ -70,6 +70,10 @@ interface DormancyPlan {
   deadlineAt: Date | null
   /** A pending row in a queue the visits own, which only the full probe sees. */
   pendingUpkeepAt?: Date
+  /** Answers the deadline question instead of `deadlineAt`, when provided. */
+  onDeadline?: () => Promise<Date | null>
+  /** Every workspace asked for its deadline, in order, when provided. */
+  asked?: Array<{ workspaceKey: string; at: number }>
   /** Every visit made, when provided, and what each one does. */
   visits?: Array<{ workspaceKey: string; month: string; at: number }>
   onVisit?: (visit: ParkedVisit) => Promise<{ settled: boolean }>
@@ -124,7 +128,15 @@ async function bootJobWorker(
   }))
   vi.doMock('../deadlines', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../deadlines')>()),
-    earliestWorkspaceDeadline: async () => dormancy?.deadlineAt ?? null,
+    earliestWorkspaceDeadline: async () => {
+      if (dormancy?.asked) {
+        const { getLogContext } = await import('@/lib/server/log-context')
+        const scope = getLogContext() as { scope_workspace?: string } | undefined
+        dormancy.asked.push({ workspaceKey: scope?.scope_workspace ?? '', at: Date.now() })
+      }
+      if (dormancy?.onDeadline) return dormancy.onDeadline()
+      return dormancy?.deadlineAt ?? null
+    },
   }))
   vi.doMock('../job-queue', () => ({
     earliestPendingJobAt: async (exceptQueues: readonly string[] = []) =>
@@ -639,6 +651,137 @@ describe('pooled job worker', () => {
       handle = await bootJobWorker({ claimed: 0 }, dormancy)
       expect(handle.loops()).toEqual([WORKSPACE_KEY, 'ws_unstamped'])
       expect(handle.dormant()).toBe(1)
+    })
+
+    it('starts the loops in use before it opens any idle workspace, then asks those at a pace', async () => {
+      vi.useFakeTimers()
+      const startedAt = Date.now()
+      const dormancy: DormancyPlan = {
+        workspaces: [
+          ...Array.from({ length: 20 }, (_, i) => idle(`ws_idle_${i}`)),
+          live(WORKSPACE_KEY),
+        ],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+        // A visit asks as well once it ends. This one does not end during the test.
+        onVisit: () =>
+          new Promise((resolve) => setTimeout(() => resolve({ settled: true }), 30_000)),
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      expect(handle.loops()).toEqual([WORKSPACE_KEY])
+      expect(handle.dormant()).toBe(20)
+      expect(dormancy.asked!.length).toBeLessThanOrEqual(1)
+
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(new Set(dormancy.asked!.map((a) => a.workspaceKey)).size).toBe(20)
+      const gaps = dormancy.asked!.slice(1).map((a, i) => a.at - dormancy.asked![i]!.at)
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(500)
+      expect(dormancy.asked![0]!.at - startedAt).toBeLessThan(1_000)
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+
+    it('visits no workspace that has not been asked yet', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_idle_0'), idle('ws_idle_1')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        visits: [],
+      }
+      // The first question is answered after two seconds, the second from six to 56 seconds.
+      handle = await bootJobWorker({ claimed: 0, scopeDelaysMs: [2_000, 0, 50_000] }, dormancy)
+      await vi.advanceTimersByTimeAsync(50_000)
+      expect(dormancy.visits!.map((v) => v.workspaceKey)).toEqual(['ws_idle_0'])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(dormancy.visits!.map((v) => v.workspaceKey)).toEqual(['ws_idle_0', 'ws_idle_1'])
+    })
+
+    it('drops a slow answer from before the workspace was parked anew', async () => {
+      vi.useFakeTimers()
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+      }
+      // The first question takes 50 seconds, and finds nothing due.
+      let first = true
+      dormancy.onDeadline = async () => {
+        if (!first) return dormancy.deadlineAt
+        first = false
+        await new Promise((resolve) => setTimeout(resolve, 50_000))
+        return null
+      }
+      // No visit asks again in this test.
+      let endVisit = (_: { settled: boolean }) => {}
+      dormancy.onVisit = () => new Promise((resolve) => (endVisit = resolve))
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      const { __testing } = await import('../worker')
+      // Another question is asked meanwhile, and its answer is the later one.
+      dormancy.deadlineAt = new Date(Date.now() + 10 * 60_000)
+      await __testing.recordClockWork('ws_idle')
+      await vi.advanceTimersByTimeAsync(55_000)
+      expect(handle.loops()).toEqual([])
+      await vi.advanceTimersByTimeAsync(6 * 60_000)
+      expect(handle.loops()).toEqual(['ws_idle'])
+      endVisit({ settled: true })
+    })
+
+    it('wakes a workspace that does not answer, and goes on to the others', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs'), idle('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+      }
+      let hang = true
+      dormancy.onDeadline = () => {
+        const never = hang
+        hang = false
+        return never ? new Promise(() => {}) : Promise.resolve(null)
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(handle.loops()).toEqual(['ws_hangs'])
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(dormancy.asked!.map((a) => a.workspaceKey)).toContain('ws_idle')
+    })
+
+    it('does not ask again while an unanswered question still waits', async () => {
+      vi.useFakeTimers()
+      let end = () => {}
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        asked: [],
+        onDeadline: () => new Promise((resolve) => (end = () => resolve(null))),
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(30 * 60_000)
+      expect(dormancy.asked).toHaveLength(1)
+      expect(handle.loops()).toEqual(['ws_hangs'])
+      // Once it ends the workspace is asked again, and parked.
+      dormancy.onDeadline = undefined
+      end()
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(dormancy.asked!.length).toBeGreaterThan(1)
+      expect(handle.loops()).toEqual([])
+    })
+
+    it('stops at once while a workspace does not answer', async () => {
+      vi.useFakeTimers()
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_hangs')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        onDeadline: () => new Promise(() => {}),
+      }
+      const booted = await bootJobWorker({ claimed: 0 }, dormancy)
+      await booted.stop()
     })
 
     it('keeps an idle workspace awake while work falls due within a refresh pass', async () => {
