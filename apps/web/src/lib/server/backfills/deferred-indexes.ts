@@ -27,6 +27,7 @@
  */
 import postgres from 'postgres'
 import { sql } from 'drizzle-orm'
+import { config } from '@/lib/server/config'
 import {
   db,
   DEFERRED_INDEX_SPECS,
@@ -36,7 +37,9 @@ import {
 import { logger } from '@/lib/server/logger'
 import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { enqueueJob, findJobByDedupeKey } from '@/lib/server/jobs/job-queue'
-import { directConnection } from '@/lib/server/workspaces/pool-cache'
+import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { openWorkspaceDirectPool } from '@/lib/server/workspaces/pool-cache'
+import { requireWorkspaceScope } from '@/lib/server/workspaces/workspace-context'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
 import { DURABLE_KV_TTL_SECONDS, maxAttemptsOf } from './batched'
 
@@ -203,15 +206,21 @@ export async function deferredIndexBuildDue(): Promise<boolean> {
   return false
 }
 
+async function openIndexBuildConnection() {
+  if (isPooledTenancy()) {
+    return openWorkspaceDirectPool(requireWorkspaceScope().workspace, { indexBuild: true })
+  }
+  const direct = postgres(config.databaseUrl, { max: 1, connect_timeout: 15, onnotice: () => {} })
+  return { sql: direct, close: () => direct.end({ timeout: 5 }).catch(() => {}) }
+}
+
 /**
  * Build one background index on a connection of its own to this workspace's
  * database, dropping an invalid copy first. A second build of a valid index
  * changes nothing.
  */
 export async function buildDeferredIndex(spec: ConcurrentIndexSpec): Promise<void> {
-  // One connection of its own, closed after the build.
-  const { url, password } = await directConnection()
-  const direct = postgres(url, { max: 1, connect_timeout: 15, password, onnotice: () => {} })
+  const { sql: direct, close } = await openIndexBuildConnection()
   try {
     await ensureConcurrentIndexes(direct, [spec], (event) => {
       if (event.phase === 'start') {
@@ -236,6 +245,6 @@ export async function buildDeferredIndex(spec: ConcurrentIndexSpec): Promise<voi
       throw new Error(`${spec.name} is still being built by another session`)
     }
   } finally {
-    await direct.end({ timeout: 5 }).catch(() => {})
+    await close()
   }
 }

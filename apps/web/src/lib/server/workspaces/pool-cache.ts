@@ -50,10 +50,8 @@ import {
 } from './fingerprint'
 import { openWorkspaceSecret } from './vendor/fleet-secrets'
 import type { WorkspaceDescriptor } from './registry'
-import { isPooledTenancy } from './mode'
 import { fleetDatabaseHostRefusal, fleetId } from './fleet-id'
 import { directoryActive, directoryFetchedAt, directoryWorkspace } from './directory'
-import { getWorkspaceScope } from './workspace-context'
 import { clearWorkspaceSecretsCache, resolveWorkspaceSecrets } from './workspace-secrets'
 import { parseSecretRef, redactRef, withPassword } from './vendor/secret-ref'
 import type { ResolvedWorkspaceSecrets } from './vendor/workspace-secret-resolution'
@@ -291,32 +289,6 @@ export async function resolveWorkspacePassword(workspace: WorkspaceDescriptor): 
   return resolvePassword(workspace)
 }
 
-/**
- * The direct DSN for the active workspace, for a connection that must not go
- * through a transaction-mode pooler: a `LISTEN`, or a `CREATE INDEX
- * CONCURRENTLY` that can take minutes.
- *
- * Single-workspace installs use `DATABASE_URL`, which for a self-hosted
- * deployment already is a direct session-mode connection. Pooled installs must
- * reach for the registry's `directUrl`: the pooled URL would register a LISTEN
- * and deliver nothing.
- */
-export async function directConnection(): Promise<{
-  url: string
-  password?: () => Promise<string>
-}> {
-  if (!isPooledTenancy()) return { url: config.databaseUrl }
-  const scope = getWorkspaceScope()
-  if (!scope) {
-    throw new Error(
-      'a direct connection requires a workspace scope under QUACKBACK_TENANCY=pooled: ' +
-        "it is built from this workspace's direct DSN."
-    )
-  }
-  const workspace = scope.workspace
-  return { url: workspace.database.directUrl, password: () => resolveWorkspacePassword(workspace) }
-}
-
 /** The code a refusal by {@link assertFleetDatabaseHost} carries. */
 export const FLEET_DATABASE_HOST_REFUSAL_CODE = 'database_host_not_in_fleet'
 
@@ -531,11 +503,19 @@ export interface DirectWorkspacePool {
 
 export async function openWorkspaceDirectPool(
   workspace: WorkspaceDescriptor,
-  opts: { max?: number } = {}
+  opts: { max?: number } | { indexBuild: true } = {}
 ): Promise<DirectWorkspacePool> {
   assertFleetDatabaseHost(workspace)
-  const sql = postgres(workspace.database.directUrl, {
-    max: opts.max ?? 1,
+  const build = 'indexBuild' in opts
+  const sql: postgres.Sql = postgres(workspace.database.directUrl, {
+    max: build ? 1 : (opts.max ?? 1),
+    // A build stays on the verified session. If it disconnects, the job
+    // retries from verification instead of continuing on a replacement.
+    ...(build && {
+      max_lifetime: 0,
+      query_timeout: 0,
+      onclose: () => void close(),
+    }),
     // An always-warm tier: letting the connection lapse would pay a reconnect on
     // every wake, and the whole point of the doorbell is that work starts now.
     idle_timeout: 0,
@@ -546,20 +526,21 @@ export async function openWorkspaceDirectPool(
     password: () => resolvePassword(workspace),
     onnotice: () => {},
   })
+  function close(): Promise<void> {
+    return sql.end({ timeout: 5 }).catch(() => {})
+  }
   try {
     const secrets = await verifyWorkspaceDatabase(workspace, sql)
+    // A concurrent build can wait minutes for older snapshots to finish.
+    if (build) await sql`SET statement_timeout = 0`
     return {
       sql,
       db: createDbFromSql(sql, { logger: countingQueryLogger }),
       secrets,
-      close: () =>
-        sql
-          .end({ timeout: 5 })
-          .then(() => undefined)
-          .catch(() => undefined),
+      close,
     }
   } catch (err) {
-    await sql.end({ timeout: 5 }).catch(() => {})
+    await close()
     throw err
   }
 }
