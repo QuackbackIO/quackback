@@ -448,7 +448,7 @@ export function WidgetShell({
                 : undefined
             }
           >
-            <div className="flex">
+            <div className="flex flex-wrap">
               {tabsToShow.map((tab) => {
                 const cfg = TAB_CONFIG.find((c) => c.tab === tab)
                 if (!cfg) return null

@@ -62,7 +62,7 @@ import {
 import { currentOwnerSql } from '@/lib/server/policy/current-owner'
 import type { ScopedRow } from '@/lib/server/policy/row-scope'
 import type { HookTarget, EmailTarget, NoteMentionEmailConfig } from './hook-types'
-import { truncate } from './hook-utils'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import {
   commentPlainText,
   markdownToEmailText,
@@ -777,7 +777,7 @@ async function buildEmailEventConfig(
       postTitle: post.title,
       postUrl: `${buildPostUrl(origins, post)}#comment-${comment.id}`,
       commenterName: await feedbackCommenterName(event.actor, comment),
-      commentPreview: truncate(commentPlainText(comment), 200),
+      commentPreview: firstCharacters(commentPlainText(comment), 200, '...'),
       isTeamMember: await isActorTeamMember(event.actor),
       ...fileLinksConfig(emailFileLinks(comment.attachments, origins)),
     }
@@ -835,7 +835,7 @@ async function buildNotificationConfig(
       postUrl: `${buildPostUrl(origins, post)}#comment-${comment.id}`,
       commentId: comment.id,
       commenterName: await feedbackCommenterName(event.actor, comment),
-      commentPreview: truncate(commentPlainText(comment), 200),
+      commentPreview: firstCharacters(commentPlainText(comment), 200, '...'),
       isTeamMember: await isActorTeamMember(event.actor),
     }
   }
@@ -1646,7 +1646,7 @@ export async function getTicketRepliedTargets(event: EventData): Promise<HookTar
       title,
       authorName: authorName ?? (senderType === 'visitor' ? 'The requester' : 'A teammate'),
       ...(requesterAuthorName && requesterAuthorName !== authorName ? { requesterAuthorName } : {}),
-      preview: truncate(mentionDirectivesToText(content), 140),
+      preview: firstCharacters(mentionDirectivesToText(content), 140, '...'),
       requesterPrincipalId: requesterPrincipalId ?? null,
     },
   }
@@ -1726,7 +1726,7 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       ticketId: ticket.id,
       title,
       authorName: authorName ?? 'A teammate',
-      preview: truncate(mentionDirectivesToText(commentPlainText(note)), 140),
+      preview: firstCharacters(mentionDirectivesToText(commentPlainText(note)), 140, '...'),
     },
   }
 }
@@ -1833,7 +1833,7 @@ export async function getMessageCreatedTargets(event: EventData): Promise<HookTa
     config: {
       conversationId: event.data.conversation.id,
       authorName,
-      preview: truncate(event.data.message.content, 140),
+      preview: firstCharacters(event.data.message.content, 140, '...'),
       isFirstMessage: event.data.isFirstMessage,
       // A customer message that leaves the conversation closed (a button tap
       // on a block posted after the close) never reaches an open inbox, so

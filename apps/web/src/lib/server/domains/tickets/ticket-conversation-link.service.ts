@@ -248,7 +248,7 @@ export async function stageWorkflowConversion(
     async publish() {
       // stageSystemMessage handles disconnected clients. Like the notice,
       // first-response sync is best effort once the pair has committed.
-      publishNotice()
+      await publishNotice()
       await syncPair(ticketId, conversationId)
       log.info(
         { ticket_id: ticketId, conversation_id: conversationId, ticket_type: currentTicket.type },

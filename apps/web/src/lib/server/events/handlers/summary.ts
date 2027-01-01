@@ -7,6 +7,7 @@
 
 import type { HookHandler, HookResult } from '../hook-types'
 import type { EventData } from '../types'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { generateAndSavePostSummary } from '@/lib/server/domains/summary/summary.service'
 import type { PostId } from '@quackback/ids'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
@@ -28,7 +29,7 @@ export const summaryHook: HookHandler = {
       if (err instanceof TierLimitError) {
         log.info({ err, post_id: postId }, 'summary skipped: ai budget unavailable')
       } else {
-        log.error({ err, post_id: postId }, 'summary hook failed')
+        log.error({ ai_error: safeAiError(err), post_id: postId }, 'summary hook failed')
       }
     }
 

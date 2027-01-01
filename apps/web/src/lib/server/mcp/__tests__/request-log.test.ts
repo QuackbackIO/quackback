@@ -108,6 +108,17 @@ describe('summarizeMcpRequest', () => {
 describe('logMcpRequest', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('keeps bound values out of the request log without changing the response', async () => {
+    const message = 'Failed query: select $1\nparams: private-9fb4'
+    const response = json({ error: { message } }, 500)
+    await logMcpRequest({ methods: [], tools: [] }, response, Date.now())
+    expect(log.error).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'Failed query: select $1' }),
+      'mcp request'
+    )
+    expect(await response.json()).toEqual({ error: { message } })
+  })
+
   it('records why a request was refused', async () => {
     await logMcpRequest(
       { methods: ['server/discover'], tools: [], protocolVersion: '2026-07-28' },

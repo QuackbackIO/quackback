@@ -9,6 +9,9 @@
  * set-attribute.service.test.ts).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockIsFeatureEnabled = vi.fn()
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
@@ -508,6 +511,8 @@ describe('classifyConversationAttributes: happy path', () => {
     await expect(
       classifyConversationAttributes(conversationId, { trigger: 'handoff' })
     ).resolves.toEqual([])
+    expect(lines.join()).toContain('attribute classification failed')
+    expect(lines.join()).not.toContain('upstream error')
   })
 
   it('uses the bounded Quinn actor identity as the note author', async () => {

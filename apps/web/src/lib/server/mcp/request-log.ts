@@ -6,6 +6,7 @@
  * It records names and outcomes only. Never tool arguments, results, tokens or
  * request bodies: those can hold customer text and credentials.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { logger } from '@/lib/server/logger'
 
 /** The `_meta` key a 2026-07-28 client identifies itself with on every request. */
@@ -99,7 +100,7 @@ function errorMessageOf(body: unknown): string | undefined {
     )
     .filter((m): m is string => Boolean(m))
   if (messages.length === 0) return undefined
-  const joined = messages.join(' | ')
+  const joined = messages.map((message) => errorMessageForLog(message)).join(' | ')
   return joined.length > MAX_ERROR_LENGTH ? `${joined.slice(0, MAX_ERROR_LENGTH)}…` : joined
 }
 
