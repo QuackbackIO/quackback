@@ -63,7 +63,7 @@ import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
-import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import { hasLinkedCustomerTicketSql, pairTicketWatchedBySql } from '@/lib/server/messages/pair-link'
 import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
@@ -1392,6 +1392,9 @@ export interface ConversationListFilter extends CursorPolicy {
    *  standalone ticket rows from the ticket branch. Never set by the plain
    *  conversation scopes (their rows are unrestricted). */
   hasLinkedCustomerTicket?: boolean
+  /** The inbox's Watching view: only pairs whose customer ticket this
+   *  principal watches (see `pairTicketWatchedBySql`). */
+  pairTicketWatchedBy?: PrincipalId
   /** "Spam" view: only conversations ended as spam. Spam-ended threads are
    *  excluded from every other list (the triage facets, queues, and searches
    *  must never surface them) — this flag is the one opt-in that lists them. */
@@ -2086,6 +2089,9 @@ export async function listConversationsForAgent(
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
         filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
+        filter.pairTicketWatchedBy
+          ? pairTicketWatchedBySql(filter.pairTicketWatchedBy, actor)
+          : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
         mentionTimes

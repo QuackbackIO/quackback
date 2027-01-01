@@ -28,6 +28,7 @@ import {
   getTicketRepliedTargets,
   getTicketNoteAddedTargets,
   getTicketExternalStatusChangedTargets,
+  getTicketSubscriberAddedTargets,
   getMessageCreatedTargets,
   getTicketCreatedEmailTargets,
   getTicketRepliedEmailTargets,
@@ -74,6 +75,7 @@ const BELL_BUILDERS: Record<string, BellBuilder> = {
   'ticket.replied': getTicketRepliedTargets,
   'ticket.note_added': getTicketNoteAddedTargets,
   'ticket.external_status_changed': getTicketExternalStatusChangedTargets,
+  'ticket.subscriber_added': getTicketSubscriberAddedTargets,
   'message.created': getMessageCreatedTargets,
 }
 

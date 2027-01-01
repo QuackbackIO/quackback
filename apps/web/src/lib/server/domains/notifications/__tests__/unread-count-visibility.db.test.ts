@@ -253,6 +253,27 @@ describe.skipIf(!fixture.available)('unread badge visibility (real DB)', () => {
     expect(await titles(actor)).toEqual([])
   })
 
+  it('shows a watcher bell to the teammate who was added, for as long as they can see the ticket', async () => {
+    const { seedTicket } = await import('@/lib/server/__tests__/scope-seed')
+    const ticket = await seedTicket({ requester: me, assignee: me })
+    await testDb.insert(inAppNotifications).values({
+      principalId: me,
+      type: 'ticket_subscriber_added',
+      title: 'Added as a watcher',
+      metadata: { ticketId: ticket.id, audience: 'admin' },
+    })
+    const member: Actor = {
+      ...actor,
+      role: 'member',
+      permissions: new Set([PERMISSIONS.TICKET_VIEW]),
+    }
+    expect(await getUnreadCount(me, member)).toBe(3)
+    // Being the requester does not open a teammate's bell.
+    expect(await getUnreadCount(me, actor)).toBe(2)
+    await testDb.update(tickets).set({ assigneePrincipalId: null }).where(eq(tickets.id, ticket.id))
+    expect(await getUnreadCount(me, member)).toBe(2)
+  })
+
   it('rechecks both the entry segment and its category on each changelog read', async () => {
     const id = createId('changelog')
     const segment = createId('segment')

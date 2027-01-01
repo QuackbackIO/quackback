@@ -477,7 +477,14 @@ async function sendViaPairConversation(
   return { message, ticket: await finishRedirectedMessage(ticket, message, !!opts.agentReply) }
 }
 
-/** A visitor reply written straight on the pair's conversation. */
+/**
+ * A visitor reply written straight on the pair's conversation (the widget,
+ * the portal Messages thread, an email reply to the conversation's address).
+ * Bumps `tickets.updatedAt` (listMyTickets orders by it), makes the requester
+ * who replied a watcher again (reason 'requester', as appendRequesterReply
+ * does; an existing row and its mute are left alone), then signals
+ * `ticket.replied`.
+ */
 export async function emitPairTicketReplied(
   conversationId: ConversationId,
   actor: Actor,
@@ -488,6 +495,13 @@ export async function emitPairTicketReplied(
   const updatedAt = new Date(message.createdAt)
   await db.update(tickets).set({ updatedAt }).where(eq(tickets.id, ticketId))
   const ticket = { ...(await loadTicketOr404(ticketId)), updatedAt }
+  if (
+    message.senderType === 'visitor' &&
+    ticket.requesterPrincipalId &&
+    actor.principalId === ticket.requesterPrincipalId
+  ) {
+    await safeSubscribeToTicket(ticket.requesterPrincipalId, ticketId, 'requester')
+  }
   await emitTicketReplied(actor, ticket, message)
 }
 

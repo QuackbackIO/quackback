@@ -19,7 +19,9 @@ import {
   conversations,
   tickets,
   ticketConversations,
+  ticketSubscriptions,
 } from '@/lib/server/db'
+import type { PrincipalId } from '@quackback/ids'
 
 // The interactive UI can signal that an inaccessible pair exists so an
 // agent won't create another ticket. REST summaries and counts only report
@@ -43,6 +45,23 @@ export function hasLinkedCustomerTicketSql(actor: Actor) {
     INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
+  )`
+}
+
+/**
+ * "This conversation is a pair whose customer ticket `principalId` watches"
+ * (a ticket_subscriptions row, muted or not): the conversation branch of the
+ * inbox's Watching view, where a watched pair lists as its conversation row
+ * just as it does under the other Tickets-section scopes.
+ */
+export function pairTicketWatchedBySql(principalId: PrincipalId, actor: Actor) {
+  return sql`EXISTS (
+    SELECT 1 FROM ${ticketConversations} tc
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
+    INNER JOIN ${ticketSubscriptions} ON ${ticketSubscriptions.ticketId} = tc.ticket_id
+    WHERE tc.conversation_id = ${conversations.id}
+      AND tc.ticket_type = 'customer'
+      AND ${eq(ticketSubscriptions.principalId, principalId)}
   )`
 }
 

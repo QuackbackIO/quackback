@@ -47,6 +47,8 @@ export interface TicketWatcher {
   displayName: string | null
   avatarUrl: string | null
   role: string
+  /** A teammate today (admin/member user); false for the requester. */
+  isTeamMember: boolean
 }
 
 interface SubscribeOptions {
@@ -64,20 +66,23 @@ function notMuted() {
 
 /**
  * Subscribe a principal to a ticket (idempotent — an existing row, muted or
- * not, is left untouched, so the first reason wins).
+ * not, is left untouched, so the first reason wins). Resolves whether a row
+ * was added, so a caller announces only a watch that is actually new.
  */
 export async function subscribeToTicket(
   principalId: PrincipalId,
   ticketId: TicketId,
   reason: TicketSubscriptionReason,
   options?: SubscribeOptions
-): Promise<void> {
+): Promise<boolean> {
   log.debug({ ticket_id: ticketId, principal_id: principalId, reason }, 'subscribe to ticket')
   const executor = options?.tx ?? db
-  await executor
+  const inserted = await executor
     .insert(ticketSubscriptions)
     .values({ ticketId, principalId, reason })
     .onConflictDoNothing()
+    .returning({ id: ticketSubscriptions.id })
+  return inserted.length > 0
 }
 
 /**
@@ -100,13 +105,16 @@ export async function safeSubscribeToTicket(
   }
 }
 
-/** Unsubscribe a principal from a ticket (row delete). */
+/**
+ * Unsubscribe a principal from a ticket (row delete). Resolves the removed
+ * row's reason, or null when the principal wasn't watching.
+ */
 export async function unsubscribeFromTicket(
   principalId: PrincipalId,
   ticketId: TicketId
-): Promise<void> {
+): Promise<TicketSubscriptionReason | null> {
   log.debug({ ticket_id: ticketId, principal_id: principalId }, 'unsubscribe from ticket')
-  await db
+  const [removed] = await db
     .delete(ticketSubscriptions)
     .where(
       and(
@@ -114,6 +122,8 @@ export async function unsubscribeFromTicket(
         eq(ticketSubscriptions.ticketId, ticketId)
       )
     )
+    .returning({ reason: ticketSubscriptions.reason })
+  return (removed?.reason as TicketSubscriptionReason | undefined) ?? null
 }
 
 /** Set or clear a subscription's mute (no-ops when the principal isn't watching). */
@@ -272,12 +282,13 @@ export async function listEligibleTicketWatcherIds(ticketId: TicketId): Promise<
  * Admin-added watcher (reason 'manual'): the target must be a team member —
  * requesters watch through their own portal toggle, and adding an arbitrary
  * end user would let an agent point ticket notifications at someone with no
- * relationship to the ticket.
+ * relationship to the ticket. Resolves whether they are newly watching. Callers
+ * go through ticket-watchers.service, which also announces the change.
  */
 export async function addManualTicketWatcher(
   targetPrincipalId: PrincipalId,
   ticketId: TicketId
-): Promise<void> {
+): Promise<boolean> {
   const [target] = await db
     .select({
       id: principal.id,
@@ -301,7 +312,7 @@ export async function addManualTicketWatcher(
       'Can only add active team members who can view this ticket'
     )
   }
-  await subscribeToTicket(targetPrincipalId, ticketId, 'manual')
+  return subscribeToTicket(targetPrincipalId, ticketId, 'manual')
 }
 
 /** Full watcher list (principal join) for the admin watch control. */
@@ -314,10 +325,15 @@ export async function listTicketWatchers(ticketId: TicketId): Promise<TicketWatc
       displayName: principal.displayName,
       avatarUrl: principal.avatarUrl,
       role: principal.role,
+      type: principal.type,
     })
     .from(ticketSubscriptions)
     .innerJoin(principal, eq(ticketSubscriptions.principalId, principal.id))
     .where(eq(ticketSubscriptions.ticketId, ticketId))
     .orderBy(ticketSubscriptions.createdAt)
-  return rows.map((r) => ({ ...r, reason: r.reason as TicketSubscriptionReason }))
+  return rows.map(({ type, ...r }) => ({
+    ...r,
+    reason: r.reason as TicketSubscriptionReason,
+    isTeamMember: type === 'user' && isTeamMember(r.role),
+  }))
 }

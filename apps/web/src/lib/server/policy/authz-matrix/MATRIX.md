@@ -1645,7 +1645,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-69 tools. "Team" = requires an admin/member role in addition to the scope.
+74 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1653,6 +1653,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | add_comment | write:feedback | · |
 | add_status_incident_update | write:feedback | ✓ |
 | add_ticket_note | write:chat | ✓ |
+| add_ticket_watcher | write:chat | ✓ |
 | create_article | write:article | ✓ |
 | create_changelog | write:changelog | ✓ |
 | create_knowledge_snippet | write:feedback | ✓ |
@@ -1683,6 +1684,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | list_knowledge_snippets | read:feedback | ✓ |
 | list_monitors | read:feedback | ✓ |
 | list_status_incidents | read:feedback | ✓ |
+| list_ticket_watchers | read:chat | ✓ |
 | list_tickets | read:chat | ✓ |
 | manage_category | write:article | ✓ |
 | merge_post | write:feedback | ✓ |
@@ -1690,6 +1692,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | post_status_incident | write:feedback | ✓ |
 | proxy_vote | write:feedback | ✓ |
 | react_to_comment | write:feedback | · |
+| remove_ticket_watcher | write:chat | ✓ |
 | reply_to_conversation | write:chat | ✓ |
 | reply_to_ticket | write:chat | ✓ |
 | restore_post | write:feedback | ✓ |
@@ -1708,6 +1711,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | triage_post | write:feedback | ✓ |
 | unlink_ticket | write:chat | ✓ |
 | unmerge_post | write:feedback | ✓ |
+| unwatch_ticket | write:chat | ✓ |
 | update_article | write:article | ✓ |
 | update_changelog | write:changelog | ✓ |
 | update_comment | write:feedback | · |
@@ -1717,6 +1721,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | upload_file | write:chat | ✓ |
 | upload_knowledge_document | write:feedback | ✓ |
 | vote_post | write:feedback | · |
+| watch_ticket | write:chat | ✓ |
 | widget_install_status | read:feedback | ✓ |
 
 ### MCP scope holdings by class

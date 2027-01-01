@@ -684,6 +684,24 @@ async function filterToTeamMembers(subscribers: Subscriber[]): Promise<Subscribe
 }
 
 /**
+ * Who did it, for a bell or an email that names them. Targets run on the event
+ * the outbox relays, which keeps the actor's type and id but not their name
+ * (to-legacy-event.ts), so a user actor's name is read from their principal.
+ * A service actor (a workflow, an API key) is an automation.
+ */
+async function actorNameOf(actor: EventActor, fallback: string): Promise<string> {
+  if (actor.displayName) return actor.displayName
+  if (actor.type === 'service') return 'An automation'
+  if (!actor.principalId) return fallback
+  const [row] = await db
+    .select({ displayName: principal.displayName })
+    .from(principal)
+    .where(eq(principal.id, actor.principalId as PrincipalId))
+    .limit(1)
+  return row?.displayName?.trim() || fallback
+}
+
+/**
  * Check if actor is a team member (non-user role).
  */
 async function isActorTeamMember(actor: EventActor): Promise<boolean> {
@@ -1726,6 +1744,39 @@ export async function getTicketNoteAddedTargets(event: EventData): Promise<HookT
       title,
       authorName: authorName ?? 'A teammate',
       preview: truncate(mentionDirectivesToText(commentPlainText(note)), 140),
+    },
+  }
+}
+
+/**
+ * Notification target for `ticket.subscriber_added`: the person a teammate
+ * added as a watcher, so they know why the ticket's bells start reaching them.
+ * Nobody hears about their own watch, so a self watch (actor = subscriber)
+ * bells no one. The add is teammate-only and checked against the teammate's
+ * view of the ticket when it is made; the role filter here keeps the bell on
+ * the team even for a row some later path writes for a customer.
+ */
+export async function getTicketSubscriberAddedTargets(
+  event: EventData
+): Promise<HookTarget | null> {
+  if (event.type !== 'ticket.subscriber_added') return null
+  const { ticket, title, subscriberPrincipalId } = event.data
+  if (subscriberPrincipalId === event.actor.principalId) return null
+
+  const [subscriber] = await db
+    .select({ type: principal.type, role: principal.role })
+    .from(principal)
+    .where(eq(principal.id, subscriberPrincipalId as PrincipalId))
+    .limit(1)
+  if (subscriber?.type !== 'user' || !isTeamMember(subscriber.role)) return null
+
+  return {
+    type: 'notification',
+    target: { principalIds: [subscriberPrincipalId as PrincipalId] },
+    config: {
+      ticketId: ticket.id,
+      title,
+      authorName: await actorNameOf(event.actor, 'A teammate'),
     },
   }
 }
