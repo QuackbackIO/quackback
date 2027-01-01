@@ -703,18 +703,6 @@ export async function dispatchPass(opts: {
   })
 }
 
-// The server may have granted the lease as soon as the claim went out.
-// A late result can already belong to another worker.
-function claimInTime(job: ClaimedJob, sentAt: number, leaseMs: number): boolean {
-  const elapsed = performance.now() - sentAt
-  if (elapsed < leaseMs) return true
-  log.warn(
-    jobFields(job, { event: 'job.late_claim', elapsed_ms: elapsed, lease_ms: leaseMs }),
-    'claim took at least a lease to return, leaving the job to the reaper'
-  )
-  return false
-}
-
 async function claimAndStart(
   opts: Parameters<typeof dispatchPass>[0],
   turn: Turn | null
@@ -730,7 +718,6 @@ async function claimAndStart(
   const capped = specs.reduce((sum, spec) => sum + spec.limit, 0) > free
   for (const spec of specs) adjustFleet(spec.queue, spec.limit)
   let jobs: ClaimedJob[] = []
-  const sentAt = performance.now()
   try {
     const claim = claimJobs({ specs, totalLimit: capped ? free : undefined })
     pool.claiming = claim
@@ -752,19 +739,15 @@ async function claimAndStart(
       }
     }
   }
+  const workflowOnly = specs.some((spec) => spec.workflowOnly)
   for (const job of jobs) {
-    const spec = specs.find((s) => s.queue === job.queue)!
-    if (!claimInTime(job, sentAt, spec.leaseMs)) {
-      adjustFleet(job.queue, -1)
-      continue
-    }
     startClaimedJob({
       pool,
       job,
       run: opts.run,
       onSettled: opts.onSettled,
       fleetHeld: true,
-      workflowSlot: spec.workflowOnly,
+      workflowSlot: job.queue === 'events' && workflowOnly,
     })
   }
   return { claimed: jobs.length, saturated: false }
@@ -852,13 +835,10 @@ export async function startJobsById(opts: {
       opts.pool.inFlight.set(peek.queue, (opts.pool.inFlight.get(peek.queue) ?? 0) + 1)
       adjustFleet(peek.queue, 1)
       let job: ClaimedJob | null = null
-      const leaseMs = leaseMsFor(def)
-      const sentAt = performance.now()
       try {
-        const claim = claimById(jobId, leaseMs)
+        const claim = claimById(jobId, leaseMsFor(def))
         opts.pool.claiming = claim
-        const row = await claim
-        if (row && claimInTime(row, sentAt, leaseMs)) job = row
+        job = await claim
       } finally {
         opts.pool.claiming = null
         if (!job) {

@@ -80,11 +80,6 @@ run refuses to report a pass if the control does not fire.
 
 ## 3. The fencing token
 
-Before starting a handler, the runner checks how much time has passed
-since it sent the claim. If a full lease has passed, the runner logs
-`job.late_claim` and leaves the row to the reaper. This check uses a
-monotonic clock and each queue's own lease, including in a mixed batch.
-
 Every write after the claim is guarded by `lease_token`. A process that stalls
 past its lease, has its job reaped, then resumes and reports success updates zero
 rows and is told its lease was lost. Without the token it would overwrite
@@ -558,7 +553,6 @@ only (`job_id`, `dedupe_key`, `attempt`, `max_attempts`, `duration_ms`).
 | `job.loop_stopped`   | info         | `job loop stopped`       | that loop drained (workspace left, or shutdown)   |
 | `job.worker_started` | info         | `job worker started (…)` | worker process has loops running                  |
 | `job.worker_stopped` | info         | `job worker stopped`     | worker process drained the loops                  |
-| `job.late_claim`     | warn         | `claim took at least …`  | a claim result arrived after a full lease         |
 | `job.lease_expired`  | warn / error | `expired lease …`        | reaper requeued or terminally failed a dead lease |
 
 `outcome` on a finish/fail line is `succeeded`, `failed`, `retrying`, or

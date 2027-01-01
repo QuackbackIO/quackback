@@ -630,11 +630,14 @@ function isParked(workspaceKey: string): boolean {
  * Upkeep that is still pending is not such work: the lane comes back for it,
  * and waking the loop for a retry is what the visit is there to avoid.
  */
-async function recordClockWork(workspaceKey: string): Promise<void> {
+async function recordClockWork(
+  workspaceKey: string,
+  exceptQueues: readonly string[] = UPKEEP_QUEUES
+): Promise<void> {
   if (!running || !isParked(workspaceKey)) return
   const question = Symbol(workspaceKey)
   clockQuestions.set(workspaceKey, question)
-  const clock = await probeClockWork(workspaceKey, Date.now(), UPKEEP_QUEUES)
+  const clock = await probeClockWork(workspaceKey, Date.now(), exceptQueues)
   const recorded = await withLoopSet(() => {
     if (!running || !isParked(workspaceKey) || clockQuestions.get(workspaceKey) !== question)
       return false
@@ -673,7 +676,8 @@ function retireLoop(loop: WorkspaceLoop): void {
     drainingLoops.delete(workspaceKey)
     const replacement = loops.get(workspaceKey)
     if (replacement) replacement.nudge()
-    else void recordClockWork(workspaceKey)
+    // With upkeep, as when it was parked: a retry its loop left is not in the visit lane.
+    else void recordClockWork(workspaceKey, [])
   })
 }
 
@@ -858,7 +862,7 @@ export async function startJobWorker(): Promise<void> {
 
   clockLane = createClockLane({
     isParked,
-    ask: recordClockWork,
+    ask: (workspaceKey) => recordClockWork(workspaceKey),
     onAnswered: () => visitLane?.recheck(),
   })
   visitLane = createParkedVisitLane({

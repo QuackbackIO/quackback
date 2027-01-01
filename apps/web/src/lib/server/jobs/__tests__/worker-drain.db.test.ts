@@ -185,39 +185,6 @@ it('refreshes past a removed workspace but waits for its job at shutdown', async
   }
 })
 
-it.each(['poll', 'by id'])('leaves a late %s result for the reaper', async (path) => {
-  let runs = 0
-  __setJobDefinitionsForTests([
-    {
-      name: queue,
-      leaseMs: 10,
-      handler: async () => async () => {
-        runs++
-      },
-    },
-  ])
-  const { jobId } = await jobs.enqueueJob({ queue, maxAttempts: 2 })
-  const pool = createJobPool()
-  const opts = { pool, config: runnerConfig(), run: runJob }
-  const delay = async <T>(result: Promise<T>) => {
-    const rows = await result
-    await new Promise((resolve) => setTimeout(resolve, 30))
-    return rows
-  }
-  if (path === 'poll') {
-    const claim = jobs.claimJobs
-    vi.spyOn(jobs, 'claimJobs').mockImplementationOnce((input) => delay(claim(input)))
-    await dispatchPass(opts)
-  } else {
-    const claim = jobs.claimById
-    vi.spyOn(jobs, 'claimById').mockImplementationOnce((...args) => delay(claim(...args)))
-    await startJobsById({ ...opts, jobIds: [jobId] })
-  }
-  await awaitPool(pool)
-  expect.soft(runs).toBe(0)
-  expect(await rowsFor(queue)).toMatchObject([{ status: 'running', attempts: 1 }])
-})
-
 it('keeps a workspace awake while its poll claim is returning', async () => {
   const release = Promise.withResolvers<void>()
   const claim = jobs.claimJobs

@@ -784,6 +784,28 @@ describe('pooled job worker', () => {
       await booted.stop()
     })
 
+    it('wakes for an upkeep retry its loop left, once the month has been visited', async () => {
+      vi.useFakeTimers()
+      const dormancy: DormancyPlan = {
+        workspaces: [idle('ws_idle')],
+        pendingJobAt: null,
+        deadlineAt: null,
+        visits: [],
+      }
+      handle = await bootJobWorker({ claimed: 0 }, dormancy)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(dormancy.visits).toHaveLength(1)
+
+      await handle.wake('ws_idle')
+      dormancy.pendingUpkeepAt = new Date(Date.now() + 15 * 60_000)
+      await handle.refresh()
+      await handle.refresh()
+      expect(handle.loops()).toEqual([])
+      await vi.advanceTimersByTimeAsync(12 * 60_000)
+      expect(handle.loops()).toEqual(['ws_idle'])
+      expect(dormancy.visits).toHaveLength(1)
+    })
+
     it('keeps an idle workspace awake while work falls due within a refresh pass', async () => {
       vi.useFakeTimers()
       const dormancy: DormancyPlan = {
