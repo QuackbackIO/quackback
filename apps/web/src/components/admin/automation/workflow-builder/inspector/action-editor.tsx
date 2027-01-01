@@ -338,6 +338,18 @@ export function ActionEditor({
         </Field>
       )}
 
+      {action.type === 'add_ticket_watcher' && (
+        <Field label={t(A.teammate)}>
+          <EntitySelect
+            value={action.principalId}
+            placeholder={t(A.chooseTeammate)}
+            items={members}
+            onChange={(principalId) => onChange({ ...action, principalId })}
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(A.ticketWatcherHint)}</p>
+        </Field>
+      )}
+
       {action.type === 'convert_to_ticket' && (
         <Field label={t(A.ticketType)}>
           <EntitySelect

@@ -296,6 +296,34 @@ const ADMIN_CHANGE_EVENTS: Record<
       defaultMessage: 'Notification channel removed',
     },
   },
+  'integration.destination.added': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationDestinationAdded',
+      defaultMessage: 'Repository added',
+    },
+  },
+  'integration.destination.removed': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationDestinationRemoved',
+      defaultMessage: 'Repository removed',
+    },
+  },
+  'integration.user_mapping.added': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationUserMappingAdded',
+      defaultMessage: 'Account matched',
+    },
+  },
+  'integration.user_mapping.removed': {
+    group: 'integrations',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.integrationUserMappingRemoved',
+      defaultMessage: 'Account match removed',
+    },
+  },
   'platform_credentials.saved': {
     group: 'credentials',
     label: {

@@ -11,7 +11,8 @@ export async function applySyncedPostStatus(
   postId: PostId,
   rules: StatusRule[],
   principalId: PrincipalId,
-  external: Record<string, unknown> & { externalStatus: string }
+  external: Record<string, unknown> & { externalStatus: string },
+  fallbackStatus?: string
 ) {
   const [post] = await tx.select().from(posts).where(eq(posts.id, postId)).for('no key update')
   if (!post || post.deletedAt) throw new Error('Post unavailable')
@@ -19,7 +20,7 @@ export async function applySyncedPostStatus(
     .insert(postActivity)
     .values({ postId, principalId, type: 'external.status_changed', metadata: external })
   // Match under the post lock. The post can move boards while a receipt is queued.
-  const rule = inboundStatusRule(rules, external.externalStatus, post.boardId)
+  const rule = inboundStatusRule(rules, external.externalStatus, post.boardId, fallbackStatus)
   if (!rule || rule.postStatusId === post.statusId) return
   const statusId = rule.postStatusId as PostStatusId
   const [target, previous, board] = await Promise.all([
