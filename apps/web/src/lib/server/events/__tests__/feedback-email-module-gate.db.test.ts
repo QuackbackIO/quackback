@@ -40,6 +40,7 @@ import {
   getModerationDecisionTargets,
   getSubscriberTargets,
 } from '@/lib/server/events/targets'
+import { statusChangeCommentText } from '@/lib/server/domains/comments/comment.announce'
 import type { EventData } from '@/lib/server/events/types'
 
 const fixture = await createDbTestFixture()
@@ -103,6 +104,26 @@ describe.skipIf(!fixture.available)('feedback emails follow the Feedback product
     const off = await getSubscriberTargets(event, CONTEXT)
     expect(types(off)).toEqual(['notification'])
     expect(JSON.stringify(off)).toContain(ann.id)
+  })
+
+  it('keeps whole code points in status comments and both comment job payloads', async () => {
+    const { team, ref } = await seed()
+    const excerpt = 'a'.repeat(996) + '🦆'
+    const text = await statusChangeCommentText(
+      { principalId: team.id },
+      { content: excerpt + ' more' }
+    )
+    expect.soft(text.excerpt).toBe(excerpt + '...')
+    const prefix = 'a'.repeat(196) + '🦆'
+    const event = {
+      id: createId('event'),
+      type: 'comment.created',
+      timestamp: new Date().toISOString(),
+      actor: actorOf(team),
+      data: { post: ref, comment: { id: createId('post_comment'), content: prefix + ' more' } },
+    } as EventData
+    const targets = await getSubscriberTargets(event, CONTEXT)
+    expect(targets.map((t) => t.config.commentPreview)).toEqual([prefix + '...', prefix + '...'])
   })
 
   it('new comment: the bell stays, the email goes when Feedback is off', async () => {

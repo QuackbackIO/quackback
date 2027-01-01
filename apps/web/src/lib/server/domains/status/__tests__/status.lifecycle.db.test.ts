@@ -1127,7 +1127,7 @@ describe('status lifecycle (Postgres)', () => {
       ).rejects.toBeInstanceOf(ValidationError)
     })
 
-    it('adds history without touching uptime or service status', async () => {
+    it('adds history without touching the status log or service status', async () => {
       const api = await service('API')
       const start = new Date(Date.now() - 3 * HOUR)
       const logged = await createIncident(
@@ -1147,7 +1147,7 @@ describe('status lifecycle (Postgres)', () => {
       // Its summary is dated at the resolution, not at the moment it was logged.
       expect(logged.updates.map((u) => u.createdAt.getTime())).toEqual([start.getTime() + HOUR])
       expect(await statusOf(api)).toBe('operational')
-      // Uptime bars derive from this log; a backfill writes nothing to it.
+      // The uptime bars read a past incident from its own row, not from this log.
       expect(
         await testDb.query.statusComponentEvents.findMany({
           where: eq(statusComponentEvents.componentId, api),
