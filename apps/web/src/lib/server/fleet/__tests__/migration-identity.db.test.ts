@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import postgres from 'postgres'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, expectTypeOf, it, vi } from 'vitest'
 import { createDbFromSql } from '@quackback/db/client'
 import {
   BUNDLED_MIGRATIONS,
@@ -24,13 +24,33 @@ import type { WorkspaceDescriptor } from '@/lib/server/workspaces/registry'
 import { sealSecretKeyCanary } from '@/lib/server/workspaces/vendor/fleet-secrets'
 import { workspaceAppSecretVariable } from '@/lib/server/workspaces/vendor/workspace-secret-resolution'
 import { clearWorkspaceSecretsCache } from '@/lib/server/workspaces/workspace-secrets'
-import { migrateWorkspace, runReconcilePass } from '../migrator'
+import { type migrateDirect, migrateWorkspace, planWorkspace, runReconcilePass } from '../migrator'
 import { __setControlDbForTests, ensureSchemaStateRow } from '../schema-state'
 
 const listed: WorkspaceDescriptor[] = []
 vi.mock('@/lib/server/workspaces/resolver', () => ({
   listServedWorkspaces: async () => ({ workspaces: listed, refused: [], withheld: false }),
 }))
+
+const errors = vi.hoisted(() => [] as unknown[])
+vi.mock('@/lib/server/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/logger')>()
+  const logger = actual.createLogger({
+    level: 'error',
+    destination: { write: (line) => void errors.push(JSON.parse(line)) },
+  })
+  return { ...actual, logger }
+})
+
+function expectLogged(workspaceKey: string, err: object) {
+  expect(errors).toContainEqual(
+    expect.objectContaining({
+      component: 'fleet-migrator',
+      workspaceKey,
+      err: expect.objectContaining(err),
+    })
+  )
+}
 
 function database(label: string) {
   const own = claimOwnDatabase(label)
@@ -93,6 +113,7 @@ beforeAll(async () => {
 }, OWN_DATABASE_TIMEOUT_MS)
 
 beforeEach(async () => {
+  errors.length = 0
   vi.stubEnv('BASE_URL', 'http://localhost:3000')
   vi.stubEnv('SECRET_KEY', 'a'.repeat(64))
   vi.stubEnv('QUACKBACK_TENANT_SECRET_DB', decodeURIComponent(new URL(first.url).password))
@@ -115,6 +136,10 @@ afterAll(async () => {
   await dropOwnDatabase(second)
   await dropOwnDatabase(first)
 }, OWN_DATABASE_TIMEOUT_MS)
+
+it('requires a verifier for direct migrations', () => {
+  expectTypeOf<Parameters<typeof migrateDirect>[2]>().toExtend<{ verifyIdentity: unknown }>()
+})
 
 it('refuses checkout catch-up on another workspace before changing its ledger or schema', async () => {
   const before = await snapshot(b)
@@ -168,12 +193,71 @@ it('checks the migration session before truncating a gap or taking the lock', as
   expect((await migrateWorkspace(workspace(second))).code).toBe('healed_ledger_gap')
 })
 
+it('keeps an unavailable identity probe as a generic refusal for plans and runs', async () => {
+  await b`ALTER TABLE settings RENAME TO original_settings`
+  try {
+    await b`CREATE VIEW settings AS SELECT * FROM original_settings WHERE pg_terminate_backend(pg_backend_pid())`
+    const record = workspace(second)
+    const result = await migrateWorkspace(record)
+    expect(result.code).toBe('refused_identity')
+    expect(result.detail).toContain('identity_read_failed')
+    expect((await planWorkspace(record)).refusal).toBe(result.detail)
+  } finally {
+    await b`DROP VIEW IF EXISTS settings`
+    await b`ALTER TABLE original_settings RENAME TO settings`
+  }
+})
+
+it.each(['fleet', 'checkout', 'too many connections'])(
+  'treats an unavailable work connection as a migration failure (%s)',
+  async (scenario) => {
+    // Only the work session uses the search path from the direct URL.
+    const record = workspace(second)
+    const url = new URL(record.database.directUrl)
+    url.searchParams.set('search_path', 'unavailable,public')
+    record.database.directUrl = url.toString()
+    await b`CREATE SCHEMA unavailable`
+    try {
+      if (scenario === 'too many connections') {
+        await b`CREATE FUNCTION unavailable.busy() RETURNS boolean LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'test connection limit' USING ERRCODE = '53300'; END $$`
+        await b`CREATE VIEW unavailable.settings AS SELECT * FROM public.settings WHERE unavailable.busy()`
+      } else {
+        await b`CREATE VIEW unavailable.settings AS SELECT * FROM public.settings
+                WHERE pg_terminate_backend(pg_backend_pid())`
+      }
+      const before = await snapshot(b)
+      if (scenario === 'checkout') {
+        await expect(acquireWorkspacePool(record)).rejects.toMatchObject({
+          code: 'schema_below_floor',
+        })
+      } else {
+        const result = await migrateWorkspace(record)
+        expect(result.code).toBe('migration_failed')
+        expect(result.detail).toBe('The database was unavailable during migration')
+      }
+      expectLogged(second.name, {
+        code:
+          scenario === 'too many connections'
+            ? '53300'
+            : expect.stringMatching(/^(57P01|CONNECTION_CLOSED)$/),
+      })
+      expect(await snapshot(b)).toEqual(before)
+    } finally {
+      await b`DROP SCHEMA unavailable CASCADE`
+    }
+  }
+)
+
 it('refuses a current database belonging to another workspace', async () => {
   expect((await migrateWorkspace(workspace(second))).ok).toBe(true)
   await expectMigrated(b)
-  const result = await migrateWorkspace(workspace(first, second))
+  const record = workspace(first, second)
+  const plan = await planWorkspace(record)
+  const result = await migrateWorkspace(record)
   expect(result.code).toBe('refused_identity')
   expect(result.detail).toContain('self_reported_workspace_id_mismatch')
+  expect(plan.refusal).toBe(result.detail)
 })
 
 it('returns a refusal when the identity query cannot read the settings row', async () => {
@@ -183,6 +267,7 @@ it('returns a refusal when the identity query cannot read the settings row', asy
     const result = await migrateWorkspace(workspace(second))
     expect(result.code).toBe('refused_identity')
     expect(result.detail).toContain('identity_read_failed')
+    expectLogged(second.name, { code: '42703' })
     expect(await snapshot(b)).toEqual(before)
   } finally {
     await b`ALTER TABLE settings RENAME COLUMN unreadable_metadata TO metadata`
@@ -196,6 +281,7 @@ it('refuses a workspace whose key cannot be resolved', async () => {
   const result = await migrateWorkspace(record)
   expect(result.code).toBe('refused_identity')
   expect(result.detail).toContain('app_secret_unresolvable')
+  expectLogged(second.name, { code: 'app_secret_unresolvable' })
   expect(await snapshot(b)).toEqual(before)
 })
 
@@ -263,13 +349,17 @@ it('checks a metadata stamp on a schema predating the identity columns', async (
   }
 })
 
-it('records the refusal in the fleet pass and migrates the next workspace', async () => {
+it('records a preflight failure and a refusal, releases both leases and migrates the next workspace', async () => {
   // A workspace with a valid metadata stamp can still be served and migrated.
   const metadata = JSON.stringify({
     cloudTenant: { v: 1, workspaceKey: second.name, stampedAt: '2026-01-01' },
   })
   await b`UPDATE settings SET cloud_workspace_key = NULL, metadata = ${metadata}`
-  listed.push(workspace(first, second), workspace(second))
+  const missingPassword = workspace(first)
+  missingPassword.workspaceKey = 'missing_password'
+  missingPassword.database.credentialRef = 'env://QUACKBACK_TENANT_SECRET_MISSING'
+  vi.stubEnv('QUACKBACK_TENANT_SECRET_MISSING', undefined)
+  listed.push(missingPassword, workspace(first, second), workspace(second))
   await a`CREATE TABLE cp_tenant_registry (tenant_id text PRIMARY KEY)`
   await a.unsafe(readFileSync(join(__dirname, 'fixtures/0049_tenant_schema_state.sql'), 'utf8'))
   await a`ALTER TABLE cp_tenant_schema_state RENAME TO cp_workspace_schema_state`
@@ -284,17 +374,30 @@ it('records the refusal in the fleet pass and migrates the next workspace', asyn
     })
   }
   const pass = await runReconcilePass({ workerId: 'test', concurrency: 1 })
-  expect(pass.outcomes.map((o) => o.code)).toEqual(['refused_identity', 'reconciled'])
+  expect(pass.outcomes.map((o) => o.code)).toEqual([
+    'migration_failed',
+    'refused_identity',
+    'reconciled',
+  ])
+  const [failed] =
+    await a`SELECT status, lease_token, last_error FROM cp_workspace_schema_state WHERE workspace_key = ${missingPassword.workspaceKey}`
+  expect(failed).toMatchObject({ status: 'failed', lease_token: null })
+  expect(failed!.last_error).toContain('migration_failed')
+  expect(failed!.last_error).not.toContain('QUACKBACK_TENANT_SECRET_MISSING')
+  expectLogged(missingPassword.workspaceKey, {
+    message: expect.stringContaining('QUACKBACK_TENANT_SECRET_MISSING'),
+  })
   const [row] =
-    await a`SELECT status, current_version, last_error FROM cp_workspace_schema_state WHERE workspace_key = ${first.name}`
-  expect(row).toMatchObject({ status: 'failed', current_version: null })
+    await a`SELECT status, lease_token, current_version, last_error FROM cp_workspace_schema_state WHERE workspace_key = ${first.name}`
+  expect(row).toMatchObject({ status: 'failed', lease_token: null, current_version: null })
   expect(row!.last_error).toContain('self_reported_workspace_id_mismatch')
   await expectMigrated(b)
 })
 
-it.each(['checkout', 'wrong oid', 'existing data', 'empty'])(
+it.for(['checkout', 'wrong oid', 'existing data', 'empty', 'extension'])(
   'limits bootstrapping to empty fleet databases with matching placement (%s)',
-  async (scenario) => {
+  { timeout: OWN_DATABASE_TIMEOUT_MS },
+  async (scenario, { skip }) => {
     const own = database('migration_fresh')
     const admin = postgres(own.shared, { max: 1 })
     const sql = postgres(own.url, { max: 1 })
@@ -311,7 +414,10 @@ it.each(['checkout', 'wrong oid', 'existing data', 'empty'])(
       }
       if (scenario === 'wrong oid') {
         record.physical.catalogOid = '0'
-        expect((await migrateWorkspace(record)).detail).toContain('catalog_oid_mismatch')
+        const plan = await planWorkspace(record)
+        const result = await migrateWorkspace(record)
+        expect(result.detail).toContain('catalog_oid_mismatch')
+        expect(plan.refusal).toBe(result.detail)
         expect((await readAppliedLedger(sql)).count).toBe(0)
         return
       }
@@ -323,6 +429,13 @@ it.each(['checkout', 'wrong oid', 'existing data', 'empty'])(
         expect((await readAppliedLedger(sql)).count).toBe(0)
         return
       }
+      if (scenario === 'extension') {
+        const available =
+          await sql`SELECT 1 FROM pg_available_extensions WHERE name = 'pg_stat_statements'`
+        if (!available.length) skip()
+        await sql`CREATE EXTENSION pg_stat_statements`
+      }
+      expect((await planWorkspace(record)).refusal).toBeNull()
       expect((await migrateWorkspace(record)).code).toBe('reconciled')
       await expectMigrated(sql)
     } finally {
@@ -330,6 +443,5 @@ it.each(['checkout', 'wrong oid', 'existing data', 'empty'])(
       await admin.end()
       await dropOwnDatabase(own)
     }
-  },
-  OWN_DATABASE_TIMEOUT_MS
+  }
 )

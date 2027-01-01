@@ -104,6 +104,7 @@ import {
   type LedgerGap,
 } from '@quackback/db/schema-version'
 import { verifySchemaPostconditions, type PostconditionReport } from '@quackback/db'
+import { isDatabaseUnavailableError } from '@/lib/server/database-unavailable'
 import { logger } from '@/lib/server/logger'
 import {
   assessReplaySafety,
@@ -397,6 +398,10 @@ async function isFreshDatabase(sql: postgres.Sql): Promise<boolean> {
        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
          AND c.relkind IN ('r', 'p', 'm', 'v', 'f')
          AND (n.nspname, c.relname) <> ('drizzle', '__drizzle_migrations')
+         AND NOT EXISTS (
+           SELECT FROM pg_depend d
+            WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
+         )
     ) AS empty
   `
   return row?.empty === true && (await readAppliedLedger(sql)).count === 0
@@ -412,7 +417,57 @@ class MigrationIdentityError extends Error {
   }
 }
 
+// A full server (53300) also prevents opening the work session.
+function isConnectionFailure(err: unknown): boolean {
+  return isDatabaseUnavailableError(err) || (err as { code?: string })?.code === '53300'
+}
+
+async function verifyIdentity(
+  workspaceKey: string,
+  phase: 'probe' | 'beforeLock',
+  check: () => Promise<void>
+) {
+  try {
+    await check()
+  } catch (err) {
+    if (err instanceof WorkspaceFingerprintRefusal) throw err
+    if (phase === 'beforeLock' && isConnectionFailure(err)) throw err
+    log.error({ workspaceKey, err }, 'could not verify the direct database identity')
+    if (err instanceof WorkspaceSecretResolutionError) {
+      throw new MigrationIdentityError(err.code, 'Could not resolve the workspace secret key')
+    }
+    if ((err as { code?: string })?.code === '42P01') {
+      throw new WorkspaceFingerprintRefusal(
+        workspaceKey,
+        'settings_row_missing',
+        'No workspace settings table'
+      )
+    }
+    throw new MigrationIdentityError(
+      'identity_read_failed',
+      'Could not verify the direct database identity'
+    )
+  }
+}
+
 /** Only the fleet can bootstrap an empty database. Checkout already saw a stamped one. */
+async function verifyFleetIdentity(
+  workspace: WorkspaceDescriptor,
+  sql: postgres.Sql,
+  before: AppliedLedger
+) {
+  if (before.count === 0 && (await isFreshDatabase(sql))) {
+    const verdict = evaluatePhysicalIdentity(workspace.physical, await observePhysicalIdentity(sql))
+    if (!verdict.ok) {
+      throw new WorkspaceFingerprintRefusal(workspace.workspaceKey, verdict.code, verdict.detail)
+    }
+    return
+  }
+  const secrets = await resolveWorkspaceSecrets(workspace)
+  await verifyWorkspaceIdentity(workspace, sql, secrets.secretKey)
+}
+
+// Advisory locks and CREATE INDEX CONCURRENTLY need session mode, so bypass the pool.
 export async function migrateWorkspace(
   workspace: WorkspaceDescriptor,
   options: MigrateWorkspaceOptions = {}
@@ -425,20 +480,7 @@ export async function migrateWorkspace(
   try {
     return await migrateDirect(workspaceKey, dsn, {
       ...options,
-      verifyIdentity: async (sql, before) => {
-        if (before.count === 0 && (await isFreshDatabase(sql))) {
-          const verdict = evaluatePhysicalIdentity(
-            workspace.physical,
-            await observePhysicalIdentity(sql)
-          )
-          if (!verdict.ok) {
-            throw new WorkspaceFingerprintRefusal(workspaceKey, verdict.code, verdict.detail)
-          }
-          return
-        }
-        const secrets = await resolveWorkspaceSecrets(workspace)
-        await verifyWorkspaceIdentity(workspace, sql, secrets.secretKey)
-      },
+      verifyIdentity: (sql, before) => verifyFleetIdentity(workspace, sql, before),
     })
   } catch (err) {
     if (!(err instanceof WorkspaceFingerprintRefusal || err instanceof MigrationIdentityError)) {
@@ -459,7 +501,7 @@ function emptyLedger(): AppliedLedger {
 function preflightRefusal(
   workspaceKey: string,
   started: number,
-  code: 'refused_pooled_dsn' | 'invalid_dsn' | 'refused_identity',
+  code: 'refused_pooled_dsn' | 'invalid_dsn' | 'refused_identity' | 'migration_failed',
   detail: string
 ): MigrateWorkspaceResult {
   return {
@@ -480,13 +522,12 @@ function preflightRefusal(
   }
 }
 
-/** Provisioning without a registry record has no identity to compare. */
 export async function migrateDirect(
   workspaceKey: string,
   dsn: string,
   options: MigrateWorkspaceOptions & {
-    verifyIdentity?: (sql: postgres.Sql, before: AppliedLedger) => Promise<void>
-  } = {}
+    verifyIdentity: (sql: postgres.Sql, before: AppliedLedger) => Promise<void>
+  }
 ): Promise<MigrateWorkspaceResult> {
   const started = Date.now()
   let lastStep: MigrationStep | 'preflight' = 'preflight'
@@ -508,34 +549,10 @@ export async function migrateDirect(
     }
     throw err
   }
-  // Both the probe and the work session must pass. A missing settings table
-  // here means the caller did not establish that this is a fresh database.
-  async function verifyIdentity(sql: postgres.Sql, before: AppliedLedger) {
-    try {
-      await options.verifyIdentity?.(sql, before)
-    } catch (err) {
-      if (err instanceof WorkspaceFingerprintRefusal) throw err
-      if (err instanceof WorkspaceSecretResolutionError) {
-        throw new MigrationIdentityError(err.code, 'Could not resolve the workspace secret key')
-      }
-      if ((err as { code?: string })?.code === '42P01') {
-        throw new WorkspaceFingerprintRefusal(
-          workspaceKey,
-          'settings_row_missing',
-          'No workspace settings table'
-        )
-      }
-      throw new MigrationIdentityError(
-        'identity_read_failed',
-        'Could not verify the direct database identity'
-      )
-    }
-  }
-
   let before: AppliedLedger
   try {
     before = await readAppliedLedger(probe)
-    await verifyIdentity(probe, before)
+    await verifyIdentity(workspaceKey, 'probe', () => options.verifyIdentity(probe, before))
   } finally {
     await probe.end({ timeout: 5 }).catch(() => {})
   }
@@ -623,12 +640,14 @@ export async function migrateDirect(
     return { ...base, ok: false, code: 'refused_replay_mutates', detail: gate.detail }
   }
 
+  let workSessionVerified = false
   try {
     const result = await upgradeDatabase(dsn, {
       // The runner opens its own session. Check it too, and make the first
       // possible write (a gap repair) on that same connection.
       beforeLock: async (sql) => {
-        await verifyIdentity(sql, before)
+        await verifyIdentity(workspaceKey, 'beforeLock', () => options.verifyIdentity(sql, before))
+        workSessionVerified = true
         if (plan.gap) {
           const discarded = await truncateAppliedLedger(sql, plan.gap.from)
           log.warn(
@@ -727,9 +746,19 @@ export async function migrateDirect(
       throw err
     }
     const code = err instanceof PooledDsnRefused ? 'refused_pooled_dsn' : 'migration_failed'
+    log.error({ workspaceKey, step: lastStep, err }, 'workspace migration failed')
+    if (!workSessionVerified && isConnectionFailure(err)) {
+      return {
+        ...base,
+        lastStep,
+        ok: false,
+        code,
+        detail: 'The database was unavailable during migration',
+        durationMs: Date.now() - started,
+      }
+    }
     const raw = err instanceof Error ? err.message : String(err)
     const detail = raw.replace(/postgres(?:ql)?:\/\/\S+/gi, 'postgresql://***')
-    log.error({ workspaceKey: workspaceKey, step: lastStep, err }, 'workspace migration failed')
     return {
       ...base,
       lastStep,
@@ -912,8 +941,17 @@ async function reconcileClaimed(
   beat.unref?.()
 
   try {
+    const started = Date.now()
     const outcome = await migrateWorkspace(workspace, {
       allowMutatingReplay: opts.allowMutatingReplay,
+    }).catch((err) => {
+      log.error({ workspaceKey: claim.workspaceKey, err }, 'workspace migration preflight failed')
+      return preflightRefusal(
+        claim.workspaceKey,
+        started,
+        'migration_failed',
+        'Migration preflight failed'
+      )
     })
     if (outcome.ok && outcome.after && outcome.after.max < claim.targetVersion) {
       // This image cannot reach the target. Everything it ships has been
@@ -1017,7 +1055,20 @@ export async function planWorkspace(workspace: WorkspaceDescriptor): Promise<{
   refusal: string | null
 }> {
   const dsn = withPassword(workspace.database.directUrl, await resolveWorkspacePassword(workspace))
-  const applied = await withProbe(dsn, (sql) => readAppliedLedger(sql))
+  const { applied, refusal } = await withProbe(dsn, async (sql) => {
+    const applied = await readAppliedLedger(sql)
+    try {
+      await verifyIdentity(workspace.workspaceKey, 'probe', () =>
+        verifyFleetIdentity(workspace, sql, applied)
+      )
+      return { applied, refusal: null }
+    } catch (err) {
+      if (err instanceof WorkspaceFingerprintRefusal || err instanceof MigrationIdentityError) {
+        return { applied, refusal: err.message }
+      }
+      throw err
+    }
+  })
   const { gap, tags } = planFor(applied)
   const verdicts = tags.map((tag) => assessReplaySafety(tag, readMigrationSql(tag)))
   const heal = gap ? gapHealVerdict(gap, verdicts) : { ok: true as const }
@@ -1027,7 +1078,7 @@ export async function planWorkspace(workspace: WorkspaceDescriptor): Promise<{
     gap,
     replaySet: tags,
     verdicts,
-    refusal: replay.ok ? null : replay.detail,
+    refusal: refusal ?? (replay.ok ? null : replay.detail),
   }
 }
 
