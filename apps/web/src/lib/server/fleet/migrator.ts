@@ -105,7 +105,10 @@ import {
   type LedgerGap,
 } from '@quackback/db/schema-version'
 import { verifySchemaPostconditions, type PostconditionReport } from '@quackback/db'
-import { isDatabaseUnavailableError } from '@/lib/server/database-unavailable'
+import {
+  isDatabaseUnavailableCode,
+  isDatabaseUnavailableError,
+} from '@/lib/server/database-unavailable'
 import { logger } from '@/lib/server/logger'
 import {
   assessReplaySafety,
@@ -418,9 +421,13 @@ class MigrationIdentityError extends Error {
   }
 }
 
-// A full server (53300) also prevents opening the work session.
+// Opening the work session can fail with a bare code, or because the server is full (53300).
 function isConnectionFailure(err: unknown): boolean {
-  return isDatabaseUnavailableError(err) || (err as { code?: string })?.code === '53300'
+  const code = (err as { code?: unknown })?.code
+  return (
+    isDatabaseUnavailableError(err) ||
+    (typeof code === 'string' && (isDatabaseUnavailableCode(code) || code === '53300'))
+  )
 }
 
 async function verifyIdentity(
