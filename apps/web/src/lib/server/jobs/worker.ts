@@ -15,6 +15,7 @@
  * `all`) starts a loop per active registry workspace. `QUACKBACK_ROLE=web`
  * is a no-op so HTTP replicas stay producer-only.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
 import { runWithLogContext } from '@/lib/server/log-context'
@@ -40,12 +41,14 @@ import {
   markStandingWork,
   resetDormancyMarks,
 } from '@/lib/server/workspaces/activity'
+import { createClockLane, type ClockLane } from './clock-lane'
 import { clockWakeLeadMs, earliestWorkspaceDeadline, withinWakeLead } from './deadlines'
-import { catchUpDormantUsageReports } from './dormant-usage-report'
 import {
-  enqueueUsageReport,
-  isHostedBillingConfigured,
-} from '@/lib/server/domains/billing/usage-report'
+  createParkedVisitLane,
+  UPKEEP_QUEUES,
+  visitParkedWorkspace,
+  type ParkedVisitLane,
+} from './parked-visits'
 import {
   earliestPendingJobAt,
   isMissingJobQueue,
@@ -55,6 +58,7 @@ import {
 import { logPausedJobs } from './definitions'
 import {
   awaitPool,
+  closeJobPool,
   createJobPool,
   createScheduleState,
   dispatchPass,
@@ -81,6 +85,15 @@ const WORKSPACE_REFRESH_MS = 60_000
  * and why it is this long are in `deadlines.ts`.
  */
 const WAKE_LEAD_MS = clockWakeLeadMs(WORKSPACE_REFRESH_MS)
+
+/** How long a workspace has to say when its next clock-driven work is due. */
+const PROBE_LIMIT_MS = 60_000
+
+/**
+ * Workspaces whose probe ran out of time and has not ended. Asking again would only
+ * add one more query that waits, so they count as having work until it ends.
+ */
+const unansweredProbes = new Set<string>()
 
 /** Sentinel workspace id for a single-workspace install. Never a real workspace id. */
 const SINGLE = '__single__'
@@ -160,12 +173,24 @@ interface LoopStats {
 }
 
 const loops = new Map<string, WorkspaceLoop>()
+const drainingLoops = new Map<string, Promise<void>>()
 const stats = new Map<string, LoopStats>()
 /**
  * When each parked workspace next has clock-driven work (ms), as the probe that parked
- * it found. In memory: a restart probes every idle workspace once, which re-learns it.
+ * it found. In memory: after a restart the clock lane asks every idle workspace once,
+ * which re-learns it.
  */
 const scheduledWakes = new Map<string, number>()
+/**
+ * The latest question asked of each parked workspace about its clock-driven work, or the
+ * parking itself. An answer is kept only when nothing newer replaced its question, so a
+ * slow one cannot undo what a later one found.
+ */
+const clockQuestions = new Map<string, symbol>()
+/** Visits to parked workspaces (`parked-visits.ts`). Null on a single-workspace install. */
+let visitLane: ParkedVisitLane | null = null
+/** Asks workspaces that were parked unopened (`clock-lane.ts`). Null on a single-workspace install. */
+let clockLane: ClockLane | null = null
 let running = false
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let storedConfig: RunnerConfig | null = null
@@ -226,7 +251,7 @@ function startLoop(opts: {
   // A pooled loop spreads its slots by its workspace key; a single install runs
   // on the minute.
   const schedule = createScheduleState({ spreadKey: opts.workspace ? opts.workspaceKey : null })
-  const pool = createJobPool()
+  const pool = createJobPool({ onTurn: () => handle.nudge() })
   // Every pass and every job runs in a request scope of its own, opened
   // outside the workspace scope so the workspace scope is a child of it. The
   // request memo (`request-memo.ts`) lives on that scope: shared, it would
@@ -251,7 +276,7 @@ function startLoop(opts: {
       resolve?.()
     },
     inFlightCount() {
-      return poolSize(pool)
+      return poolSize(pool) + (pool.claiming ? 1 : 0)
     },
     observe(workspace) {
       const changed = descriptor !== null && descriptor.revision !== workspace.revision
@@ -260,6 +285,9 @@ function startLoop(opts: {
     },
     async tryStartByIds(jobIds) {
       if (jobIds.length === 0 || stopped) return 0
+      const drain = drainingLoops.get(opts.workspaceKey)
+      if (drain) await drain
+      if (stopped) return 0
       return inOwnScope('jobs:start-by-id', async () => {
         if (stopped) return 0
         return startJobsById({
@@ -279,6 +307,7 @@ function startLoop(opts: {
     deactivate() {
       if (stopped) return
       stopped = true
+      closeJobPool(pool)
       handle.nudge()
     },
     isStopped() {
@@ -321,7 +350,7 @@ function startLoop(opts: {
       const code = refusalCode(err)
       s.refusedCode = code
       if (descriptor) {
-        const entry = noteWorkspaceRefusal(descriptor, code, errText(err))
+        const entry = noteWorkspaceRefusal(descriptor, code, errorMessageForLog(err))
         if (entry.disposition === 'transient') {
           log.warn(
             { workspace_key: opts.workspaceKey, code, attempts: entry.attempts },
@@ -372,7 +401,9 @@ function startLoop(opts: {
               now + opts.config.reapIntervalMs - reapSlackMs(opts.config.reapIntervalMs)
             if (prune) nextPruneAt = now + opts.config.pruneIntervalMs
           }
-          if (stopped) return { claimed: 0, saturated: true, nextPendingAt: null }
+          if (stopped || drainingLoops.has(opts.workspaceKey)) {
+            return { claimed: 0, saturated: true, nextPendingAt: null }
+          }
           const dispatched = await dispatchPass({
             pool,
             config: opts.config,
@@ -451,10 +482,6 @@ function startLoop(opts: {
   return handle
 }
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
-
 function startSingleWorkspaceLoop(cfg: RunnerConfig): void {
   const loop = startLoop({
     workspaceKey: SINGLE,
@@ -495,26 +522,49 @@ interface ClockWork {
  * whose next refresh is days away parks now and is woken before it falls due
  * rather than polling until then.
  *
- * Fail-safe direction: a scope that cannot be opened, or a query that throws,
- * answers "standing" — the cost of keeping an idle loop is one loop; the cost of
+ * Fail-safe direction: a scope that cannot be opened, a query that throws, or no
+ * answer within `PROBE_LIMIT_MS`, answers "standing" — the cost of keeping an idle loop is one loop; the cost of
  * parking a workspace with a due job is the job.
+ *
+ * `exceptQueues` leaves out pending rows that something other than a loop comes
+ * back for.
  */
-async function probeClockWork(workspace: WorkspaceDescriptor, now: number): Promise<ClockWork> {
+async function probeClockWork(
+  workspaceKey: string,
+  now: number,
+  exceptQueues: readonly string[] = []
+): Promise<ClockWork> {
+  if (unansweredProbes.has(workspaceKey)) return { standing: true, nextAt: null }
+  let limit: ReturnType<typeof setTimeout> | undefined
   try {
-    return await withWorkspaceScopeById(workspace.workspaceKey, 'queue', async () => {
+    const answer = withWorkspaceScopeById(workspaceKey, 'queue', async () => {
       const [pendingAt, deadlineAt] = await Promise.all([
-        earliestPendingJobAt(),
+        earliestPendingJobAt(exceptQueues),
         earliestWorkspaceDeadline(now),
       ])
       return clockWorkAt([pendingAt, deadlineAt], now)
     })
+    return await Promise.race([
+      answer,
+      new Promise<never>((_, reject) => {
+        limit = setTimeout(() => {
+          const ended = () => void unansweredProbes.delete(workspaceKey)
+          unansweredProbes.add(workspaceKey)
+          answer.then(ended, ended)
+          reject(new Error(`no answer within ${PROBE_LIMIT_MS}ms`))
+        }, PROBE_LIMIT_MS)
+        limit.unref?.()
+      }),
+    ])
   } catch (err) {
     if (isMissingJobQueue(err)) return { standing: false, nextAt: null }
     log.warn(
-      { err, workspace_key: workspace.workspaceKey },
-      'could not probe a dormancy candidate for clock-driven work; keeping its loop'
+      { err, workspace_key: workspaceKey },
+      'could not probe an idle workspace for clock-driven work; running its loop'
     )
     return { standing: true, nextAt: null }
+  } finally {
+    clearTimeout(limit)
   }
 }
 
@@ -558,42 +608,114 @@ function wakeForClockWork(
   })
 }
 
+/** Call under `withLoopSet`. `nextAt` is the next clock-driven work, or null for none known. */
+function park(workspaceKey: string, nextAt: number | null): void {
+  markDormant(workspaceKey, true)
+  clockQuestions.set(workspaceKey, Symbol(workspaceKey))
+  if (nextAt === null) scheduledWakes.delete(workspaceKey)
+  else scheduledWakes.set(workspaceKey, nextAt)
+}
+
+/** Parked, with no loop: a visit may work in it. */
+function isParked(workspaceKey: string): boolean {
+  return isMarkedDormant(workspaceKey) && !loops.has(workspaceKey)
+}
+
+/**
+ * Ask a parked workspace when its next clock-driven work is due. The clock lane
+ * asks for one that was parked unopened. The visit lane asks after a visit, which
+ * can have moved the answer (the usage report checks plan limits, which can start
+ * a grace with a deadline of its own).
+ *
+ * Upkeep that is still pending is not such work: the lane comes back for it,
+ * and waking the loop for a retry is what the visit is there to avoid.
+ */
+async function recordClockWork(
+  workspaceKey: string,
+  exceptQueues: readonly string[] = UPKEEP_QUEUES
+): Promise<void> {
+  if (!running || !isParked(workspaceKey)) return
+  const question = Symbol(workspaceKey)
+  clockQuestions.set(workspaceKey, question)
+  const clock = await probeClockWork(workspaceKey, Date.now(), exceptQueues)
+  const recorded = await withLoopSet(() => {
+    if (!running || !isParked(workspaceKey) || clockQuestions.get(workspaceKey) !== question)
+      return false
+    // Recorded even when the wake below follows at once: should that fail, the
+    // next refresh pass makes it.
+    const wakeAt = clock.nextAt ?? (clock.standing ? Date.now() : null)
+    if (wakeAt === null) scheduledWakes.delete(workspaceKey)
+    else scheduledWakes.set(workspaceKey, wakeAt)
+    return true
+  })
+  if (!recorded || !clock.standing) return
+  // Not awaited: the lanes wait for this function, and a registry that does not
+  // answer must not stop them.
+  void wakeWorkspace(workspaceKey, []).catch((err: unknown) =>
+    log.warn({ err, workspace_key: workspaceKey }, 'could not wake a workspace for its work yet')
+  )
+}
+
+/**
+ * Remove a loop under withLoopSet. Shutdown and the next claimant in this
+ * workspace wait for its jobs. The refresh pass can carry on.
+ */
+function retireLoop(loop: WorkspaceLoop): void {
+  const { workspaceKey } = loop
+  loop.deactivate()
+  loops.delete(workspaceKey)
+  // A replacement can itself leave before the original drain ends.
+  const previous = drainingLoops.get(workspaceKey)
+  const drain = loop
+    .stop()
+    .catch((err) => log.error({ err, workspace_key: workspaceKey }, 'job loop drain failed'))
+    .then(() => previous)
+  drainingLoops.set(workspaceKey, drain)
+  void drain.then(() => {
+    if (drainingLoops.get(workspaceKey) !== drain) return
+    drainingLoops.delete(workspaceKey)
+    const replacement = loops.get(workspaceKey)
+    if (replacement) replacement.nudge()
+    // With upkeep, as when it was parked: a retry its loop left is not in the visit lane.
+    else void recordClockWork(workspaceKey, [])
+  })
+}
+
 /**
  * Reconcile the loop set with the registry and the dormancy rule (`activity.ts`).
  *
  * Three states per active registry workspace:
  * - **awake**: recent request, or idle but holding work due within a refresh pass
  *   → loop runs;
- * - **dormant**: idle past the threshold with no work due soon → no loop, no
- *   scope. It is woken by a request (the next refresh sees the stamp), by a
+ * - **dormant**: idle past the threshold with no work due soon, or not asked
+ *   yet → no loop, no scope. It is woken by a request (the next refresh sees the stamp), by a
  *   job-wake, or by a refresh pass that finds its next clock-driven work due;
  * - **gone**: no longer active in the registry → loop stopped as before.
  *
  * The standing-work probe is the only cost a dormant candidate pays, and it is
  * paid once per refresh only while the candidate still has a loop (to decide
  * whether to park it) — a workspace already parked is not reopened to ask again.
+ * An idle workspace with no loop, which is every idle one when a worker starts,
+ * is parked unopened, and the clock lane asks it at a pace of its own.
  * Parking records when the workspace's clock-driven work next falls due, so the
  * refresh can wake it without opening its scope.
  * A job-wake HTTP call starts a parked loop immediately; refresh only
- * reconciles. Park deactivates and deletes the handle from `loops` under
- * the lock, then `stop()`s outside. A concurrent wake sees missing and
- * starts; the old loop will not claim again.
+ * reconciles. A concurrent wake can start a replacement as soon as
+ * retireLoop removes the old loop.
  */
 async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
   const { workspaces, refused } = await listServedWorkspaces()
+  if (!running) return
   if (refused.length > 0) {
     log.error({ refused }, 'job worker skipping workspaces with invalid registry records')
   }
   const wanted = new Set(workspaces.map((t) => t.workspaceKey))
   const now = Date.now()
-  const toStop: WorkspaceLoop[] = []
 
   await withLoopSet(() => {
     for (const [workspaceKey, loop] of loops) {
       if (wanted.has(workspaceKey)) continue
-      loop.deactivate()
-      loops.delete(workspaceKey)
-      toStop.push(loop)
+      retireLoop(loop)
       markStandingWork(workspaceKey, false)
     }
   })
@@ -601,12 +723,14 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
     if (!wanted.has(workspaceKey)) {
       markDormant(workspaceKey, false)
       scheduledWakes.delete(workspaceKey)
+      clockQuestions.delete(workspaceKey)
     }
   }
 
   let parked = 0
   let woke = 0
   for (const workspace of workspaces) {
+    if (!running) break
     const key = workspace.workspaceKey
     const idle = isPastDormancyThreshold(workspace.lastActiveAt ?? null, now)
 
@@ -633,15 +757,32 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
       continue
     }
 
-    const clock = await probeClockWork(workspace, now)
+    if (!loops.has(key)) {
+      // Nothing runs here, so nothing is lost by parking before asking. Asking
+      // first would open every idle database in one pass when a worker starts.
+      const unopened = await withLoopSet(() => {
+        if (loops.has(key)) return false
+        markStandingWork(key, false)
+        park(key, null)
+        return true
+      })
+      if (unopened) {
+        clockLane?.add(key)
+        parked += 1
+        continue
+      }
+    }
+
+    const clock = await probeClockWork(key, now)
     let didPark = false
     await withLoopSet(() => {
       const existing = loops.get(key)
-      if (!existing && isMarkedDormant(key)) return
+      if (!running || (!existing && isMarkedDormant(key))) return
       const keep =
         clock.standing ||
         (existing !== undefined &&
-          (existing.inFlightCount() > 0 ||
+          (drainingLoops.has(key) ||
+            existing.inFlightCount() > 0 ||
             (existing.recentWakeAt > 0 && now - existing.recentWakeAt < WORKSPACE_REFRESH_MS)))
       markStandingWork(key, keep)
       if (keep) {
@@ -650,14 +791,8 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
         else startWorkspaceLoop(workspace, cfg)
         return
       }
-      if (existing) {
-        existing.deactivate()
-        loops.delete(key)
-        toStop.push(existing)
-      }
-      markDormant(key, true)
-      if (clock.nextAt === null) scheduledWakes.delete(key)
-      else scheduledWakes.set(key, clock.nextAt)
+      if (existing) retireLoop(existing)
+      park(key, clock.nextAt)
       didPark = true
     })
     if (didPark) {
@@ -669,8 +804,6 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
     }
   }
 
-  for (const loop of toStop) await loop.stop()
-
   if (parked > 0 || woke > 0) {
     log.info(
       { event: 'job.worker_refresh', loops: loops.size, dormant: dormantCount(), parked, woke },
@@ -680,17 +813,9 @@ async function refreshWorkspaceLoops(cfg: RunnerConfig): Promise<void> {
 
   reportQuarantine()
 
-  // A parked workspace has no loop to enqueue its monthly usage report; queue
-  // it for any that have not sent last month's (`dormant-usage-report.ts`).
-  await catchUpDormantUsageReports({
-    hosted: isHostedBillingConfigured,
-    now: () => new Date(),
-    dormant: listDormantWorkspaces,
-    enqueueIn: (workspaceKey, month) =>
-      withWorkspaceScopeById(workspaceKey, 'queue', () => enqueueUsageReport({ month })),
-    wake: (workspaceKey) => wakeWorkspace(workspaceKey, []),
-    warn: (fields, message) => log.warn(fields, message),
-  }).catch((err) => log.warn({ err }, 'dormant usage report catch-up failed'))
+  // Not awaited: a visit takes as long as its work does, and this pass must keep
+  // its beat, because parked workspaces are woken for their deadlines on it.
+  visitLane?.notify(wanted)
 }
 
 function scheduleWorkspaceRefresh(cfg: RunnerConfig): void {
@@ -735,6 +860,30 @@ export async function startJobWorker(): Promise<void> {
     return
   }
 
+  clockLane = createClockLane({
+    isParked,
+    ask: (workspaceKey) => recordClockWork(workspaceKey),
+    onAnswered: () => visitLane?.recheck(),
+  })
+  visitLane = createParkedVisitLane({
+    // Not before the clock lane has its answer: a visit can move it, and the later
+    // answer must be the one that is kept. Nor one about to wake: its loop does the upkeep.
+    parked: () =>
+      listDormantWorkspaces().filter(
+        (key) => !clockLane?.isWaiting(key) && !clockWakeDue(key, Date.now())
+      ),
+    isParked,
+    visit: async (workspaceKey, month, mayContinue) => {
+      const { settled } = await visitParkedWorkspace({
+        workspaceKey,
+        month,
+        config: cfg,
+        mayContinue: () => mayContinue() && running && isParked(workspaceKey),
+      })
+      return settled
+    },
+    recordClockWork,
+  })
   await refreshWorkspaceLoops(cfg)
   scheduleWorkspaceRefresh(cfg)
   log.info(
@@ -759,12 +908,17 @@ export async function stopJobWorker(): Promise<void> {
     clearTimeout(refreshTimer)
     refreshTimer = null
   }
+  const lane = visitLane
+  visitLane = null
+  clockLane?.stop()
+  clockLane = null
   const all = [...loops.values()]
   for (const loop of all) loop.deactivate()
   loops.clear()
-  await Promise.allSettled(all.map((l) => l.stop()))
+  await Promise.allSettled([lane?.stop(), ...drainingLoops.values(), ...all.map((l) => l.stop())])
   resetDormancyMarks()
   scheduledWakes.clear()
+  clockQuestions.clear()
   resetJobHandlers()
   if (wasRunning) log.info({ event: 'job.worker_stopped' }, 'job worker stopped')
 }
@@ -812,6 +966,7 @@ export async function wakeWorkspace(
       return
     }
     loop = await withLoopSet(() => {
+      if (!running) return undefined
       const existing = loops.get(workspaceKey)
       if (existing && !existing.isStopped()) {
         existing.nudge()
@@ -889,3 +1044,6 @@ export function getJobWorkerStatus(): JobWorkerStatus {
     dormant: dormantCount(),
   }
 }
+
+/** Test seam. */
+export const __testing = { recordClockWork }

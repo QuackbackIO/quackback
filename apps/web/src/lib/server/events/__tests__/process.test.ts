@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { PostCreatedEvent } from '../types'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
@@ -291,6 +292,27 @@ describe('Event processing', () => {
       }
     )
 
+    it('keeps only safe retry fields when a post-merge recheck fails', async () => {
+      const fields = { name: 'APIError', status: 429, code: 'rate_limit_exceeded' }
+      const provider = Object.assign(
+        new Error('private prompt', { cause: new Error('private cause') }),
+        fields,
+        {
+          headers: { authorization: 'private key' },
+        }
+      )
+      sentinels.checkPostForMergeCandidates.mockRejectedValueOnce(provider)
+      const job = makeJob({
+        payload: { hookType: '__post_merge_recheck__', config: { postId: 'post_1' } },
+      })
+      const error = await runHookJob(job).catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toMatchObject({ ...fields, message: 'AI request failed' })
+      expect(error).not.toHaveProperty('cause')
+      expect(error).not.toHaveProperty('headers')
+      expect((error as Error).stack).not.toContain('private')
+    })
+
     it('succeeds silently when hook returns success', async () => {
       const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
       mockGetHook.mockReturnValue(mockHook)
@@ -367,6 +389,15 @@ describe('Event processing', () => {
       const err = (await runHookJob(makeJob()).catch((e: unknown) => e)) as Error
       expect(err.message).toBe('connection reset')
       expect(isTerminalJobError(err)).toBe(false)
+    })
+
+    it('omits bound values when wrapping a terminal failure', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi.fn().mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4')),
+      })
+      const err = await runHookJob(makeJob()).catch((error: unknown) => error)
+      expect(err).toMatchObject({ message: 'Unknown error' })
+      expect(errorMessageForLog(err)).toBe('Unknown error: Failed query: select $1')
     })
 
     it('wraps non-retryable errors from hook.run as terminal', async () => {

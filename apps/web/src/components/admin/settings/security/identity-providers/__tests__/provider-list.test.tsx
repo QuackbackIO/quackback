@@ -9,7 +9,7 @@
  * `provider-detail-page.test.tsx`.
  */
 import { renderInEnglish } from '@/test/english-intl'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { IdentityProviderId } from '@quackback/ids'
@@ -484,6 +484,14 @@ describe('set up but paused on the plan', () => {
 })
 
 describe('set up, and still working until the plan limits deadline', () => {
+  // The notice leaves out the year only in the year of the deadline.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-16T12:00:00Z') })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   const grace = (canManageBilling: boolean) => ({
     enabled: true,
     phase: 'grace',

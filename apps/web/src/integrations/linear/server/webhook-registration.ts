@@ -118,7 +118,7 @@ async function findLinearWebhookByUrl(
  * Delete a webhook from Linear.
  */
 export async function deleteLinearWebhook(accessToken: string, webhookId: string): Promise<void> {
-  await providerFetch(LINEAR_API, {
+  const response = await providerFetch(LINEAR_API, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -129,6 +129,13 @@ export async function deleteLinearWebhook(accessToken: string, webhookId: string
       variables: { id: webhookId },
     }),
   })
+  if (!response.ok) throw new Error(`Linear API error: ${response.status}`)
+  const result = (await response.json()) as {
+    data?: { webhookDelete?: { success: boolean } }
+    errors?: unknown[]
+  }
+  if (result.errors?.length || result.data?.webhookDelete?.success !== true)
+    throw new Error('Linear webhook deletion failed')
 }
 
 const CREATE_WEBHOOK_MUTATION = `

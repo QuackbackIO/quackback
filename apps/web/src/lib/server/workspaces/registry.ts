@@ -26,6 +26,7 @@
  * rather than smuggled into it, so the vendored schema stays byte-identical to
  * the control plane's.
  */
+import { errorMessageForLog } from '@quackback/logger/errors'
 import postgres from 'postgres'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
@@ -175,7 +176,7 @@ function recordControlRead<T>(promise: Promise<T>): Promise<T> {
     },
     (err: unknown) => {
       controlRead.lastErrorAt = Date.now()
-      controlRead.lastError = err instanceof Error ? err.message : String(err)
+      controlRead.lastError = errorMessageForLog(err)
       throw err
     }
   )

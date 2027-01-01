@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * generateEmbedding hands its caller's abort signal to the provider request,
  * so a job past its deadline does not leave the request running. Real
