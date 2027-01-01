@@ -78,7 +78,7 @@ import {
   findJobDefinition,
 } from '../definitions'
 import { slotKey } from '../cron'
-import { claimJobs, enqueueJob, reapExpiredLeases } from '../job-queue'
+import { claimJobs, enqueueJob, failJob, reapExpiredLeases } from '../job-queue'
 import {
   awaitPool,
   claimSpecsFor,
@@ -123,6 +123,14 @@ afterAll(async () => {
   await closeHarness()
   await dropOwnDatabase(own)
 }, OWN_DATABASE_TIMEOUT_MS)
+
+/** Every row of the queue ran, so nothing waits when the next slot comes. */
+async function settleRows(q: string): Promise<void> {
+  await testSql()`
+    UPDATE job_queue SET status = 'succeeded', finished_at = now()
+    WHERE queue = ${q} AND status = 'pending'
+  `
+}
 
 describe('the schedule tick', () => {
   let state = createScheduleState()
@@ -184,6 +192,7 @@ describe('the schedule tick', () => {
     expect(await rowsFor(q)).toHaveLength(1)
 
     // The next slot runs as usual.
+    await settleRows(q)
     expect((await runScheduleTick(state, new Date(2026, 7, 10, 3, 0, 0))).enqueued).toBe(1)
   })
 
@@ -203,6 +212,50 @@ describe('the schedule tick', () => {
     expect((await runScheduleTick(state, new Date(2026, 7, 10, 2, 59, 0))).enqueued).toBe(0)
     expect((await runScheduleTick(state, new Date(2026, 7, 10, 3, 0, 5))).enqueued).toBe(1)
     expect((await rowsFor(q))[0].dedupe_key).toBe(slotKey(q, new Date(2026, 7, 10, 3, 0)))
+  })
+
+  it('keeps one waiting row per schedule while the queue is behind', async () => {
+    const q = queue('sched-behind')
+    __setJobDefinitionsForTests([
+      { name: q, cron: '* * * * *', maxAttempts: 3, handler: async () => async () => {} },
+    ])
+    const at = (minute: number) => runScheduleTick(state, new Date(2026, 7, 9, 14, minute, 1))
+    await at(0)
+    expect((await at(1)).enqueued).toBe(1)
+    // Nothing claims the 14:01 row, so the slots after it are not written.
+    expect(await at(2)).toMatchObject({ attempted: 1, enqueued: 0 })
+    expect(await at(3)).toMatchObject({ attempted: 1, enqueued: 0 })
+    expect((await rowsFor(q)).map((r) => r.dedupe_key)).toEqual([
+      slotKey(q, new Date(2026, 7, 9, 14, 1)),
+    ])
+
+    // A running row is not a waiting one: what changes after it started is the next slot's.
+    const [running] = await claimJobs({ specs: [{ queue: q, limit: 1, leaseMs: 30_000 }] })
+    expect((await at(4)).enqueued).toBe(1)
+
+    // Nor is a row waiting to retry, whose backoff can outlast many slots.
+    await failJob(running!, 'boom', { backoffMs: 0 })
+    await testSql()`delete from job_queue where queue = ${q} and attempts = 0`
+    expect((await at(5)).enqueued).toBe(1)
+  })
+
+  it('does not let one schedule hold back another on the same queue', async () => {
+    const q = queue('sched-siblings')
+    let schedules = [{ key: 'a', cron: '* * * * *', payload: { segment: 'a' } }]
+    __setJobDefinitionsForTests([
+      { name: q, dynamicSchedules: async () => schedules, handler: async () => async () => {} },
+    ])
+    const at = (minute: number) => runScheduleTick(state, new Date(2026, 7, 9, 14, minute, 1))
+    await at(0)
+    expect((await at(1)).enqueued).toBe(1)
+    schedules = [...schedules, { key: 'b', cron: '* * * * *', payload: { segment: 'b' } }]
+    await at(2)
+    // `a` still waits; `b` has nothing waiting and gets its row.
+    expect(await at(3)).toMatchObject({ attempted: 2, enqueued: 1 })
+    expect((await rowsFor(q)).map((r) => (r.payload as { segment: string }).segment)).toEqual([
+      'a',
+      'b',
+    ])
   })
 
   it('reports the next slot so the loop can sleep to it instead of polling', async () => {
@@ -312,6 +365,7 @@ describe('the schedule tick', () => {
       const b = await runScheduleTick(bravo, minute(m))
       expect(b.attempted, `bravo attempted at minute ${m}`).toBe(1)
       bravoKeys.push(slotKey(q, new Date(2026, 7, 9, 14, m)))
+      await settleRows(q)
     }
 
     // The other pole, and the reason the count is asserted at all: a tick with

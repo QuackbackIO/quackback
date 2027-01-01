@@ -11,6 +11,9 @@ import type {
   clearActivitySnapshot,
 } from '@/lib/server/domains/assistant/assistant-activity-snapshot'
 import type { AssistantTurnResult } from '@/lib/server/domains/assistant/assistant.runtime'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const assistantMock = vi.hoisted(() => ({
   isAssistantConfigured: vi.fn(() => true),
@@ -1103,6 +1106,8 @@ describe('runAssistantTurnForConversation activity snapshot', () => {
     }
     expect(insertedMessages).toHaveLength(1)
     expect(insertedAtClear[0]).toBe(0)
+    expect(lines.join()).toContain('assistant turn failed')
+    expect(lines.join()).not.toContain('provider exhausted')
   })
 
   it('clears the snapshot only after every in-flight snapshot write has landed', async () => {
@@ -1151,6 +1156,28 @@ describe('runAssistantTurnForConversation activity snapshot', () => {
     assistantMock.runAssistantTurn.mockResolvedValue({ status: 'suppressed', reason: 'silence' })
     await runAssistantTurnForConversation(CONV)
     expect(mockClearActivitySnapshot).toHaveBeenCalledWith(CONV, expect.any(String))
+  })
+
+  it('propagates cancellation without provider details or a handoff', async () => {
+    assistantMock.runAssistantTurn.mockRejectedValue(
+      Object.assign(new Error('private prompt'), { name: 'AbortError' })
+    )
+    await expect(runAssistantTurnForConversation(CONV)).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'AI request failed',
+    })
+    expect(assistantMock.recordHandoff).not.toHaveBeenCalled()
+  })
+
+  it('sanitizes the original provider failure if handoff also fails', async () => {
+    assistantMock.runAssistantTurn.mockRejectedValue(
+      Object.assign(new Error('private prompt'), { status: 503 })
+    )
+    assistantMock.recordHandoff.mockRejectedValueOnce(new Error('handoff failed'))
+    await expect(runAssistantTurnForConversation(CONV)).rejects.toMatchObject({
+      status: 503,
+      message: 'AI request failed',
+    })
   })
 
   it('fails over to a human handoff on a model failure: no Quinn reply, system message only', async () => {

@@ -27,10 +27,8 @@
  * - **Every test gets its own database**, copied from one fully migrated
  *   template. Nothing here touches the shared `quackback_test`, and no assertion
  *   counts rows it does not own.
- * - **`migrateWorkspace` is the subject, not a re-implementation of it.** The only
- *   seam is the workspace's password: `withPassword` is a pure string function, so
- *   a descriptor pointing at the scratch database and a stubbed password
- *   resolver put the real function on a real database with its real gates.
+ * - Each copy carries a real stamp and canary so the registry-backed
+ *   migrator can verify the database before it plans any repairs.
  * - **"Unchanged" is only ever asserted about quiescent things.** The catalogue
  *   digest reads `information_schema.columns` and `pg_index`, and the ledger
  *   check reads `drizzle.__drizzle_migrations` — none of which any tier writes
@@ -53,15 +51,12 @@ import {
   truncateAppliedLedger,
 } from '@quackback/db/schema-version'
 import { assessReplaySafety } from '@/lib/server/policy/migration-contract/replay-safety'
-
-// The migrator resolves a workspace's password through the pool cache, which wants
-// a control database and a secrets vendor. Everything else on the path — the DSN
-// assembly, both gates, the truncation, the executor, the post-run check — is
-// the real code.
-vi.mock('@/lib/server/workspaces/pool-cache', () => ({
-  resolveWorkspacePassword: async () =>
-    decodeURIComponent(new URL(process.env.DRIFT_CHECK_DATABASE_URL!).password),
-}))
+import {
+  makeWorkspaceDescriptor,
+  makeWorkspaceSecrets,
+} from '@/lib/server/__tests__/workspace-scope'
+import { sealSecretKeyCanary } from '@/lib/server/workspaces/vendor/fleet-secrets'
+import { workspaceAppSecretVariable } from '@/lib/server/workspaces/vendor/workspace-secret-resolution'
 
 /**
  * A switch that makes the executor claim success without executing anything.
@@ -79,25 +74,31 @@ vi.mock('@quackback/db/migrate', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@quackback/db/migrate')>()
   return {
     ...actual,
-    upgradeDatabase: async (...args: Parameters<typeof actual.upgradeDatabase>) =>
-      executor.pretendItRan
-        ? {
-            healed: [],
-            unhealable: [],
-            postconditions: {
-              ok: true,
-              violations: [],
-              covers: [],
-              observed: {
-                invalidIndexes: [],
-                missingIndexes: [],
-                extensions: [],
-                missingTables: [],
-                missingColumns: [],
-              },
-            },
-          }
-        : actual.upgradeDatabase(...args),
+    upgradeDatabase: async (...args: Parameters<typeof actual.upgradeDatabase>) => {
+      if (!executor.pretendItRan) return actual.upgradeDatabase(...args)
+      const sql = postgres(args[0]!, { max: 1 })
+      try {
+        await args[1]?.beforeLock?.(sql)
+      } finally {
+        await sql.end()
+      }
+      return {
+        healed: [],
+        unhealable: [],
+        postconditions: {
+          ok: true,
+          violations: [],
+          covers: [],
+          observed: {
+            invalidIndexes: [],
+            missingIndexes: [],
+            extensions: [],
+            missingTables: [],
+            missingColumns: [],
+          },
+        },
+      }
+    },
   }
 })
 
@@ -113,15 +114,15 @@ const created: string[] = []
 
 const dsnFor = (db: string) => ADMIN_URL.replace(/\/[^/]+$/, `/${db}`)
 
-/** A descriptor whose direct URL carries no password, so `withPassword` supplies one. */
-const workspaceOn = (db: string): WorkspaceDescriptor =>
-  ({
-    workspaceKey: `inst_gapheal_${db.slice(-6)}`,
-    database: {
-      directUrl: dsnFor(db).replace(/:\/\/([^:@]+):[^@]*@/, '://$1@'),
-      credentialRef: 'literal://unused',
-    },
-  }) as unknown as WorkspaceDescriptor
+const workspaceKey = 'inst_gapheal'
+const secretKey = makeWorkspaceSecrets(workspaceKey).secretKey
+
+function workspaceOn(db: string): WorkspaceDescriptor {
+  const record = makeWorkspaceDescriptor(workspaceKey, { storage: { credentialRef: undefined } })
+  record.database.directUrl = dsnFor(db).replace(/:\/\/([^:@]+):[^@]*@/, '://$1@')
+  record.secrets.appSecretsRef = `env://${workspaceAppSecretVariable(workspaceKey)}`
+  return record
+}
 
 /** A copy of the fully migrated template, for one test to ruin however it likes. */
 async function scratch(): Promise<string> {
@@ -248,9 +249,23 @@ beforeAll(async () => {
   // verify — so a copy of it is a workspace that is genuinely correct, and the
   // post-condition check has something honest to pass on.
   await upgradeDatabase(dsnFor(TEMPLATE), {})
+  vi.stubEnv('BASE_URL', 'http://localhost:3000')
+  vi.stubEnv('SECRET_KEY', 'a'.repeat(64))
+  vi.stubEnv('QUACKBACK_TENANT_SECRET_DB', decodeURIComponent(new URL(ADMIN_URL).password))
+  vi.stubEnv(workspaceAppSecretVariable(workspaceKey), secretKey)
+  const id = workspaceOn(TEMPLATE).fingerprint.expectedSelfReportedWorkspaceId
+  const canary = sealSecretKeyCanary(secretKey, workspaceKey)
+  await withSql(
+    TEMPLATE,
+    (sql) => sql`
+    INSERT INTO settings (id, name, slug, created_at, cloud_workspace_key, cloud_secret_canary)
+    VALUES (${id}, 'Test', 'test', now(), ${workspaceKey}, ${canary})
+  `
+  )
 }, 180_000)
 
 afterAll(async () => {
+  vi.unstubAllEnvs()
   for (const db of created) {
     await admin?.unsafe(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`).catch(() => {})
   }

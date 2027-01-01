@@ -104,12 +104,12 @@ describe('TrelloConfig status sync', () => {
   it('moves the status sync webhook to a newly chosen board', async () => {
     renderConfig({ statusSyncEnabled: true, externalWebhookId: 'hook-1' })
     await chooseBoard('board-2')
-    await waitFor(() => expect(calls).toEqual(['update', 'disable', 'enable']))
+    await waitFor(() => expect(screen.getAllByTestId('select')[0]).toHaveValue('board-2'))
+    expect(calls).toEqual(['update'])
     expect(updateIntegration).toHaveBeenCalledWith({
       id: 'int_1',
       config: { boardId: 'board-2', channelId: '' },
     })
-    expect(enableSync).toHaveBeenCalledWith({ integrationId: 'int_1', integrationType: 'trello' })
   })
 
   it('leaves status sync alone on a board change when it is off', async () => {
@@ -118,23 +118,12 @@ describe('TrelloConfig status sync', () => {
     await waitFor(() => expect(calls).toEqual(['update']))
   })
 
-  it('says status sync is off when the new board cannot be watched', async () => {
-    enableSync.mockRejectedValue(new Error("Trello could not reach this workspace's address."))
+  it('keeps the saved board selected if the webhook cannot move', async () => {
+    updateIntegration.mockRejectedValue(new Error('Registration failed'))
     renderConfig({ statusSyncEnabled: true, externalWebhookId: 'hook-1' })
     await chooseBoard('board-2')
-    expect(
-      await screen.findByText(
-        "Status sync is off: Trello could not reach this workspace's address."
-      )
-    ).toBeTruthy()
-  })
-
-  it('says status sync still follows the old board when it cannot be turned off', async () => {
-    disableSync.mockRejectedValue(new Error('network'))
-    renderConfig({ statusSyncEnabled: true, externalWebhookId: 'hook-1' })
-    await chooseBoard('board-2')
-    expect(await screen.findByText(/still follows the previous board/)).toBeTruthy()
-    expect(enableSync).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getAllByTestId('select')[0]).toHaveValue('board-1'))
+    expect(calls).toEqual(['update'])
   })
 
   it('asks to finish setup when status sync is on without a webhook', async () => {

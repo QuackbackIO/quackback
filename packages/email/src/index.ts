@@ -162,6 +162,7 @@ import {
 } from './templates/status-incident-update'
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
+import { emailBodyHtml } from './templates/email-body-html'
 import {
   StatusSubscribeConfirmEmail,
   STATUS_SUBSCRIBE_CONFIRM_MESSAGES,
@@ -1766,7 +1767,7 @@ export async function sendConversationMessageEmail(
   const viewLabel = workflow ? t(CONVERSATION_MESSAGES.replyOnline) : undefined
   const react = copy.useHumanTemplate
     ? ConversationReplyEmail({
-        bodyHtml,
+        bodyHtml: bodyHtml && emailBodyHtml(bodyHtml),
         messagePreview,
         agentName: senderName,
         // The template says the workspace name once when the signature already is it.
@@ -1782,7 +1783,7 @@ export async function sendConversationMessageEmail(
         intro: copy.intro,
         senderName,
         messagePreview,
-        bodyHtml,
+        bodyHtml: bodyHtml && emailBodyHtml(bodyHtml),
         ctaUrl,
         ctaLabel: viewLabel ?? copy.ctaLabel,
         organizationName: workspaceName,
@@ -2554,7 +2555,7 @@ export async function sendChangelogPublishedEmail(
       changelogTitle,
       changelogUrl,
       contentPreview,
-      bodyHtml: contentHtml,
+      bodyHtml: contentHtml && emailBodyHtml(contentHtml),
       contentLang,
       organizationName: workspaceName,
       unsubscribeUrl,

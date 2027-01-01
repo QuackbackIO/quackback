@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { requireAuth } from './auth-helpers'
+import { assertPermission, requireAuth } from './auth-helpers'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { logger } from '@/lib/server/logger'
 import { auditableDestination, changedFields } from '@/lib/server/audit/redact'
@@ -61,7 +61,9 @@ export const updateIntegrationFn = createServerFn({ method: 'POST' })
     const auth = await requireAuth({ permission: PERMISSIONS.INTEGRATION_MANAGE })
 
     const { updateInstallation } = await import('@/lib/server/integrations/management')
-    const integration = await updateInstallation(data, undefined, auth.permissions)
+    const integration = await updateInstallation(data, undefined, auth.permissions, (permission) =>
+      assertPermission(auth, permission)
+    )
     const { recordAdminChange } = await import('@/lib/server/audit/admin-change')
     await recordAdminChange(auth, {
       event: 'integration.updated',
