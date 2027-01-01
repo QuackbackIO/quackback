@@ -44,9 +44,10 @@ vi.mock('../job-queue', async (importOriginal) => ({
 
 import { __setJobDefinitionsForTests } from '../definitions'
 import {
+  TURN_MAX_MS,
+  closeJobPool,
   createJobPool,
   dispatchPass,
-  leaveTurnLine,
   runnerConfig,
   startJobsById,
   type JobPool,
@@ -270,9 +271,61 @@ describe('the limit on workspaces running scheduled work', () => {
     const stopped = createJobPool({ onTurn: () => calls.push('stopped') })
     const waiting = createJobPool({ onTurn: () => calls.push('waiting') })
     for (const pool of [stopped, waiting]) await settle(await pass(pool))
-    leaveTurnLine(stopped)
+    closeJobPool(stopped)
     await settle(holder)
     expect(calls).toEqual(['waiting'])
+    // A claim already on its way when the loop stopped asks for nothing scheduled.
+    const late = await pass(stopped)
+    expect(asked(late.claim)).toEqual(['reply'])
+    await settle(late)
+  })
+
+  it('calls the next in line when the one it called does not come', async () => {
+    withLimit(1)
+    const calls: string[] = []
+    const holder = await pass(createJobPool())
+    for (const name of ['absent', 'present'])
+      await settle(await pass(createJobPool({ onTurn: () => calls.push(name) })))
+    await settle(holder)
+    expect(calls).toEqual(['absent'])
+    await vi.waitFor(() => expect(calls).toEqual(['absent', 'present']))
+  })
+
+  it('ends the turn of a job that runs too long, and asks that pool for a new one', async () => {
+    vi.useFakeTimers()
+    try {
+      withLimit(1)
+      const settleNow = async (pool: JobPool, run: () => Promise<'succeeded'>, rows: unknown[]) => {
+        const done = dispatchPass({ pool, config, run })
+        await vi.advanceTimersByTimeAsync(0)
+        const claim = claims.at(-1)!
+        claim.resolve(rows)
+        await done
+        return asked(claim)
+      }
+      const idle = async () => 'succeeded' as const
+      const stuck = jobThatRunsUntilTold()
+      const first = createJobPool()
+      const second = createJobPool()
+      await settleNow(first, stuck.run, [row(1, 'sweep')])
+      expect(await settleNow(second, idle, [])).toEqual(['reply'])
+
+      await vi.advanceTimersByTimeAsync(TURN_MAX_MS)
+      const other = jobThatRunsUntilTold()
+      expect(await settleNow(second, other.run, [row(2, 'sweep')])).toContain('sweep')
+      // The pool whose job still runs waits for a turn like any other.
+      expect(await settleNow(first, idle, [])).toEqual(['reply'])
+
+      // Its late end does not free the turn someone else has.
+      stuck.finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await settleNow(createJobPool(), idle, [])).toEqual(['reply'])
+      other.finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await settleNow(createJobPool(), idle, [])).toContain('sweep')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('starts a scheduled job by id only with a turn', async () => {

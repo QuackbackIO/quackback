@@ -691,15 +691,18 @@ twice as many.
 
 **Turns bound scheduled work as a whole.** `fleetConcurrency` bounds one queue,
 not their sum. After a pause in the database, every schedule of every workspace
-is due at once. So at most `JOB_MAX_SCHEDULED_WORKSPACES` workspaces claim and
-run scheduled jobs at the same time in one process. A workspace takes a turn
-before its claim and keeps it until its last scheduled job settles; it counts
-once however many jobs it runs, because its connection pool bounds what they can
-open. The others wait in line, and each is called as a turn frees up. Jobs that
-no clock enqueues (a reply, a webhook, an export) never need a turn. A
-single-workspace install has one loop, so the limit never applies to it. While
-workspaces wait, the worker logs `job.scheduled_work_waiting` at most once a
-minute.
+is due at once. So at most `JOB_MAX_SCHEDULED_WORKSPACES` workspaces claim from
+queues with a schedule at the same time in one process. A workspace takes a turn
+before its claim and keeps it until the last job it started from such a queue
+settles; it counts once however many jobs it runs, because its connection pool
+bounds what they can open. The others wait in line and are called as turns free
+up. A turn ends after two minutes even if its jobs still run, so a long walk or a
+handler that hangs cannot hold back every other workspace's sweeps; long work is
+bounded by its own `fleetConcurrency`. Queues without a schedule (`events`,
+`export`) never need a turn. A row that a request writes to a queue with a
+schedule (`segment-evaluation`, say) does. A single-workspace install has one
+loop, so the limit never applies to it. While workspaces wait, the worker logs
+`job.scheduled_work_waiting` at most once a minute.
 
 **The fleet cap rule.** Every new heavy or fleet-wide job sets `fleetConcurrency`
 (2 to 4) and `retryBackoffMs`, as `analytics` does. Heavy means it walks or

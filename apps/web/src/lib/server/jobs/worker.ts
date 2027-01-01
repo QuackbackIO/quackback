@@ -55,10 +55,10 @@ import {
 import { logPausedJobs } from './definitions'
 import {
   awaitPool,
+  closeJobPool,
   createJobPool,
   createScheduleState,
   dispatchPass,
-  leaveTurnLine,
   poolSize,
   primeJobHandlers,
   resetJobHandlers,
@@ -280,7 +280,7 @@ function startLoop(opts: {
     deactivate() {
       if (stopped) return
       stopped = true
-      leaveTurnLine(pool)
+      closeJobPool(pool)
       handle.nudge()
     },
     isStopped() {

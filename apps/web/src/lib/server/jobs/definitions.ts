@@ -1315,7 +1315,7 @@ export function concurrencyFor(def: JobDefinition): number {
   return def.concurrency ?? DEFAULT_CONCURRENCY
 }
 
-/** Does a clock enqueue this job, rather than someone using the workspace? */
+/** Does this queue have a schedule? Some such queues also take rows a request writes. */
 export function isScheduled(def: JobDefinition): boolean {
   return def.cron !== undefined || def.dynamicSchedules !== undefined
 }

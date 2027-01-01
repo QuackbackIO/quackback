@@ -56,6 +56,8 @@ interface ClaimPlan {
   jobsPerPass?: number
   /** Called inside every job the loop runs, in the context the job runs in. */
   onJob?: (jobId: string) => Promise<void>
+  /** The pools the loops made, each with the call it gets when a turn frees up. */
+  pools?: Array<{ onTurn?: () => void; closed?: boolean }>
 }
 
 interface DormancyPlan {
@@ -172,8 +174,14 @@ async function bootJobWorker(
       retentionMs: 7 * 24 * 60 * 60 * 1000,
       maxConcurrency: 4,
     }),
-    createJobPool: () => ({}),
-    leaveTurnLine: () => {},
+    createJobPool: (poolOpts: { onTurn?: () => void } = {}) => {
+      const pool = { ...poolOpts }
+      plan.pools?.push(pool)
+      return pool
+    },
+    closeJobPool: (pool: { closed?: boolean }) => {
+      pool.closed = true
+    },
     poolSize: () => 0,
     createScheduleState: (opts?: unknown) => {
       plan.scheduleStates?.push(opts)
@@ -497,6 +505,23 @@ describe('pooled job worker', () => {
       await vi.advanceTimersByTimeAsync(1)
       expect(plan.passTimes).toEqual([T0, T0 + 10_000])
       expect(plan.ticks).toBe(2)
+    })
+
+    it('wakes when a turn for scheduled work frees up, and closes its pool when it stops', async () => {
+      idleAt(T0)
+      const plan: ClaimPlan = { claimed: 0, pollMs: 60_000, passTimes: [], pools: [] }
+      handle = await bootJobWorker(plan)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(plan.passTimes).toHaveLength(1)
+
+      plan.pools![0]!.onTurn!()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(plan.passTimes).toEqual([T0, T0 + 5_000])
+
+      expect(plan.pools![0]!.closed).toBeUndefined()
+      await handle.stop()
+      handle = null
+      expect(plan.pools![0]!.closed).toBe(true)
     })
 
     it('never sleeps past the poll interval', async () => {

@@ -415,8 +415,10 @@ export interface JobPool {
    * can start a second job on a concurrency-1 queue while that claim is in flight.
    */
   claimChain: Promise<void>
-  /** Claims and jobs of this pool that hold its turn for scheduled work (`takeTurn`). */
-  turnHolds: number
+  /** This pool's turn for scheduled work, while it has one (`takeTurn`). */
+  turn: Turn | null
+  /** The loop has stopped: it takes no turn and waits for none. */
+  closed: boolean
   /** Called when a turn this pool was refused may be free. */
   readonly onTurn?: () => void
 }
@@ -426,7 +428,8 @@ export function createJobPool(opts: { onTurn?: () => void } = {}): JobPool {
     inFlight: new Map(),
     active: new Set(),
     claimChain: Promise.resolve(),
-    turnHolds: 0,
+    turn: null,
+    closed: false,
     onTurn: opts.onTurn,
   }
 }
@@ -490,31 +493,51 @@ function fleetFree(def: JobDefinition): number {
  * `fleetConcurrency` bounds one queue. Nothing in it bounds the sum, and a
  * process that serves many workspaces finds every schedule of every one of them
  * due after a pause in its database, each claim opening connections of its own.
- * So a pool takes a turn before it claims scheduled work and keeps it until the
- * last scheduled job it started has settled. A workspace counts once however
- * many of its jobs run, because its connection pool bounds what they can open.
+ * So a pool takes a turn before it claims from a scheduled queue and keeps it
+ * until the last job it started from one has settled. A workspace counts once
+ * however many of its jobs run, because its connection pool bounds what they can
+ * open.
  *
- * Only scheduled queues need a turn. Work that someone is waiting for (a reply,
- * a webhook, an export) is claimed whether or not one is free.
+ * Only queues with a schedule need a turn. Every other queue is claimed whether
+ * or not one is free, so a reply or a webhook never waits behind a sweep.
  *
- * A refused pool waits in line and is called in order as turns free up. The call
- * is a hint: a pool that does not come back leaves the turn to whoever asks
- * next, and the poll is the floor for one whose call was lost.
+ * **A turn ends after `TURN_MAX_MS` even if its jobs still run.** A walk over a
+ * large table or a handler that hangs would otherwise hold back the per-minute
+ * sweeps of every other workspace. Long work is bounded by its queue's own
+ * `fleetConcurrency`; the pool needs a new turn for anything more it claims.
+ *
+ * A refused pool waits in line and is called as turns free up. A call is a hint:
+ * a called pool may have stopped, fail its pass or find nothing to claim, so the
+ * line is called again shortly while turns stay free.
  */
-const turnHolders = new Set<JobPool>()
+interface Turn {
+  /** Claims and jobs that keep this turn. */
+  holds: number
+  expiry: ReturnType<typeof setTimeout>
+}
+
+const turns = new Set<Turn>()
 const turnLine = new Set<JobPool>()
 const DEFAULT_SCHEDULED_WORKSPACES = 16
+export const TURN_MAX_MS = 2 * 60_000
+const TURN_RECALL_MS = 250
 const TURN_LOG_INTERVAL_MS = 60_000
 let turnLoggedAt = Number.NEGATIVE_INFINITY
+let recall: ReturnType<typeof setTimeout> | null = null
 
 function scheduledWorkspaceLimit(): number {
   return envInt('JOB_MAX_SCHEDULED_WORKSPACES', DEFAULT_SCHEDULED_WORKSPACES, 1, 10_000)
 }
 
-/** Hold this pool's turn once more, or join the line. True when the pool has a turn. */
-function takeTurn(pool: JobPool): boolean {
+/** Keep this pool's turn for one more claim or job, or take one. Null, and a place in line, when none is free. */
+function takeTurn(pool: JobPool): Turn | null {
+  if (pool.closed) return null
+  if (pool.turn) {
+    pool.turn.holds += 1
+    return pool.turn
+  }
   const limit = scheduledWorkspaceLimit()
-  if (pool.turnHolds === 0 && turnHolders.size >= limit) {
+  if (turns.size >= limit) {
     turnLine.add(pool)
     const now = Date.now()
     if (now - turnLoggedAt >= TURN_LOG_INTERVAL_MS) {
@@ -524,26 +547,48 @@ function takeTurn(pool: JobPool): boolean {
         'scheduled work is waiting for other workspaces to finish theirs'
       )
     }
-    return false
+    return null
   }
   turnLine.delete(pool)
-  turnHolders.add(pool)
-  pool.turnHolds += 1
-  return true
+  const turn: Turn = { holds: 1, expiry: setTimeout(() => endTurn(pool, turn), TURN_MAX_MS) }
+  turn.expiry.unref?.()
+  turns.add(turn)
+  pool.turn = turn
+  return turn
 }
 
-function releaseTurn(pool: JobPool): void {
-  pool.turnHolds -= 1
-  if (pool.turnHolds > 0) return
-  turnHolders.delete(pool)
-  const [next] = turnLine
-  if (!next) return
-  turnLine.delete(next)
-  next.onTurn?.()
+function releaseTurn(pool: JobPool, turn: Turn): void {
+  turn.holds -= 1
+  if (turn.holds <= 0) endTurn(pool, turn)
 }
 
-/** Leave the line: the pool's loop has stopped and will not come when called. */
-export function leaveTurnLine(pool: JobPool): void {
+/** Idempotent: a turn that expired ends again when its last job settles. */
+function endTurn(pool: JobPool, turn: Turn): void {
+  if (!turns.delete(turn)) return
+  clearTimeout(turn.expiry)
+  if (pool.turn === turn) pool.turn = null
+  callLine()
+}
+
+/** Call one waiting pool per free turn, and look again soon in case a call went unused. */
+function callLine(): void {
+  let free = scheduledWorkspaceLimit() - turns.size
+  for (const next of turnLine) {
+    if (free-- <= 0) break
+    turnLine.delete(next)
+    next.onTurn?.()
+  }
+  if (turnLine.size === 0 || recall) return
+  recall = setTimeout(() => {
+    recall = null
+    callLine()
+  }, TURN_RECALL_MS)
+  recall.unref?.()
+}
+
+/** The pool's loop has stopped: leave the line and take no more turns. */
+export function closeJobPool(pool: JobPool): void {
+  pool.closed = true
   turnLine.delete(pool)
 }
 
@@ -572,8 +617,8 @@ function queueSlots(pool: JobPool, def: JobDefinition) {
  * Candidate limits, not reservations against the overall worker cap. Empty
  * queues cost no slots. The database caps the rows actually claimed. A
  * paused queue (`QUACKBACK_DISABLED_JOBS`) asks for none, so its rows stay
- * `pending` with no attempt spent. `scheduled: false` leaves out the scheduled
- * queues, for a pool with no turn.
+ * `pending` with no attempt spent. `scheduled: false` leaves out the queues
+ * with a schedule, for a pool with no turn.
  */
 export function claimSpecsFor(
   pool: JobPool,
@@ -628,22 +673,22 @@ export async function dispatchPass(opts: {
   return withClaimLock(pool, async () => {
     // Nothing scheduled to ask for needs no turn.
     const wanted = claimSpecsFor(pool, opts.config)
-    const turn = wanted.some((spec) => needsTurn(spec.queue)) && takeTurn(pool)
+    const turn = wanted.some((spec) => needsTurn(spec.queue)) ? takeTurn(pool) : null
     try {
       return await claimAndStart(opts, turn)
     } finally {
       // After the jobs it started took their own hold, so the turn is not lost between.
-      if (turn) releaseTurn(pool)
+      if (turn) releaseTurn(pool, turn)
     }
   })
 }
 
 async function claimAndStart(
   opts: Parameters<typeof dispatchPass>[0],
-  scheduled: boolean
+  turn: Turn | null
 ): Promise<DispatchResult> {
   const { pool } = opts
-  const specs = claimSpecsFor(pool, opts.config, { scheduled })
+  const specs = claimSpecsFor(pool, opts.config, { scheduled: turn !== null })
   if (specs.length === 0) return { claimed: 0, saturated: true }
 
   const free = opts.config.maxConcurrency - poolSize(pool)
@@ -704,8 +749,8 @@ export function startClaimedJob(opts: {
   if (!opts.counted) pool.inFlight.set(job.queue, (pool.inFlight.get(job.queue) ?? 0) + 1)
   if (!opts.fleetHeld) adjustFleet(job.queue, 1)
   // The claim that brought a scheduled job here holds the turn; the job extends it.
-  const holdsTurn = pool.turnHolds > 0 && needsTurn(job.queue)
-  if (holdsTurn) takeTurn(pool)
+  const turn = pool.turn && needsTurn(job.queue) ? pool.turn : null
+  if (turn) turn.holds += 1
   const promise = opts
     .run(job)
     .catch((err): 'failed' => {
@@ -720,7 +765,7 @@ export function startClaimedJob(opts: {
       releaseReservation(pool, job.queue)
       adjustFleet(job.queue, -1)
       pool.active.delete(promise)
-      if (holdsTurn) releaseTurn(pool)
+      if (turn) releaseTurn(pool, turn)
       opts.onSettled?.(job.queue, outcome)
     })
   pool.active.add(promise)
@@ -752,8 +797,8 @@ export async function startJobsById(opts: {
         fleetFree(def)
       )
       if (free < 1) continue
-      const turn = isScheduled(def)
-      if (turn && !takeTurn(opts.pool)) continue
+      const turn = isScheduled(def) ? takeTurn(opts.pool) : null
+      if (isScheduled(def) && !turn) continue
       opts.pool.inFlight.set(peek.queue, (opts.pool.inFlight.get(peek.queue) ?? 0) + 1)
       adjustFleet(peek.queue, 1)
       let job: ClaimedJob | null = null
@@ -763,7 +808,7 @@ export async function startJobsById(opts: {
         if (!job) {
           releaseReservation(opts.pool, peek.queue)
           adjustFleet(peek.queue, -1)
-          if (turn) releaseTurn(opts.pool)
+          if (turn) releaseTurn(opts.pool, turn)
         }
       }
       if (!job) continue
@@ -775,7 +820,7 @@ export async function startJobsById(opts: {
         counted: true,
         fleetHeld: true,
       })
-      if (turn) releaseTurn(opts.pool)
+      if (turn) releaseTurn(opts.pool, turn)
       claimed += 1
     }
     return claimed
