@@ -1772,6 +1772,43 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'turns',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'Turns in use: how many workspaces run scheduled work at once in this process. Being ' +
+      'shared across workspaces is its purpose. A turn holds a count and its expiry timer, never ' +
+      'a payload or a workspace identity.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'turnLine',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'Job pools waiting for a turn. Shared because the limit is per process. Each pool stays ' +
+      'bound to its own workspace, a call only asks it to look for work again, and a closed pool ' +
+      'leaves the line.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'turnLoggedAt',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'When the process last logged that scheduled work is waiting for a turn, so the line is ' +
+      'logged at most once a minute. A timestamp only.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
+    name: 'recall',
+    category: 'process-lifetime',
+    owner: 'Piece 6 (saas/queue-lease)',
+    reason:
+      'The one timer that calls the line again while turns are free. Holds a timer handle only.',
+  },
+  {
+    file: 'apps/web/src/lib/server/jobs/runner.ts',
     name: 'cronCache',
     category: 'content-addressed',
     owner: 'Piece 6 (saas/queue-lease)',
