@@ -1097,7 +1097,7 @@ describe('attribute condition fields', () => {
 
     it('is offered in the field picker under its own Ticket group', () => {
       const group = STATIC_CONDITION_FIELD_GROUPS.find((g) => g.label === 'Ticket')
-      expect(group?.fields).toEqual(['ticket.type'])
+      expect(group?.fields).toEqual(['ticket.type', 'ticket.new_value'])
     })
 
     it('conditionSummary renders the type name, and falls back to the raw id for an archived one', () => {

@@ -10,6 +10,7 @@
  * The handler re-loads the run and calls `resumeWorkflowRun`, which itself
  * no-ops if a reply or close interrupted the run in the meantime.
  */
+import type { EventContext } from '@/lib/server/events/envelope'
 import {
   cancelJob,
   enqueueJob,
@@ -92,6 +93,7 @@ export interface WaitCursor {
   onActionFailure?: 'continue'
   /** Original message comparisons. Old waits have no saved answers. */
   messageFacts?: boolean[]
+  workflowCause?: Partial<EventContext>
   /** Carry the inactivity count across timers and assistant waits. A
    * confirmed handoff or expiry starts a new turn. */
   silenceReplies?: number

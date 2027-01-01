@@ -8051,6 +8051,7 @@
               "message.deleted",
               "message.updated",
               "ticket.created",
+              "ticket.updated",
               "ticket.status_changed",
               "ticket.assigned",
               "ticket.replied",
@@ -8069,7 +8070,7 @@
             ],
             "example": "post.created"
           },
-          "description": "Events to deliver"
+          "description": "Events to deliver. Opt in to ticket.updated for field changes, including internal fields. Each entry in data.changes includes the field source, key, label, type, from and to."
         },
         "boardIds": {
           "description": "Limit deliveries to events from these boards. Omit for all boards.",
@@ -8174,6 +8175,7 @@
               "message.deleted",
               "message.updated",
               "ticket.created",
+              "ticket.updated",
               "ticket.status_changed",
               "ticket.assigned",
               "ticket.replied",
@@ -14659,7 +14661,7 @@
   },
   "POST /workflows": {
     "summary": "Create a draft workflow",
-    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default.",
+    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default. The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -14695,6 +14697,7 @@
             "sla.approaching_breach",
             "sla.breached",
             "ticket.created",
+            "ticket.updated",
             "ticket.status_changed",
             "page.visited",
             "status.monitor_down",
@@ -14803,6 +14806,7 @@
                             "person.locale",
                             "person.plan",
                             "ticket.type",
+                            "ticket.new_value",
                             "office_hours",
                             "csat.rating"
                           ]
@@ -14887,6 +14891,11 @@
                 "pending",
                 "closed"
               ]
+            },
+            "ticketField": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^(?:workspace\\.[^\\0]{1,100}|ticket_type\\.[^.]+\\.[a-z0-9_]{1,64})$"
             },
             "pagePath": {
               "type": "string",
@@ -15404,6 +15413,7 @@
                                       "person.locale",
                                       "person.plan",
                                       "ticket.type",
+                                      "ticket.new_value",
                                       "office_hours",
                                       "csat.rating"
                                     ]
@@ -15515,6 +15525,7 @@
                                             "person.locale",
                                             "person.plan",
                                             "ticket.type",
+                                            "ticket.new_value",
                                             "office_hours",
                                             "csat.rating"
                                           ]
@@ -16313,6 +16324,7 @@
                         "person.locale",
                         "person.plan",
                         "ticket.type",
+                        "ticket.new_value",
                         "office_hours",
                         "csat.rating"
                       ]
@@ -16466,7 +16478,7 @@
   },
   "PATCH /workflows/{workflowId}": {
     "summary": "Edit a workflow and record a version",
-    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default.",
+    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default. The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value.",
     "parameters": [
       {
         "name": "workflowId",
@@ -16537,6 +16549,7 @@
             "sla.approaching_breach",
             "sla.breached",
             "ticket.created",
+            "ticket.updated",
             "ticket.status_changed",
             "page.visited",
             "status.monitor_down",
@@ -16645,6 +16658,7 @@
                             "person.locale",
                             "person.plan",
                             "ticket.type",
+                            "ticket.new_value",
                             "office_hours",
                             "csat.rating"
                           ]
@@ -16729,6 +16743,11 @@
                 "pending",
                 "closed"
               ]
+            },
+            "ticketField": {
+              "type": "string",
+              "maxLength": 256,
+              "pattern": "^(?:workspace\\.[^\\0]{1,100}|ticket_type\\.[^.]+\\.[a-z0-9_]{1,64})$"
             },
             "pagePath": {
               "type": "string",
@@ -17246,6 +17265,7 @@
                                       "person.locale",
                                       "person.plan",
                                       "ticket.type",
+                                      "ticket.new_value",
                                       "office_hours",
                                       "csat.rating"
                                     ]
@@ -17357,6 +17377,7 @@
                                             "person.locale",
                                             "person.plan",
                                             "ticket.type",
+                                            "ticket.new_value",
                                             "office_hours",
                                             "csat.rating"
                                           ]
@@ -18150,6 +18171,7 @@
                         "person.locale",
                         "person.plan",
                         "ticket.type",
+                        "ticket.new_value",
                         "office_hours",
                         "csat.rating"
                       ]

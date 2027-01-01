@@ -257,6 +257,7 @@ describe("creating a webhook needs the creator's view permission for every event
   it.each([
     ['message.note_created', PERMISSIONS.CONVERSATION_VIEW, PERMISSIONS.CONVERSATION_VIEW_ALL],
     ['ticket.note_added', PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_VIEW_ALL],
+    ['ticket.updated', PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_VIEW_ALL],
   ] as const)('requires workspace-wide access to deliver %s', async (event, base, all) => {
     useKey(['write:settings', 'read:chat'], [PERMISSIONS.WEBHOOK_MANAGE, base])
     const restricted = await create([event])

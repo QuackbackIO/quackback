@@ -591,7 +591,9 @@ describe('applyAction', () => {
       { conversationId },
       'plan',
       'scale',
-      'teammate'
+      'teammate',
+      undefined,
+      { principalId: actor.principalId, workflowId: ctx.workflowId }
     )
 
     // The engine's synthetic service actor records src workflow.
@@ -608,7 +610,9 @@ describe('applyAction', () => {
       { conversationId },
       'plan',
       7,
-      'workflow'
+      'workflow',
+      undefined,
+      { principalId: null }
     )
   })
 
@@ -626,7 +630,9 @@ describe('applyAction', () => {
       { conversationId },
       'email',
       'visitor@example.com',
-      'customer' // NOT 'workflow', despite the service actor
+      'customer',
+      undefined,
+      { principalId: null }
     )
   })
 

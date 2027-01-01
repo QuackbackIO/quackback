@@ -16,6 +16,8 @@ import {
   tickets,
   ticketStatuses,
   ticketTypes,
+  workflows,
+  workflowRuns,
   type Ticket,
 } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
@@ -31,6 +33,14 @@ import {
   setConversationAttribute,
 } from '../../conversation-attributes/set-attribute.service'
 import { publishTicketEvent } from '@/lib/server/realtime/conversation-channels'
+import { hydrateEvent } from '@/lib/server/events/outbox'
+import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
+import { webhookEventData } from '@/lib/server/events/hook-utils'
+import { applyAction } from '../../workflows/action.executor'
+import { claimById, enqueueJob } from '@/lib/server/jobs/job-queue'
+import { runWorkflowDispatch } from '../../workflows/workflow-dispatch-queue'
+import { createWorkflow } from '../../workflows/workflow.service'
+import { setTicketFieldValue } from '../ticket-field.service'
 import { getTicketForActor } from '../ticket.service'
 import * as pairAttributes from '../pair-attributes'
 import { buildTicketContext, ticketToDTO } from '../ticket.dto'
@@ -213,6 +223,14 @@ async function changes(id: ConversationId) {
     .orderBy(events.id)
 }
 
+async function updates(ticketId: Ticket['id']) {
+  return testDb
+    .select()
+    .from(events)
+    .where(and(eq(events.entityId, ticketId), eq(events.type, 'ticket.updated')))
+    .orderBy(events.id)
+}
+
 async function chatRow(id: ConversationId) {
   return testDb.query.conversations.findFirst({ where: eq(conversations.id, id) })
 }
@@ -331,7 +349,9 @@ it('stops consulting ticket values once the walk finishes', async () => {
   queries.length = 0
   await setConversationAttribute({ conversationId }, 'equal', 'other', 'workflow')
   expect(queries.filter((q) => q.includes('kv_store'))).toHaveLength(1)
-  expect(queries.some((q) => q.includes('ticket_conversations'))).toBe(false)
+  const lookups = queries.filter((q) => q.includes('ticket_conversations'))
+  expect(lookups.length).toBeGreaterThan(0)
+  expect(lookups.join(' ')).not.toContain('custom_attributes')
   expect((await getTicketForActor(ticketId, member)).customAttributes).not.toHaveProperty('tier')
 })
 
@@ -398,6 +418,11 @@ it('lets a ticket-only teammate edit one shared value, clear it and fall back on
       conversationId,
     }))
   )
+  expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
+    { changes: { 'workspace.tier': { from: 'second', to: 'edited' } } },
+    { changes: { 'workspace.tier': { from: 'edited', to: 'again' } } },
+    { changes: { 'workspace.tier': { from: 'again', to: null } } },
+  ])
   const dispatches = await testDb
     .select({ id: events.id })
     .from(events)
@@ -444,6 +469,16 @@ it('returns just the ticket id and values through REST with ticket permissions o
       customAttributes: { tier: recent, form: expect.objectContaining({ v: 'edit' }), extra: true },
     },
   })
+  expect(await updates(ticketId)).toMatchObject([
+    {
+      actorType: 'service',
+      actorId: auth.principalId,
+      payload: {
+        changedBy: { source: 'api', principalId: auth.principalId },
+        changes: { 'workspace.form': { from: 'second', to: 'edit' } },
+      },
+    },
+  ])
   expect((await chatRow(conversationId))?.customAttributes.form).toMatchObject({ v: 'edit' })
   await testDb.update(tickets).set({ assigneePrincipalId: null }).where(eq(tickets.id, ticketId))
   await expect(
@@ -463,6 +498,9 @@ it.each(['customer', 'back_office', 'tracker'] as const)(
       form: 'answer',
     })
     expect((await chatRow(conversationId))?.customAttributes).toEqual(hidden)
+    expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
+      { changes: { 'workspace.tier': { from: 'first', to: 'local' } } },
+    ])
     expect(await changes(conversationId)).toHaveLength(0)
   }
 )
@@ -502,6 +540,7 @@ it.each([
     (await testDb.query.tickets.findFirst({ where: eq(tickets.id, ticketId) }))?.customAttributes
   ).toEqual(from)
   expect(await changes(conversationId)).toHaveLength(0)
+  expect(await updates(ticketId)).toEqual([])
 })
 
 it('includes a link made by an old server during the upgrade', async () => {
@@ -554,6 +593,7 @@ it('copies live pairs in batches twice without touching timestamps, tickets or e
       pair.ticket
     )
     expect(await changes(pair.conversationId)).toHaveLength(0)
+    expect(await updates(pair.ticketId)).toEqual([])
     for (const item of [deleted, standalone, internal, tracker, cleared]) {
       expect((await chatRow(item.conversationId))?.customAttributes).toEqual({})
     }
@@ -658,6 +698,11 @@ it('fills and clears a standalone field, skipping identical saves and repeated c
   expect((await api.row()).customAttributes).toEqual({ ...stored, checked: false })
   expect((await api.edit('checked', null)).status).toBe(200)
   expect((await api.row()).customAttributes).toEqual(stored)
+  expect((await updates(ticketId))[0]).toMatchObject({
+    actorType: 'service',
+    actorId: api.auth.principalId,
+    payload: { changedBy: { source: 'api' } },
+  })
   await testDb
     .update(tickets)
     .set({ updatedAt: new Date('2025-01-01') })
@@ -673,6 +718,10 @@ it('fills and clears a standalone field, skipping identical saves and repeated c
     })
   )
   expect(publishTicketEvent).toHaveBeenCalledTimes(2)
+  expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
+    { changes: { 'ticket_type.checked': { from: null, to: false } } },
+    { changes: { 'ticket_type.checked': { from: false, to: null } } },
+  ])
 })
 
 it.each([
@@ -798,6 +847,10 @@ it('resolves old names on intake, agent, requester and REST reads and writes, ke
     optionAliases: { New: 'One', Latest: 'One' },
   })
   expect((await api.customer()).customAttributes).toEqual({ browser: 'One' })
+  expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
+    { changes: { 'ticket_type.browser': { from: { name: 'Latest' }, to: { name: 'Two' } } } },
+    { changes: { 'ticket_type.browser': { from: { name: 'Two' }, to: { name: 'Latest' } } } },
+  ])
   expect((await api.history()).map((row) => row.metadata)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ from: 'Latest', to: 'Two' }),
@@ -813,6 +866,7 @@ it('stores the current name on an explicit write of the same choice without reco
   await changeOptions(['New', 'Two'], [{ from: 'One', to: 'New' }])
   expect((await api.edit('browser', 'One')).status).toBe(200)
   expect((await api.row()).customAttributes).toEqual({ browser: 'New' })
+  expect(await updates(ticketId)).toEqual([])
   expect(await api.history()).toEqual([])
 })
 
@@ -844,4 +898,294 @@ it.each([true, false])('returns current names on workspace edits (paired %s)', a
     await setConversationAttribute({ ticketId }, 'tier', 'updated', 'teammate', member)
   ).toMatchObject({ browser: 'New' })
   expect((await fields(ticketId).row()).customAttributes).toMatchObject({ browser: 'One' })
+})
+
+it('snapshots only the edited internal answer for the webhook and queues delivery', async () => {
+  const { ticket, ticketId } = await seed({ count: 0, form: 'unrelated' })
+  await setTicketFieldValue(ticketId, 'count', 3, member)
+  const rows = await updates(ticketId)
+  expect(rows).toHaveLength(1)
+  const event = toLegacyEvent(hydrateEvent(rows[0]))
+  expect(webhookEventData(event)).toEqual({
+    ticket: { id: ticketId, number: ticket.number, type: 'customer', ticketTypeId: typeId },
+    changedBy: { source: 'teammate', principalId: member.principalId },
+    changes: {
+      'ticket_type.count': {
+        source: 'ticket_type',
+        key: 'count',
+        label: 'Count',
+        type: 'number',
+        from: 0,
+        to: 3,
+      },
+    },
+  })
+  expect(event.timestamp).toBe((await fields(ticketId).row()).updatedAt.toISOString())
+  expect(
+    await testDb
+      .select()
+      .from(jobQueue)
+      .where(
+        and(
+          eq(jobQueue.queue, 'event-dispatch'),
+          sql`${jobQueue.payload}->>'eventId' = ${event.id}`
+        )
+      )
+  ).toHaveLength(1)
+})
+
+it('compares normalized days and option sets while preserving the labels at the edit', async () => {
+  const options = [
+    { id: 'x', label: 'First' },
+    { id: 'y', label: 'Second' },
+  ]
+  await testDb.insert(conversationAttributeDefinitions).values([
+    { key: 'due', label: 'Due', fieldType: 'date' },
+    { key: 'area', label: 'Area', fieldType: 'select', options },
+    { key: 'areas', label: 'Areas', fieldType: 'multi_select', options },
+  ])
+  const { ticketId, conversationId, link } = await seed(
+    { day: '2026-01-01' },
+    {
+      due: { ...old, v: '2026-01-01T23:00:00-05:00' },
+      area: { ...old, v: 'x' },
+      areas: { ...old, v: ['y'] },
+    }
+  )
+  await link()
+  await kvSet(walkKeys('pair-attributes').done, { at: new Date().toISOString() }, 60)
+  const write = (key: string, value: unknown) =>
+    setConversationAttribute({ conversationId }, key, value, 'teammate', admin)
+  await write('due', '2026-01-01')
+  await write('due', '2026-01-02T23:00:00-05:00')
+  await write('area', 'y')
+  await write('areas', ['x', 'y'])
+  await write('areas', ['y', 'x', 'y'])
+  await setTicketFieldValue(ticketId, 'day', '2026-01-02', member)
+  await testDb
+    .update(conversationAttributeDefinitions)
+    .set({ options: [{ id: 'y', label: 'Renamed' }] })
+    .where(eq(conversationAttributeDefinitions.key, 'area'))
+  const x = { id: 'x', name: 'First' },
+    y = { id: 'y', name: 'Second' }
+  expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
+    { changes: { 'workspace.due': { from: '2026-01-01', to: '2026-01-02' } } },
+    { changes: { 'workspace.area': { from: x, to: y } } },
+    { changes: { 'workspace.areas': { from: [y], to: [x, y] } } },
+    { changes: { 'ticket_type.day': { from: '2026-01-01', to: '2026-01-02' } } },
+  ])
+  expect(await changes(conversationId)).toHaveLength(5)
+})
+
+it('records macro, classification, collection and workflow writes once each on the pair', async () => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  await link()
+  await applyAction(
+    { type: 'set_attribute', key: 'tier', value: 'one' },
+    { conversationId, actor: admin }
+  )
+  await testDb.transaction((tx) =>
+    applyAiClassification(conversationId, 'equal', 'guess', { tx, actor: { type: 'service' } })
+  )
+  await setConversationAttribute({ conversationId }, 'equal', 'answer', 'customer')
+  const workflowId = createId('workflow')
+  const run = { principalId: null, workflowId }
+  for (const value of ['two', ' two '])
+    await setConversationAttribute({ conversationId }, 'tier', value, 'workflow', undefined, run)
+  // A macro applied with an API key runs as a service, but is no workflow.
+  await applyAction(
+    { type: 'set_attribute', key: 'tier', value: 'three' },
+    { conversationId, actor: { ...admin, principalType: 'service' } }
+  )
+  expect((await updates(ticketId)).map((e) => e.payload)).toMatchObject([
+    {
+      changedBy: { source: 'teammate', principalId: admin.principalId },
+      changes: { 'workspace.tier': { from: null, to: 'one' } },
+    },
+    { changedBy: { source: 'ai' }, changes: { 'workspace.equal': { from: null, to: 'guess' } } },
+    {
+      changedBy: { source: 'customer', principalId: admin.principalId },
+      changes: { 'workspace.equal': { from: 'guess', to: 'answer' } },
+    },
+    {
+      changedBy: { source: 'workflow', workflowId },
+      changes: { 'workspace.tier': { from: 'one', to: 'two' } },
+    },
+    {
+      changedBy: { source: 'api', principalId: admin.principalId },
+      changes: { 'workspace.tier': { from: 'two', to: 'three' } },
+    },
+  ])
+  expect(await changes(conversationId)).toHaveLength(3)
+})
+
+it('rolls ticket and conversation events back with a failed classification', async () => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  await link()
+  await expect(
+    testDb.transaction(async (tx) => {
+      await applyAiClassification(conversationId, 'tier', 'guess', {
+        tx,
+        actor: { type: 'service' },
+      })
+      expect(await tx.select().from(events).where(eq(events.entityId, ticketId))).toHaveLength(1)
+      throw new Error('abort classification')
+    })
+  ).rejects.toThrow('abort classification')
+  expect(await updates(ticketId)).toEqual([])
+  expect(await changes(conversationId)).toEqual([])
+  expect((await chatRow(conversationId))?.customAttributes).toEqual({})
+})
+
+const makeRule = async (ticketField: string, key: string, value: string, filter = false) => {
+  const wf = await createWorkflow({
+    name: 'Change field',
+    class: 'background',
+    triggerType: 'ticket.updated',
+    triggerSettings: {
+      ticketField,
+      ...(filter ? { audience: { field: 'ticket.new_value', op: 'eq', value: 'first' } } : {}),
+    },
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'write', type: 'action', action: { type: 'set_attribute', key, value } },
+      ],
+      edges: [{ from: 'start', to: 'write' }],
+    },
+  })
+  await testDb.update(workflows).set({ status: 'live' }).where(eq(workflows.id, wf.id))
+  return wf.id
+}
+
+async function dispatchUpdate(ticketId: Ticket['id'], index: number) {
+  const row = (await updates(ticketId))[index]
+  expect(row).toBeDefined()
+  const event = toLegacyEvent(hydrateEvent(row), 'workflow')
+  const job = await enqueueJob({ queue: 'workflow-dispatch', payload: { event }, maxAttempts: 3 })
+  await runWorkflowDispatch((await claimById(job.jobId, 30000))!)
+  return row
+}
+
+it('matches the original new value and ticket type and skips standalone tickets', async () => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  const dispatch = (index: number) => dispatchUpdate(ticketId, index)
+  const expected = await makeRule('ticket_type.' + typeId + '.form', 'form', 'next', true)
+  await makeRule('ticket_type.' + createId('ticket_type') + '.form', 'equal', 'wrong')
+  await setTicketFieldValue(ticketId, 'form', 'first', admin)
+  const runs = () =>
+    testDb.select().from(workflowRuns).where(eq(workflowRuns.conversationId, conversationId))
+  await dispatch(0)
+  expect(await runs()).toEqual([])
+  await link()
+  await setTicketFieldValue(ticketId, 'form', 'again', admin)
+  await setTicketFieldValue(ticketId, 'form', 'first', admin)
+  await setTicketFieldValue(ticketId, 'form', 'later', admin)
+  const parent = await dispatch(2)
+  await dispatch(3)
+  expect(await runs()).toMatchObject([{ workflowId: expected, state: 'done' }])
+  const child = await dispatch(4)
+  expect(child.context).toMatchObject({ depth: 1, causationId: parent.eventId })
+  expect(child.payload).toMatchObject({ changedBy: { source: 'workflow', workflowId: expected } })
+  expect(await runs()).toHaveLength(1)
+  expect(await changes(conversationId)).toEqual([])
+})
+
+it.each(['tier', 'equal'])('blocks a workflow from restarting itself via %s', async (key) => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  await link()
+  const first = await makeRule('workspace.tier', key, 'next')
+  if (key === 'equal') await makeRule('workspace.equal', 'tier', 'loop')
+  await setConversationAttribute({ conversationId }, 'tier', 'start', 'teammate', admin)
+  await dispatchUpdate(ticketId, 0)
+  await dispatchUpdate(ticketId, 1)
+  expect(
+    await testDb.select().from(workflowRuns).where(eq(workflowRuns.conversationId, conversationId))
+  ).toMatchObject([{ workflowId: first, state: 'done' }])
+  expect(await updates(ticketId)).toHaveLength(2)
+  expect(await changes(conversationId)).toHaveLength(1)
+})
+
+it('creates a ticket with values without emitting a field edit', async () => {
+  const { createTicketCore } = await import('../ticket-intake.service')
+  await testDb
+    .update(ticketStatuses)
+    .set({ isDefault: true })
+    .where(eq(ticketStatuses.id, statusId))
+  const created = await createTicketCore(
+    { title: 'Request', ticketTypeId: typeId, customAttributes: stored },
+    admin
+  )
+  await expect
+    .poll(async () =>
+      (await testDb.select().from(events).where(eq(events.entityId, created.id))).map((e) => e.type)
+    )
+    .toEqual(['ticket.created'])
+})
+
+it('emits once for an assistant tool edit and ignores a repeated answer', async () => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  await link()
+  await setConversationAttribute({ conversationId }, 'tier', 'one', 'ai')
+  await setConversationAttribute({ conversationId }, 'tier', 'one', 'ai')
+  expect(await updates(ticketId)).toMatchObject([
+    {
+      actorType: 'service',
+      payload: {
+        changedBy: { source: 'ai' },
+        changes: { 'workspace.tier': { from: null, to: 'one' } },
+      },
+    },
+  ])
+  await expect.poll(async () => (await changes(conversationId)).length).toBe(2)
+})
+
+it('uses the workspace option name when the writer takes the lock', async () => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  await link()
+  await testDb.insert(conversationAttributeDefinitions).values({
+    key: 'region',
+    label: 'Region',
+    fieldType: 'select',
+    options: [{ id: 'n', label: 'North' }],
+  })
+  const rename = vi
+    .spyOn(pairAttributes, 'pairAttributesPending')
+    .mockImplementationOnce(async (tx) => {
+      await testDb
+        .update(conversationAttributeDefinitions)
+        .set({ options: [{ id: 'n', label: 'Northern' }] })
+        .where(eq(conversationAttributeDefinitions.key, 'region'))
+      return pairAttributesPending(tx)
+    })
+  try {
+    await setConversationAttribute({ conversationId }, 'region', 'n', 'teammate', admin)
+  } finally {
+    rename.mockRestore()
+  }
+  expect(await updates(ticketId)).toMatchObject([
+    { payload: { changes: { 'workspace.region': { to: { id: 'n', name: 'Northern' } } } } },
+  ])
+})
+
+it('shows a workspace value set on a lone ticket in other open inboxes', async () => {
+  const { ticketId } = await seed()
+  await setConversationAttribute({ ticketId }, 'tier', 'live', 'teammate', member)
+  expect(publishTicketEvent).toHaveBeenCalledExactlyOnceWith(
+    ticketId,
+    expect.objectContaining({
+      kind: 'ticket_updated',
+      ticket: expect.objectContaining({
+        customAttributes: expect.objectContaining({ tier: expect.objectContaining({ v: 'live' }) }),
+      }),
+    }),
+    expect.anything()
+  )
+})
+
+it('does not bring a deleted ticket back to open inboxes', async () => {
+  const { ticketId } = await seed()
+  await testDb.update(tickets).set({ deletedAt: new Date() }).where(eq(tickets.id, ticketId))
+  await setConversationAttribute({ ticketId }, 'tier', 'late', 'teammate', member).catch(() => {})
+  expect(publishTicketEvent).not.toHaveBeenCalled()
 })

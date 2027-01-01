@@ -24,6 +24,21 @@ import type { JsonValue } from '@/lib/shared/json'
 
 type Values = Record<string, JsonValue>
 
+export const ticketIdentity = () => ({
+  id: tickets.id,
+  number: tickets.number,
+  type: tickets.type,
+  ticketTypeId: tickets.ticketTypeId,
+})
+
+export function pairedTicketIdentity(tx: Transaction, conversationId: ConversationId) {
+  return tx
+    .select(ticketIdentity())
+    .from(ticketConversations)
+    .innerJoin(tickets, eq(tickets.id, ticketConversations.ticketId))
+    .where(livePair(eq(ticketConversations.conversationId, conversationId)))
+}
+
 /** Only live customer pairs share workspace fields. Other links record provenance. */
 export function attributePairs(connection: Database | Transaction, condition: SQL) {
   return connection
@@ -36,14 +51,16 @@ export function attributePairs(connection: Database | Transaction, condition: SQ
     .from(ticketConversations)
     .innerJoin(tickets, eq(tickets.id, ticketConversations.ticketId))
     .innerJoin(conversations, eq(conversations.id, ticketConversations.conversationId))
-    .where(
-      and(
-        condition,
-        eq(ticketConversations.ticketType, 'customer'),
-        eq(tickets.type, 'customer'),
-        isNull(tickets.deletedAt)
-      )
-    )
+    .where(livePair(condition))
+}
+
+function livePair(condition: SQL) {
+  return and(
+    condition,
+    eq(ticketConversations.ticketType, 'customer'),
+    eq(tickets.type, 'customer'),
+    isNull(tickets.deletedAt)
+  )
 }
 
 export function ticketAttributeValues(

@@ -275,6 +275,11 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a ticket is opened',
   },
   {
+    id: 'ticket.updated',
+    label: 'Ticket updated',
+    description: 'A ticket field changed, including internal fields',
+  },
+  {
     id: 'ticket.status_changed',
     label: 'Ticket Status Changed',
     description: 'When a ticket moves between open, pending, and closed',

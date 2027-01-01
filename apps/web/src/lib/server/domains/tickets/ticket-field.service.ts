@@ -77,6 +77,19 @@ export async function setTicketFieldValue(id: TicketId, key: string, value: unkn
       type: 'field.changed',
       metadata: { key, label: field.label, from, to },
     })
+    const { emitTicketFieldChange } = await import('./ticket-field-event')
+    await emitTicketFieldChange(
+      tx,
+      row,
+      { source: 'ticket_type', key, label: field.label, type: field.type },
+      from,
+      to,
+      {
+        source: actor.principalType === 'service' ? 'api' : 'teammate',
+        principalId: actor.principalId,
+      },
+      row.updatedAt
+    )
     return { row, changed: true }
   })
 

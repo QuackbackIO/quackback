@@ -37,6 +37,7 @@ export function ConditionEditor({
   return (
     <>
       <RuleGroupBuilder
+        triggerType={triggerType}
         subject={subject}
         condition={condition}
         onChange={onChange}

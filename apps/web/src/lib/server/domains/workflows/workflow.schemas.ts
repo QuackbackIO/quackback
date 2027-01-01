@@ -613,6 +613,11 @@ export const triggerSettingsSchema = z
     inactivityMinutes: z.number().int().min(1).max(MAX_INACTIVITY_MINUTES).optional(),
     breachLeadMinutes: z.number().int().min(1).max(MAX_BREACH_LEAD_MINUTES).optional(),
     ticketStatusCategory: ticketStatusCategorySchema.optional(),
+    ticketField: z
+      .string()
+      .max(256)
+      .regex(/^(?:workspace\.[^\0]{1,100}|ticket_type\.[^.]+\.[a-z0-9_]{1,64})$/)
+      .optional(),
     /** `triggerSettings.pagePath` (page.visited trigger): restricts the
      *  trigger to firing when the visited URL's pathname matches — exact, or
      *  a trailing `*` for a prefix pattern (`/docs/*`). Absent = "any page"

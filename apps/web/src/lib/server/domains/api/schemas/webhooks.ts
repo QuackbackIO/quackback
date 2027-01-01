@@ -66,7 +66,10 @@ const RotatedSecretSchema = z.object({
 
 const CreateWebhookBodySchema = createRequestBodySchema({
   url: z.string().url().meta({ description: 'Endpoint that receives event deliveries' }),
-  events: z.array(WebhookEventSchema).min(1).meta({ description: 'Events to deliver' }),
+  events: z.array(WebhookEventSchema).min(1).meta({
+    description:
+      'Events to deliver. Opt in to ticket.updated for field changes, including internal fields. Each entry in data.changes includes the field source, key, label, type, from and to.',
+  }),
   boardIds: z.array(TypeIdSchema).optional().meta({
     description: 'Limit deliveries to events from these boards. Omit for all boards.',
   }),

@@ -56,6 +56,7 @@ export interface ConditionContext {
      *  doesn't need a second query to learn it. */
     visitorPrincipalId?: string | null
   }
+  ticketNewValue?: string | null
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
   /** Outcomes for just the initiating message's leaves in the pinned graph. */
   messageMatches?: ReadonlyMap<ConditionLeaf, boolean>
@@ -206,6 +207,7 @@ export const CONDITION_FIELDS = [
   'person.locale',
   'person.plan',
   'ticket.type',
+  'ticket.new_value',
   'office_hours',
   'csat.rating',
 ] as const
@@ -286,6 +288,8 @@ function resolveField(field: string, ctx: ConditionContext): unknown {
       return ctx.person?.locale ?? null
     case 'person.plan':
       return ctx.person?.plan ?? null
+    case 'ticket.new_value':
+      return ctx.ticketNewValue
     // The workspace-defined ticket type (ticket_types.id), not the coarse
     // category axis. No paired ticket, and a ticket predating the type
     // registry, both resolve null — one unresolved subject either way, so

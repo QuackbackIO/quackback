@@ -10,13 +10,14 @@ import {
   db,
   eq,
   and,
+  isNull,
   sql,
   conversations,
   tickets,
   ticketTypes,
   conversationAttributeDefinitions,
 } from '@/lib/server/db'
-import type { ConversationAttributeOption, Transaction } from '@/lib/server/db'
+import type { ConversationAttributeOption, Ticket, Transaction } from '@/lib/server/db'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import { writtenDay } from '@/lib/shared/conversation/date-rules'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
@@ -27,12 +28,15 @@ import {
   type ConversationAttributeEnvelope,
   type ConversationAttributeSource,
 } from '@/lib/shared/conversation/attribute-values'
+import type { EventContext } from '@/lib/server/events/envelope'
 import type { EventActor } from '@/lib/server/events/types'
 import type { Actor } from '@/lib/server/policy/types'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import {
   attributePairs,
+  ticketIdentity,
+  pairedTicketIdentity,
   attributeKeys,
   pairAttributesPending,
   copyPendingAttributes,
@@ -44,6 +48,12 @@ import { dispatchConversationAttributeChanged } from '@/lib/server/events/dispat
 
 /** Attributes live on conversations AND tickets; one writer serves both. */
 export type SetAttributeTarget = { conversationId: ConversationId } | { ticketId: TicketId }
+
+interface AttributeAction {
+  principalId: string | null
+  workflowId?: string
+  cause?: Partial<EventContext>
+}
 
 interface AttributeDefinitionShape {
   key: string
@@ -139,9 +149,10 @@ export async function setConversationAttribute(
   key: string,
   value: unknown,
   src: ConversationAttributeSource,
-  viewer?: Actor
+  viewer?: Actor,
+  action?: AttributeAction
 ): Promise<Record<string, JsonValue>> {
-  return (await writeConversationAttribute(target, key, value, src, { viewer })).attributes
+  return (await writeConversationAttribute(target, key, value, src, { viewer, action })).attributes
 }
 
 /** Only the classifier needs to know whether its write won. A concurrent
@@ -166,33 +177,26 @@ async function writeConversationAttribute(
   src: ConversationAttributeSource,
   {
     viewer,
+    action,
     skipUnchanged,
     classification,
   }: {
     viewer?: Actor
+    action?: AttributeAction
     skipUnchanged?: boolean
     classification?: { tx: Transaction; actor: EventActor }
   }
 ) {
-  const def = await (classification?.tx ?? db).query.conversationAttributeDefinitions.findFirst({
-    where: eq(conversationAttributeDefinitions.key, key),
-  })
-  if (!def) {
-    throw new NotFoundError('ATTRIBUTE_NOT_FOUND', `No attribute definition for key '${key}'`)
-  }
-  if (def.archivedAt) {
-    throw new ValidationError('ATTRIBUTE_ARCHIVED', `Attribute '${key}' is archived`)
-  }
-  const normalized = validateAttributeValue(def, value)
-
   const scope = viewer
     ? 'conversationId' in target
       ? conversationFilter(viewer)
       : ticketFilter(viewer)
     : undefined
-  // Classification and collection check precedence while holding the chat lock.
-  const protectChoice = (src === 'ai' || src === 'customer') && 'conversationId' in target
-  const save = async (connection: Transaction, pairId?: ConversationId) => {
+  const save = async (
+    connection: Transaction,
+    pairId?: ConversationId,
+    targetTicket?: Pick<Ticket, keyof ReturnType<typeof ticketIdentity>>
+  ) => {
     const conversationId = 'conversationId' in target ? target.conversationId : pairId
     const table = conversationId ? conversations : tickets
     const id = pairId ?? ('conversationId' in target ? target.conversationId : target.ticketId)
@@ -203,16 +207,36 @@ async function writeConversationAttribute(
         : scope
     const targetRow = and(eq(table.id, id), writeScope)
     const selection = connection
-      .select({ customAttributes: table.customAttributes })
+      .select({
+        customAttributes: table.customAttributes,
+        ...(src === 'customer' && conversationId
+          ? { visitor: conversations.visitorPrincipalId }
+          : {}),
+      })
       .from(table)
       .where(targetRow)
     const pending = conversationId && (await pairAttributesPending(connection))
-    const [row] = await (protectChoice || pending ? selection.for('no key update') : selection)
+    // Serialize the previous value with the update and both outbox records.
+    const [row] = await selection.for('no key update')
     const missingTarget = () =>
       'conversationId' in target
         ? new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
         : new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
     if (!row) throw missingTarget()
+
+    // A rename may have committed while we waited for the value lock.
+    const [def] = await connection
+      .select()
+      .from(conversationAttributeDefinitions)
+      .where(eq(conversationAttributeDefinitions.key, key))
+      .for('share')
+    if (!def) {
+      throw new NotFoundError('ATTRIBUTE_NOT_FOUND', `No attribute definition for key '${key}'`)
+    }
+    if (def.archivedAt) {
+      throw new ValidationError('ATTRIBUTE_ARCHIVED', `Attribute '${key}' is archived`)
+    }
+    const normalized = validateAttributeValue(def, value)
 
     // jsonb is JSON-safe by construction, hence the serializable value type.
     let current = (row.customAttributes ?? {}) as Record<string, JsonValue>
@@ -256,6 +280,7 @@ async function writeConversationAttribute(
       }
     }
 
+    const changedAt = new Date()
     const patch =
       normalized === null
         ? sql`${table.customAttributes} - ${key}::text`
@@ -263,23 +288,62 @@ async function writeConversationAttribute(
             [key]: {
               v: normalized,
               src,
-              at: new Date().toISOString(),
+              at: changedAt.toISOString(),
             } satisfies ConversationAttributeEnvelope,
           })}::jsonb`
 
     const [updated] = await connection
       .update(table)
-      .set({ customAttributes: patch, updatedAt: new Date() })
+      .set({ customAttributes: patch, updatedAt: changedAt })
       .where(targetRow)
       .returning({ customAttributes: table.customAttributes })
 
     if (!updated) throw missingTarget()
     if (conversationId && rememberClear) await rememberPairClear(connection, conversationId, key)
 
-    return { attributes: updated.customAttributes as Record<string, JsonValue>, written: true }
+    const ticket =
+      targetTicket ??
+      (conversationId && (await pairedTicketIdentity(connection, conversationId))[0])
+    if (ticket) {
+      const { emitTicketFieldChange } = await import('../tickets/ticket-field-event')
+      const principalId =
+        src === 'customer'
+          ? row.visitor
+          : (viewer?.principalId ?? action?.principalId ?? classification?.actor.principalId)
+      await emitTicketFieldChange(
+        connection,
+        ticket,
+        { source: 'workspace', key, label: def.label, type: def.fieldType, options: def.options },
+        readAttributeValue(current[key])?.v,
+        normalized,
+        {
+          // Only a workflow run names its workflow. A macro applied with an API
+          // key also writes as a service, and must not pass for one.
+          source:
+            (viewer?.principalType === 'service' && src === 'teammate') ||
+            (src === 'workflow' && !action?.workflowId)
+              ? 'api'
+              : src,
+          principalId: principalId ?? null,
+          ...(src === 'workflow' && action?.workflowId ? { workflowId: action.workflowId } : {}),
+        },
+        changedAt,
+        src === 'workflow' ? action?.cause : undefined
+      )
+    }
+
+    return {
+      attributes: updated.customAttributes as Record<string, JsonValue>,
+      written: true,
+      normalized,
+    }
   }
 
-  const emitChange = async (conversationId: ConversationId, tx?: Transaction) => {
+  const emitChange = async (
+    conversationId: ConversationId,
+    normalized: unknown,
+    tx?: Transaction
+  ) => {
     const actor = classification?.actor ?? (await attributeChangeActor(src))
     const [conversation] = await (tx ?? db)
       .select({
@@ -308,15 +372,15 @@ async function writeConversationAttribute(
       const result = await db.transaction(async (tx) => {
         const [pair] = await attributePairs(tx, match).for('no key update', { of: conversations })
         const [ticket] = await tx
-          .select({ attributes: tickets.customAttributes, typeId: tickets.ticketTypeId })
+          .select({ ...ticketIdentity(), attributes: tickets.customAttributes })
           .from(tickets)
           .where(and(match, scope))
           .for('no key update')
         if (!ticket) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
-        const type = ticket.typeId
+        const type = ticket.ticketTypeId
           ? await tx.query.ticketTypes.findFirst({
               columns: { fields: true },
-              where: eq(ticketTypes.id, ticket.typeId),
+              where: eq(ticketTypes.id, ticket.ticketTypeId),
             })
           : undefined
         if (!pair) {
@@ -327,20 +391,30 @@ async function writeConversationAttribute(
               `A ticket field already uses the key '${key}'.`
             )
           }
-          const saved = await save(tx)
+          const saved = await save(tx, undefined, ticket)
           return {
             ...saved,
             attributes: ticketAttributeValues(saved.attributes, undefined, type?.fields)
               .customAttributes,
           }
         }
-        const saved = await save(tx, pair.conversationId)
-        if (saved.written && src !== 'workflow') await emitChange(pair.conversationId, tx)
+        const saved = await save(tx, pair.conversationId, ticket)
+        if (saved.written && src !== 'workflow')
+          await emitChange(pair.conversationId, saved.normalized, tx)
         const shared = sharedValues(saved.attributes, await attributeKeys(tx))
         const { customAttributes } = ticketAttributeValues(ticket.attributes, shared, type?.fields)
         return { ...saved, attributes: customAttributes }
       })
-      if (result) return result
+      if (!result) continue
+      if (result.written) {
+        // Other open inboxes only learn of a ticket's own values from this.
+        const row = await db.query.tickets.findFirst({
+          where: and(match, isNull(tickets.deletedAt)),
+        })
+        const { publishTicketUpdated } = await import('../tickets/ticket-intake.service')
+        if (row) await publishTicketUpdated(row)
+      }
+      return result
     }
   }
 
@@ -349,7 +423,7 @@ async function writeConversationAttribute(
   if (classification || src === 'teammate' || src === 'customer') {
     const write = async (tx: Transaction) => {
       const result = await save(tx)
-      if (result.written) await emitChange(target.conversationId, tx)
+      if (result.written) await emitChange(target.conversationId, result.normalized, tx)
       return result
     }
     return classification ? write(classification.tx) : db.transaction(write)
@@ -359,7 +433,7 @@ async function writeConversationAttribute(
   // Workflow writes must never trigger themselves. AI edits keep their
   // existing post-write dispatch and actor lookup.
   if (result.written && src !== 'workflow') {
-    await emitChange(target.conversationId)
+    await emitChange(target.conversationId, result.normalized)
   }
 
   return result

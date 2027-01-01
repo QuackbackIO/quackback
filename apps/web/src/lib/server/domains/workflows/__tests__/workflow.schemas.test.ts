@@ -906,3 +906,18 @@ describe('classRestrictedNodeIssue', () => {
     ).toBeNull()
   })
 })
+
+it('accepts a new value condition and requires a qualified ticket field filter', () => {
+  expect(triggerTypeSchema.safeParse('ticket.updated').success).toBe(true)
+  const settings = {
+    ticketField: 'workspace.tier',
+    audience: { field: 'ticket.new_value', op: 'eq', value: 'High' },
+  }
+  expect(triggerSettingsSchema.parse(settings)).toMatchObject(settings)
+  expect(
+    triggerSettingsSchema.safeParse({ ticketField: 'ticket_type.ticket_type_one.form' }).success
+  ).toBe(true)
+  for (const ticketField of ['', 'workspace.', 'ticket_type.form', 'tier']) {
+    expect(triggerSettingsSchema.safeParse({ ticketField }).success).toBe(false)
+  }
+})

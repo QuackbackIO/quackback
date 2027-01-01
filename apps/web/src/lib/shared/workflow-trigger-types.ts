@@ -42,6 +42,7 @@ export const DISPATCHABLE_TRIGGER_TYPES = [
   // dispatchWorkflowsForEvent resolves that join before mapping the event,
   // and maps to no dispatch at all when there's no link.
   'ticket.created',
+  'ticket.updated',
   'ticket.status_changed',
 ] as const
 

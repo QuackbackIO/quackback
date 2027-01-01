@@ -11,6 +11,7 @@
  * the "don't notify yourself" filter) should compare by principalId; WO-6's
  * in-service emission carries the full actor context.
  */
+import { inherit } from './emit'
 import type { DomainEvent } from './envelope'
 import type { EventData, EventActor } from './types'
 
@@ -24,6 +25,7 @@ export function toLegacyEvent(event: DomainEvent, target?: 'workflow'): EventDat
     type: event.type,
     timestamp: event.occurredAt.toISOString(),
     actor,
+    ...(target === 'workflow' ? { workflowCause: inherit(event, 'workflow') } : {}),
     ...(target === 'workflow' &&
     event.type === 'assistant.handed_off' &&
     event.context.handoffRunId !== undefined

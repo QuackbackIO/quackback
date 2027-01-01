@@ -61,6 +61,7 @@ export const TRIGGER_EDITOR_MESSAGES = {
     id: 'admin.automation.builder.trigger.leadTimeHint',
     defaultMessage: 'Each workflow uses its own lead time.',
   },
+  anyField: { id: 'admin.automation.builder.trigger.anyField', defaultMessage: 'Any field' },
   statusFilter: {
     id: 'admin.automation.builder.trigger.statusFilter',
     defaultMessage: 'Status category filter',

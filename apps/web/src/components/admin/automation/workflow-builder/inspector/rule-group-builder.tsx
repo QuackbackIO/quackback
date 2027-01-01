@@ -99,12 +99,14 @@ function AiFieldBadge() {
 
 export function RuleGroupBuilder({
   subject,
+  triggerType,
   condition,
   onChange,
   advancedFallback,
   requireCondition = false,
 }: {
   subject: string
+  triggerType?: string
   condition: GraphCondition
   onChange: (condition: GraphCondition) => void
   /** Message shown in place of the editor for a condition too deep to
@@ -149,6 +151,7 @@ export function RuleGroupBuilder({
     commitGroups(draft.groups.filter((_, i) => i !== index))
   }
   const fields = {
+    triggerType,
     attributeFieldDefs,
     personAttributeFieldDefs,
     companyAttributeFieldDefs,
@@ -331,6 +334,7 @@ function AddRule({
 }
 
 function RuleRow({
+  triggerType,
   onDismiss,
   rule,
   blank,
@@ -345,6 +349,7 @@ function RuleRow({
   onChange,
   onRemove,
 }: {
+  triggerType?: string
   rule: ConditionRuleDraft
   blank: boolean
   attributeFieldDefs: ReadonlyMap<string, AttributeFieldDef>
@@ -476,11 +481,18 @@ function RuleRow({
                     ]
                   )}
                 </SelectLabel>
-                {g.fields.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {intl.formatMessage(CONDITION_FIELD_MESSAGES[f])}
-                  </SelectItem>
-                ))}
+                {g.fields
+                  .filter(
+                    (f) =>
+                      f !== 'ticket.new_value' ||
+                      triggerType === 'ticket.updated' ||
+                      rule.field === f
+                  )
+                  .map((f) => (
+                    <SelectItem key={f} value={f}>
+                      {intl.formatMessage(CONDITION_FIELD_MESSAGES[f])}
+                    </SelectItem>
+                  ))}
               </SelectGroup>
             )
         )}
