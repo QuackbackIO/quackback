@@ -29,6 +29,7 @@ import {
   sendModerationDecisionEmail,
   sendNewCommentEmail,
   sendNewSignInEmail,
+  sendWorkflowNotificationEmail,
   sendNoteMentionEmail,
   sendOnboardingNudgeEmail,
   sendOnboardingWelcomeEmail,
@@ -268,6 +269,15 @@ const SAMPLES: Record<string, Sample> = {
   'ConversationMessageEmail/workflow/customers': conversationSample('agent_reply', 'messenger'),
   'ConversationReplyEmail/workflow': conversationSample('agent_reply', 'email'),
   ConversationReplyEmail: conversationSample('agent_reply', 'email'),
+  WorkflowNotificationEmail: (ctx) =>
+    sendWorkflowNotificationEmail({
+      to: ctx.to,
+      workflowName: 'Follow up',
+      message: 'Due tomorrow',
+      inboxUrl: links(ctx).inbox,
+      preferencesUrl: ctx.baseUrl + '/admin/settings/notifications',
+      ...common(ctx),
+    }),
   NoteMentionEmail: (ctx) =>
     sendNoteMentionEmail({
       to: ctx.to,

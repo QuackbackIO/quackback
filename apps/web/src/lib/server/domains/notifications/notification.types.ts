@@ -18,6 +18,7 @@ export type NotificationType =
   | 'status_incident'
   | 'chat_message'
   | 'chat_mention'
+  | 'workflow_notification'
   | 'ticket_status_changed'
   | 'conversation_assigned'
   | 'post_owner_assigned'

@@ -50,7 +50,7 @@ export const WORKFLOW_TEMPLATE_CATEGORIES: {
 export interface WorkflowTemplatePayload {
   name: string
   class: 'customer_facing' | 'background'
-  triggerType: TriggerType
+  triggerType: TriggerType | 'date.reached'
   triggerSettings?: Record<string, unknown>
   graph: WorkflowGraphJson
 }
@@ -69,6 +69,7 @@ export interface WorkflowTemplate {
     then: MessageDescriptor
     setup?: MessageDescriptor
   }
+  notificationMessage?: MessageDescriptor
   payload: WorkflowTemplatePayload
 }
 
@@ -105,7 +106,72 @@ export function assignmentGraph(
   }
 }
 
+function dateTemplate(after: boolean): WorkflowTemplate {
+  const title = after
+    ? {
+        id: 'admin.automation.templates.escalateDate',
+        defaultMessage: 'Escalate when a date passes',
+      }
+    : { id: 'admin.automation.templates.remindDate', defaultMessage: 'Remind before a date' }
+  const notificationMessage = after ? M.overdue : M.tomorrow
+  const graph: WorkflowGraphJson = {
+    nodes: [
+      { id: 'trigger', type: 'trigger' },
+      {
+        id: 'notify',
+        type: 'action',
+        action: {
+          type: 'notify_teammates',
+          assignee: true,
+          message: notificationMessage.defaultMessage,
+        },
+      },
+    ],
+    edges: [{ from: 'trigger', to: 'notify' }],
+  }
+  if (after) {
+    graph.nodes.push({
+      id: 'priority',
+      type: 'action',
+      action: { type: 'set_priority', priority: 'high' },
+    })
+    graph.edges.push({ from: 'notify', to: 'priority' })
+  }
+  return {
+    id: after ? 'escalate-date' : 'remind-date',
+    title,
+    notificationMessage,
+    benefit: after
+      ? {
+          id: 'admin.automation.templates.escalateThen',
+          defaultMessage: 'Notify the assignee and raise the priority',
+        }
+      : M.notifyAssignee,
+    categories: after ? ['follow_up', 'priority'] : ['follow_up'],
+    icon: after ? 'flag' : 'deadline',
+    preview: {
+      when: notificationMessage,
+      then: after
+        ? {
+            id: 'admin.automation.templates.escalateThen',
+            defaultMessage: 'Notify the assignee and raise the priority',
+          }
+        : M.notifyAssignee,
+      setup: M.chooseDate,
+    },
+    payload: {
+      name: title.defaultMessage,
+      class: 'background',
+      triggerType: 'date.reached',
+      triggerSettings: { dateDays: after ? 1 : -1 },
+      graph,
+    },
+  }
+}
+
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+  dateTemplate(false),
+  dateTemplate(true),
   {
     id: 'route-by-inbound-address',
     title: R.template,

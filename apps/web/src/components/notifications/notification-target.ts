@@ -21,6 +21,10 @@ export interface NotificationTarget {
 export function getNotificationTarget(
   notification: SerializedNotification
 ): NotificationTarget | null {
+  if (notification.type === 'workflow_notification') {
+    const id = notification.ticketId ?? notification.conversationId
+    return id ? { to: '/admin/inbox', search: { i: id } } : null
+  }
   if (notification.post && notification.postId) {
     const target: NotificationTarget = {
       to: '/b/$slug/posts/$postId',

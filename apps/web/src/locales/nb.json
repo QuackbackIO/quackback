@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Ventetiden på svar fra KI-agenten utløp",
   "admin.automation.runs.event.sendMessage": "Send melding",
   "admin.automation.runs.event.saveRating": "Lagre vurdering",
-  "admin.automation.runs.event.alreadyNotified": "Dupliserte varsler ble hoppet over"
+  "admin.automation.runs.event.alreadyNotified": "Dupliserte varsler ble hoppet over",
+  "admin.automation.graph.notifyAssignee": "Ansvarlig, ellers teamet",
+  "admin.automation.graph.chooseDate": "Velg et datofelt",
+  "admin.automation.templates.tomorrow": "Frist i morgen",
+  "admin.automation.templates.overdue": "Fristen er utløpt",
+  "admin.automation.templates.remindDate": "Minn på før en dato",
+  "admin.automation.templates.escalateDate": "Eskaler etter en dato",
+  "admin.automation.templates.escalateThen": "Varsle den ansvarlige og øk prioriteten",
+  "admin.automation.runs.event.notificationLimit": "Varslingsgrensen er nådd",
+  "admin.automation.runs.event.notificationEmpty": "Ingen varsler sendt",
+  "admin.automation.runs.event.notified": "Teammedlemmer varslet",
+  "email.mention.workflow": "Varsel fra arbeidsflyt",
+  "portal.settings.notifications.workflowDescription": "En arbeidsflyt varsler deg",
+  "admin.shell.notifications.muteWorkflow": "Slå av varsler fra arbeidsflyten",
+  "admin.shell.notifications.unmuteWorkflow": "Slå på varsler fra arbeidsflyten",
+  "admin.settings.workspace.email.rows.workflowNotification": "Varsel fra arbeidsflyt",
+  "portal.settings.notifications.workflow": "Varsel fra arbeidsflyt",
+  "portal.settings.notifications.workflows": "Arbeidsflyter"
 }

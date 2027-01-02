@@ -451,7 +451,7 @@ pause. Neither its rows nor its schedule's deadline keep a parked workspace
 awake or wake it. Take the name off the list and restart, and the rows run.
 
 Pausing `workflow-dispatch` also pauses `workflow-sla-warning`,
-`workflow-assistant-turn` and `workflow-email`. The `assistant-handoff` queue can still route
+`workflow-assistant-turn`, `workflow-email` and `workflow-notification`. The `assistant-handoff` queue can still route
 chats and publish events. Pause it separately to hold handoffs.
 
 Pausing `workflow-wait` also pauses `workflow-rating`. If a customer answers
@@ -710,6 +710,7 @@ went stale the moment a queue moved.
 | `email-imap`                      | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`               | —              | 1           | 3        | 60s   |
 | `assistant-handoff`               | —              | 8           | 5        | 60s   |
+| `workflow-notification`           | —              | 4           | 4        | 60s   |
 | `workflow-email`                  | —              | 4           | 10       | 60s   |
 | `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
 | `workflow-sla-warning`            | —              | 1           | 3        | 60s   |

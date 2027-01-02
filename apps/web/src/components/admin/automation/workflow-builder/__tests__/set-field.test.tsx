@@ -34,6 +34,8 @@ const selects = ['first', 'second'].map((name) => ({
 const due = { id: 'workspace.due', name: 'Due', fieldType: 'date', options: null }
 vi.mock('../entities', () => ({
   useWorkflowEntities: () => ({
+    members: [{ id: person, name: 'Alex' }],
+    teams: [],
     attributes: [{ key: 'due', label: 'Due', fieldType: 'date', options: null }],
     ticketFields: [
       due,
@@ -243,4 +245,30 @@ it('keeps a copy working when the only shared option is renamed on the target', 
   const target = { ...select, id: 'ticket_type.a.to', options: [{ id: 'New' }], form }
   expect(canCopyField(source, target)).toBe(true)
   expect(canCopyField(source, { ...target, form: { ...form, optionAliases: {} } })).toBe(false)
+})
+
+const person = createId('principal')
+it('edits a notification and validates the message and audience', async () => {
+  const user = userEvent.setup()
+  expect(actionTypesForTrigger('date.reached')).toContain('notify_teammates')
+  expect(actionTypesForTrigger('status.monitor_down')).not.toContain('notify_teammates')
+  const action = defaultAction('notify_teammates')
+  render(<Editor initial={action} />)
+  expect(screen.getByText('Assignee, else the team')).toBeInTheDocument()
+  await user.type(screen.getByRole('textbox'), 'Due soon')
+  await user.click(screen.getByText('Alex'))
+  const edited = JSON.parse(screen.getByRole('status').textContent!)
+  expect(edited).toMatchObject({ message: 'Due soon', assignee: true, principalIds: [person] })
+  const { actionSchema } = await import('@/lib/server/domains/workflows/workflow.schemas')
+  expect(actionSchema.safeParse(edited).success).toBe(true)
+  for (const invalid of [
+    action,
+    { ...edited, message: 'x'.repeat(501) },
+    { ...edited, assignee: false, principalIds: [] },
+    { ...edited, principalIds: Array(26).fill(person) },
+  ])
+    expect(actionSchema.safeParse(invalid).success).toBe(false)
+  expect(actionSummary(englishIntl, edited, { members: new Map([[person, 'Alex']]) })).toContain(
+    'Alex'
+  )
 })

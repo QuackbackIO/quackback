@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Lejárt az MI-ügynök válaszára szánt idő",
   "admin.automation.runs.event.sendMessage": "Üzenet küldése",
   "admin.automation.runs.event.saveRating": "Értékelés mentése",
-  "admin.automation.runs.event.alreadyNotified": "Az ismétlődő értesítések kihagyva"
+  "admin.automation.runs.event.alreadyNotified": "Az ismétlődő értesítések kihagyva",
+  "admin.automation.graph.notifyAssignee": "Felelős, ennek hiányában a csapat",
+  "admin.automation.graph.chooseDate": "Válassz dátummezőt",
+  "admin.automation.templates.tomorrow": "Holnap esedékes",
+  "admin.automation.templates.overdue": "Lejárt",
+  "admin.automation.templates.remindDate": "Emlékeztetés egy dátum előtt",
+  "admin.automation.templates.escalateDate": "Eszkaláció egy dátum után",
+  "admin.automation.templates.escalateThen": "A felelős értesítése és a prioritás növelése",
+  "admin.automation.runs.event.notificationLimit": "Elérted az értesítési korlátot",
+  "admin.automation.runs.event.notificationEmpty": "Nem ment ki értesítés",
+  "admin.automation.runs.event.notified": "Csapattagok értesítve",
+  "email.mention.workflow": "Munkafolyamat-értesítés",
+  "portal.settings.notifications.workflowDescription": "Egy munkafolyamat értesítést küld neked",
+  "admin.shell.notifications.muteWorkflow": "Munkafolyamat némítása",
+  "admin.shell.notifications.unmuteWorkflow": "Munkafolyamat némításának feloldása",
+  "admin.settings.workspace.email.rows.workflowNotification": "Munkafolyamat-értesítés",
+  "portal.settings.notifications.workflow": "Munkafolyamat-értesítés",
+  "portal.settings.notifications.workflows": "Munkafolyamatok"
 }

@@ -227,6 +227,15 @@ const workspaceSenders: Record<string, Drive> = {
       monitorUrl: null,
       workspaceName: w,
     }),
+  sendWorkflowNotificationEmail: (w) =>
+    email.sendWorkflowNotificationEmail({
+      to,
+      preferencesUrl: 'https://example.test/admin/settings/notifications',
+      workflowName: 'Sam',
+      message: 'See this',
+      inboxUrl: 'https://acme.test/admin/inbox',
+      workspaceName: w!,
+    }),
   sendNoteMentionEmail: (w) =>
     email.sendNoteMentionEmail({
       to,

@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Délai d’attente de la réponse de l’agent IA dépassé",
   "admin.automation.runs.event.sendMessage": "Envoyer le message",
   "admin.automation.runs.event.saveRating": "Enregistrer la note",
-  "admin.automation.runs.event.alreadyNotified": "Notifications en double ignorées"
+  "admin.automation.runs.event.alreadyNotified": "Notifications en double ignorées",
+  "admin.automation.graph.notifyAssignee": "Responsable ou, à défaut, équipe",
+  "admin.automation.graph.chooseDate": "Choisir un champ de date",
+  "admin.automation.templates.tomorrow": "Échéance demain",
+  "admin.automation.templates.overdue": "En retard",
+  "admin.automation.templates.remindDate": "Envoyer un rappel avant une date",
+  "admin.automation.templates.escalateDate": "Faire remonter après une date",
+  "admin.automation.templates.escalateThen": "Prévenir le responsable et augmenter la priorité",
+  "admin.automation.runs.event.notificationLimit": "Limite de notifications atteinte",
+  "admin.automation.runs.event.notificationEmpty": "Aucune notification envoyée",
+  "admin.automation.runs.event.notified": "Collègues avertis",
+  "email.mention.workflow": "Notification de workflow",
+  "portal.settings.notifications.workflowDescription": "Un workflow vous avertit",
+  "admin.shell.notifications.muteWorkflow": "Mettre le workflow en sourdine",
+  "admin.shell.notifications.unmuteWorkflow": "Réactiver les notifications du workflow",
+  "admin.settings.workspace.email.rows.workflowNotification": "Notification de workflow",
+  "portal.settings.notifications.workflow": "Notification de workflow",
+  "portal.settings.notifications.workflows": "Workflows"
 }

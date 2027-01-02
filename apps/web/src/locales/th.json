@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "หมดเวลารอคำตอบจากเอเจนต์ AI",
   "admin.automation.runs.event.sendMessage": "ส่งข้อความ",
   "admin.automation.runs.event.saveRating": "บันทึกคะแนน",
-  "admin.automation.runs.event.alreadyNotified": "ข้ามการแจ้งเตือนที่ซ้ำกันแล้ว"
+  "admin.automation.runs.event.alreadyNotified": "ข้ามการแจ้งเตือนที่ซ้ำกันแล้ว",
+  "admin.automation.graph.notifyAssignee": "ผู้รับผิดชอบ หากไม่มีให้แจ้งทีม",
+  "admin.automation.graph.chooseDate": "เลือกช่องวันที่",
+  "admin.automation.templates.tomorrow": "ครบกำหนดพรุ่งนี้",
+  "admin.automation.templates.overdue": "เกินกำหนด",
+  "admin.automation.templates.remindDate": "เตือนก่อนวันที่กำหนด",
+  "admin.automation.templates.escalateDate": "ส่งต่อให้ผู้ดูแลเมื่อเลยวันที่กำหนด",
+  "admin.automation.templates.escalateThen": "แจ้งผู้รับผิดชอบและเพิ่มระดับความสำคัญ",
+  "admin.automation.runs.event.notificationLimit": "ถึงขีดจำกัดการแจ้งเตือนแล้ว",
+  "admin.automation.runs.event.notificationEmpty": "ไม่ได้ส่งการแจ้งเตือน",
+  "admin.automation.runs.event.notified": "แจ้งสมาชิกทีมแล้ว",
+  "email.mention.workflow": "การแจ้งเตือนจากเวิร์กโฟลว์",
+  "portal.settings.notifications.workflowDescription": "เวิร์กโฟลว์ส่งการแจ้งเตือนถึงคุณ",
+  "admin.shell.notifications.muteWorkflow": "ปิดเสียงเวิร์กโฟลว์",
+  "admin.shell.notifications.unmuteWorkflow": "เปิดเสียงเวิร์กโฟลว์",
+  "admin.settings.workspace.email.rows.workflowNotification": "การแจ้งเตือนจากเวิร์กโฟลว์",
+  "portal.settings.notifications.workflow": "การแจ้งเตือนจากเวิร์กโฟลว์",
+  "portal.settings.notifications.workflows": "เวิร์กโฟลว์"
 }

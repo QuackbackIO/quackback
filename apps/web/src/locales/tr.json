@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Yapay zeka asistanının yanıtı için bekleme süresi doldu",
   "admin.automation.runs.event.sendMessage": "Mesaj gönder",
   "admin.automation.runs.event.saveRating": "Puanı kaydet",
-  "admin.automation.runs.event.alreadyNotified": "Yinelenen bildirimler atlandı"
+  "admin.automation.runs.event.alreadyNotified": "Yinelenen bildirimler atlandı",
+  "admin.automation.graph.notifyAssignee": "Atanan kişi, yoksa ekip",
+  "admin.automation.graph.chooseDate": "Bir tarih alanı seçin",
+  "admin.automation.templates.tomorrow": "Son gün yarın",
+  "admin.automation.templates.overdue": "Süresi geçti",
+  "admin.automation.templates.remindDate": "Bir tarihten önce hatırlat",
+  "admin.automation.templates.escalateDate": "Tarih geçince üst kademeye ilet",
+  "admin.automation.templates.escalateThen": "Atanan kişiye bildir ve önceliği artır",
+  "admin.automation.runs.event.notificationLimit": "Bildirim sınırına ulaşıldı",
+  "admin.automation.runs.event.notificationEmpty": "Bildirim gönderilmedi",
+  "admin.automation.runs.event.notified": "Ekip üyelerine bildirildi",
+  "email.mention.workflow": "İş akışı bildirimi",
+  "portal.settings.notifications.workflowDescription": "Bir iş akışı size bildirim gönderir",
+  "admin.shell.notifications.muteWorkflow": "İş akışını sessize al",
+  "admin.shell.notifications.unmuteWorkflow": "İş akışı bildirimlerini aç",
+  "admin.settings.workspace.email.rows.workflowNotification": "İş akışı bildirimi",
+  "portal.settings.notifications.workflow": "İş akışı bildirimi",
+  "portal.settings.notifications.workflows": "İş akışları"
 }

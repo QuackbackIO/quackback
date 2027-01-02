@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Tekoälyagentin vastauksen odotusaika päättyi",
   "admin.automation.runs.event.sendMessage": "Lähetä viesti",
   "admin.automation.runs.event.saveRating": "Tallenna arvio",
-  "admin.automation.runs.event.alreadyNotified": "Päällekkäiset ilmoitukset ohitettiin"
+  "admin.automation.runs.event.alreadyNotified": "Päällekkäiset ilmoitukset ohitettiin",
+  "admin.automation.graph.notifyAssignee": "Vastuuhenkilö, muuten tiimi",
+  "admin.automation.graph.chooseDate": "Valitse päivämääräkenttä",
+  "admin.automation.templates.tomorrow": "Erääntyy huomenna",
+  "admin.automation.templates.overdue": "Myöhässä",
+  "admin.automation.templates.remindDate": "Muistuta ennen päivämäärää",
+  "admin.automation.templates.escalateDate": "Eskaloi päivämäärän jälkeen",
+  "admin.automation.templates.escalateThen": "Ilmoita vastuuhenkilölle ja nosta prioriteettia",
+  "admin.automation.runs.event.notificationLimit": "Ilmoitusraja saavutettu",
+  "admin.automation.runs.event.notificationEmpty": "Ilmoituksia ei lähetetty",
+  "admin.automation.runs.event.notified": "Tiimin jäsenille ilmoitettu",
+  "email.mention.workflow": "Työnkulun ilmoitus",
+  "portal.settings.notifications.workflowDescription": "Työnkulku lähettää sinulle ilmoituksen",
+  "admin.shell.notifications.muteWorkflow": "Mykistä työnkulku",
+  "admin.shell.notifications.unmuteWorkflow": "Poista työnkulun mykistys",
+  "admin.settings.workspace.email.rows.workflowNotification": "Työnkulun ilmoitus",
+  "portal.settings.notifications.workflow": "Työnkulun ilmoitus",
+  "portal.settings.notifications.workflows": "Työnkulut"
 }

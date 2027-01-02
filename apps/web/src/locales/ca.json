@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "S’ha esgotat el temps d’espera de la resposta de l’agent d’IA",
   "admin.automation.runs.event.sendMessage": "Envia el missatge",
   "admin.automation.runs.event.saveRating": "Desa la valoració",
-  "admin.automation.runs.event.alreadyNotified": "S’han omès les notificacions duplicades"
+  "admin.automation.runs.event.alreadyNotified": "S’han omès les notificacions duplicades",
+  "admin.automation.graph.notifyAssignee": "Responsable o, si no n’hi ha, equip",
+  "admin.automation.graph.chooseDate": "Tria un camp de data",
+  "admin.automation.templates.tomorrow": "Venç demà",
+  "admin.automation.templates.overdue": "Vençut",
+  "admin.automation.templates.remindDate": "Recorda abans d’una data",
+  "admin.automation.templates.escalateDate": "Escala quan passi una data",
+  "admin.automation.templates.escalateThen": "Avisa el responsable i augmenta la prioritat",
+  "admin.automation.runs.event.notificationLimit": "S’ha arribat al límit de notificacions",
+  "admin.automation.runs.event.notificationEmpty": "No s’ha enviat cap notificació",
+  "admin.automation.runs.event.notified": "Companys avisats",
+  "email.mention.workflow": "Notificació del flux de treball",
+  "portal.settings.notifications.workflowDescription": "Un flux de treball t’avisa",
+  "admin.shell.notifications.muteWorkflow": "Silencia el flux de treball",
+  "admin.shell.notifications.unmuteWorkflow": "Reactiva els avisos del flux de treball",
+  "admin.settings.workspace.email.rows.workflowNotification": "Notificació del flux de treball",
+  "portal.settings.notifications.workflow": "Notificació del flux de treball",
+  "portal.settings.notifications.workflows": "Fluxos de treball"
 }

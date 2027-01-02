@@ -483,7 +483,7 @@ export async function runWorkflowManuallyAction(
   const fields = graph.nodes.flatMap((node) =>
     node?.action?.type === 'set_field' ? [node.action] : []
   )
-  if (fields.length) {
+  if (fields.length || graph.nodes.some((n) => n.action?.type === 'notify_teammates')) {
     if (isUnscopedService(actor))
       throw new ForbiddenError('FORBIDDEN', 'A personal API key is required.')
     const missing = subjectPermissionIssue(

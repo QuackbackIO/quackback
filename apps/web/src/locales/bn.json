@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI এজেন্টের উত্তরের জন্য অপেক্ষার সময় শেষ হয়েছে",
   "admin.automation.runs.event.sendMessage": "বার্তা পাঠান",
   "admin.automation.runs.event.saveRating": "রেটিং সংরক্ষণ করুন",
-  "admin.automation.runs.event.alreadyNotified": "একই বিজ্ঞপ্তি একাধিকবার পাঠানো হয়নি"
+  "admin.automation.runs.event.alreadyNotified": "একই বিজ্ঞপ্তি একাধিকবার পাঠানো হয়নি",
+  "admin.automation.graph.notifyAssignee": "দায়িত্বপ্রাপ্ত ব্যক্তি, না থাকলে দল",
+  "admin.automation.graph.chooseDate": "তারিখের ক্ষেত্র বেছে নিন",
+  "admin.automation.templates.tomorrow": "আগামীকাল শেষ দিন",
+  "admin.automation.templates.overdue": "সময়সীমা পেরিয়েছে",
+  "admin.automation.templates.remindDate": "তারিখের আগে মনে করিয়ে দিন",
+  "admin.automation.templates.escalateDate": "তারিখ পেরিয়ে গেলে ঊর্ধ্বতন পর্যায়ে পাঠান",
+  "admin.automation.templates.escalateThen": "দায়িত্বপ্রাপ্ত ব্যক্তিকে জানান এবং অগ্রাধিকার বাড়ান",
+  "admin.automation.runs.event.notificationLimit": "বিজ্ঞপ্তির সীমা পূর্ণ হয়েছে",
+  "admin.automation.runs.event.notificationEmpty": "কোনো বিজ্ঞপ্তি পাঠানো হয়নি",
+  "admin.automation.runs.event.notified": "সহকর্মীদের জানানো হয়েছে",
+  "email.mention.workflow": "ওয়ার্কফ্লোর বিজ্ঞপ্তি",
+  "portal.settings.notifications.workflowDescription": "একটি ওয়ার্কফ্লো আপনাকে জানায়",
+  "admin.shell.notifications.muteWorkflow": "ওয়ার্কফ্লোর বিজ্ঞপ্তি বন্ধ করুন",
+  "admin.shell.notifications.unmuteWorkflow": "ওয়ার্কফ্লোর বিজ্ঞপ্তি চালু করুন",
+  "admin.settings.workspace.email.rows.workflowNotification": "ওয়ার্কফ্লোর বিজ্ঞপ্তি",
+  "portal.settings.notifications.workflow": "ওয়ার্কফ্লোর বিজ্ঞপ্তি",
+  "portal.settings.notifications.workflows": "ওয়ার্কফ্লো"
 }

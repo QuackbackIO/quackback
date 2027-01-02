@@ -118,6 +118,10 @@ import {
   type ModeratedItem,
 } from './templates/moderation-decision'
 export type { ModerationDecision, ModeratedItem } from './templates/moderation-decision'
+import {
+  WorkflowNotificationEmail,
+  type WorkflowNotificationProps,
+} from './templates/workflow-notification'
 import { NoteMentionEmail, MENTION_MESSAGES } from './templates/note-mention'
 import { TicketEventEmail } from './templates/ticket-event'
 import {
@@ -2431,6 +2435,20 @@ export async function sendModerationDecisionEmail(
 // ============================================================================
 // Note Mention Email
 // ============================================================================
+
+export async function sendWorkflowNotificationEmail({
+  to,
+  ...props
+}: WorkflowNotificationProps & { to: string }): Promise<EmailResult> {
+  return sendEmail({
+    to,
+    subject: (props.i18n ?? ENGLISH_EMAIL).t(MENTION_MESSAGES.workflow),
+    react: WorkflowNotificationEmail(props),
+    emailType: 'WorkflowNotificationEmail',
+    workspaceName: props.workspaceName,
+    preview: { conversationUrl: props.inboxUrl },
+  })
+}
 
 export interface SendNoteMentionEmailArgs {
   to: string

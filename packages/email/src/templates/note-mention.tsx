@@ -11,6 +11,7 @@ import { AccentSection, BrandButton } from './brand'
 
 export const MENTION_MESSAGES = defineEmailMessages({
   someone: { id: 'email.mention.someone', defaultMessage: 'A teammate' },
+  workflow: { id: 'email.mention.workflow', defaultMessage: 'Workflow notification' },
   anonymous: { id: 'email.mention.anonymous', defaultMessage: 'Anonymous user' },
   preview: {
     id: 'email.mention.notePreview',

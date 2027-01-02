@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Minął czas oczekiwania na odpowiedź agenta AI",
   "admin.automation.runs.event.sendMessage": "Wyślij wiadomość",
   "admin.automation.runs.event.saveRating": "Zapisz ocenę",
-  "admin.automation.runs.event.alreadyNotified": "Pominięto powtarzające się powiadomienia"
+  "admin.automation.runs.event.alreadyNotified": "Pominięto powtarzające się powiadomienia",
+  "admin.automation.graph.notifyAssignee": "Przypisana osoba, w przeciwnym razie zespół",
+  "admin.automation.graph.chooseDate": "Wybierz pole daty",
+  "admin.automation.templates.tomorrow": "Termin jutro",
+  "admin.automation.templates.overdue": "Po terminie",
+  "admin.automation.templates.remindDate": "Przypomnij przed datą",
+  "admin.automation.templates.escalateDate": "Eskaluj po upływie terminu",
+  "admin.automation.templates.escalateThen": "Powiadom przypisaną osobę i podnieś priorytet",
+  "admin.automation.runs.event.notificationLimit": "Osiągnięto limit powiadomień",
+  "admin.automation.runs.event.notificationEmpty": "Nie wysłano powiadomień",
+  "admin.automation.runs.event.notified": "Powiadomiono członków zespołu",
+  "email.mention.workflow": "Powiadomienie z przepływu pracy",
+  "portal.settings.notifications.workflowDescription": "Przepływ pracy wysyła Ci powiadomienie",
+  "admin.shell.notifications.muteWorkflow": "Wycisz przepływ pracy",
+  "admin.shell.notifications.unmuteWorkflow": "Włącz powiadomienia przepływu pracy",
+  "admin.settings.workspace.email.rows.workflowNotification": "Powiadomienie z przepływu pracy",
+  "portal.settings.notifications.workflow": "Powiadomienie z przepływu pracy",
+  "portal.settings.notifications.workflows": "Procesy"
 }

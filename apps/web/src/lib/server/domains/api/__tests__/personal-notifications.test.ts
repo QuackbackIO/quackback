@@ -80,8 +80,12 @@ describe('the personal account attached to a key', () => {
   )
   it('limits preference changes to the documented channels and profile edits to the current user', () => {
     expect(
-      preferencePatch.safeParse({ matrix: { 'comment.added': { email: true, push: false } } })
-        .success
+      preferencePatch.safeParse({
+        matrix: {
+          'comment.added': { email: true, push: false },
+          ['workflow.' + createId('workflow')]: { inApp: false, email: false },
+        },
+      }).success
     ).toBe(true)
     expect(
       preferencePatch.safeParse({ matrix: { 'comment.added': { other: true } } }).success

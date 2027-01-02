@@ -1,6 +1,13 @@
 import type { MessageDescriptor } from 'react-intl'
 
 export const workflowMessages = {
+  notifyAssignee: {
+    id: 'admin.automation.graph.notifyAssignee',
+    defaultMessage: 'Assignee, else the team',
+  },
+  chooseDate: { id: 'admin.automation.graph.chooseDate', defaultMessage: 'Choose a date field' },
+  tomorrow: { id: 'admin.automation.templates.tomorrow', defaultMessage: 'Due tomorrow' },
+  overdue: { id: 'admin.automation.templates.overdue', defaultMessage: 'Overdue' },
   all: { id: 'admin.automation.workflows.editor.all', defaultMessage: 'All' },
   newName: { id: 'admin.automation.workflows.editor.newName', defaultMessage: 'Untitled workflow' },
   setLive: { id: 'admin.automation.workflows.setLive', defaultMessage: 'Set live' },
@@ -160,6 +167,14 @@ export const workflowMessages = {
 } satisfies Record<string, MessageDescriptor>
 
 export const WORKFLOW_SKIPS = {
+  'notification_skipped:limit': {
+    id: 'admin.automation.runs.event.notificationLimit',
+    defaultMessage: 'Notification limit reached',
+  },
+  'notification_skipped:empty': {
+    id: 'admin.automation.runs.event.notificationEmpty',
+    defaultMessage: 'No notifications sent',
+  },
   'ticket_skipped:wrong_type': {
     id: 'admin.automation.runs.event.wrongTicketType',
     defaultMessage: 'Different ticket type',

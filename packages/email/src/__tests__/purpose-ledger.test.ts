@@ -267,6 +267,18 @@ const singlePurpose: Record<string, Case> = {
         workspaceName: w,
       }),
   ],
+  sendWorkflowNotificationEmail: [
+    'support.workflow_notification',
+    () =>
+      email.sendWorkflowNotificationEmail({
+        to,
+        preferencesUrl: 'https://example.test/admin/settings/notifications',
+        workflowName: 'Sam',
+        message: 'See this',
+        inboxUrl: 'https://acme.test/admin/inbox',
+        workspaceName: w,
+      }),
+  ],
   sendNoteMentionEmail: [
     'support.note_mention',
     () =>

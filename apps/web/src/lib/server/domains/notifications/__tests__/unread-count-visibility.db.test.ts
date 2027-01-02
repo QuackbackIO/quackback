@@ -141,40 +141,43 @@ describe.skipIf(!fixture.available)('unread badge visibility (real DB)', () => {
       .where(eq(postComments.id, comment!.id))
     expect(await getUnreadCount(me, admin)).toBe(2)
   })
-  it('rechecks chat previews and badge counts when a notification recipient is reassigned', async () => {
-    const other = createId('principal')
-    await testDb
-      .insert(principal)
-      .values({ id: other, role: 'user', type: 'anonymous', createdAt: new Date() })
-    const [chat] = await testDb
-      .insert(conversations)
-      .values({ channel: 'messenger', visitorPrincipalId: other, assignedAgentPrincipalId: me })
-      .returning()
-    await testDb.insert(inAppNotifications).values({
-      principalId: me,
-      type: 'chat_message',
-      title: 'Live preview',
-      body: 'Internal',
-      metadata: { conversationId: chat!.id },
-    })
-    const agent: Actor = {
-      ...actor,
-      role: 'member',
-      permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]),
+  it.each(['chat_message', 'workflow_notification'])(
+    'rechecks %s previews and badge counts on reassignment',
+    async (type) => {
+      const other = createId('principal')
+      await testDb
+        .insert(principal)
+        .values({ id: other, role: 'user', type: 'anonymous', createdAt: new Date() })
+      const [chat] = await testDb
+        .insert(conversations)
+        .values({ channel: 'messenger', visitorPrincipalId: other, assignedAgentPrincipalId: me })
+        .returning()
+      await testDb.insert(inAppNotifications).values({
+        principalId: me,
+        type,
+        title: 'Live preview',
+        body: 'Internal',
+        metadata: { conversationId: chat!.id },
+      })
+      const agent: Actor = {
+        ...actor,
+        role: 'member',
+        permissions: new Set([PERMISSIONS.CONVERSATION_VIEW]),
+      }
+      expect(await getUnreadCount(me, agent)).toBe(3)
+      await testDb
+        .update(conversations)
+        .set({ assignedAgentPrincipalId: other })
+        .where(eq(conversations.id, chat!.id))
+      const result = await getNotificationsForMember(me, {}, agent)
+      expect(result.unreadCount).toBe(2)
+      expect(result.notifications.find((row) => row.type === type)).toMatchObject({
+        title: 'Notification',
+        metadata: null,
+      })
+      expect(JSON.stringify(result)).not.toContain('Live preview')
     }
-    expect(await getUnreadCount(me, agent)).toBe(3)
-    await testDb
-      .update(conversations)
-      .set({ assignedAgentPrincipalId: other })
-      .where(eq(conversations.id, chat!.id))
-    const result = await getNotificationsForMember(me, {}, agent)
-    expect(result.unreadCount).toBe(2)
-    expect(result.notifications.find((row) => row.type === 'chat_message')).toMatchObject({
-      title: 'Notification',
-      metadata: null,
-    })
-    expect(JSON.stringify(result)).not.toContain('Live preview')
-  })
+  )
 
   it('keeps page cursors usable across read and archive, and updates only visible sources', async () => {
     const { listVisible, changeVisible } = await import('../visible-inbox')

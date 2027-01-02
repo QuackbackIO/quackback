@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI 에이전트 응답 대기 시간 초과",
   "admin.automation.runs.event.sendMessage": "메시지 보내기",
   "admin.automation.runs.event.saveRating": "평가 저장",
-  "admin.automation.runs.event.alreadyNotified": "중복 알림을 건너뛰었어요"
+  "admin.automation.runs.event.alreadyNotified": "중복 알림을 건너뛰었어요",
+  "admin.automation.graph.notifyAssignee": "담당자, 없으면 팀",
+  "admin.automation.graph.chooseDate": "날짜 필드 선택",
+  "admin.automation.templates.tomorrow": "내일 마감",
+  "admin.automation.templates.overdue": "기한 초과",
+  "admin.automation.templates.remindDate": "지정일 전에 알림 보내기",
+  "admin.automation.templates.escalateDate": "지정일이 지나면 상위 단계로 전달",
+  "admin.automation.templates.escalateThen": "담당자에게 알리고 우선순위 높이기",
+  "admin.automation.runs.event.notificationLimit": "알림 한도에 도달했습니다",
+  "admin.automation.runs.event.notificationEmpty": "보낸 알림 없음",
+  "admin.automation.runs.event.notified": "팀원에게 알림을 보냈습니다",
+  "email.mention.workflow": "워크플로 알림",
+  "portal.settings.notifications.workflowDescription": "워크플로에서 알림을 보냅니다",
+  "admin.shell.notifications.muteWorkflow": "워크플로 알림 끄기",
+  "admin.shell.notifications.unmuteWorkflow": "워크플로 알림 켜기",
+  "admin.settings.workspace.email.rows.workflowNotification": "워크플로 알림",
+  "portal.settings.notifications.workflow": "워크플로 알림",
+  "portal.settings.notifications.workflows": "워크플로"
 }

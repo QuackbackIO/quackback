@@ -114,6 +114,15 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     group: 'support',
   },
   {
+    key: 'workflow-notification',
+    name: {
+      id: 'admin.settings.workspace.email.rows.workflowNotification',
+      defaultMessage: 'Workflow notification',
+    },
+    purposes: ['support.workflow_notification'],
+    group: 'support',
+  },
+  {
     key: 'note-mention',
     name: { id: 'admin.settings.workspace.email.rows.noteMention', defaultMessage: 'Note mention' },
     purposes: ['support.note_mention'],

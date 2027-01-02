@@ -14,6 +14,7 @@ import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
   setFieldSchema,
+  notifyTeammatesSchema,
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
   MAX_WAIT_SECONDS,
@@ -40,6 +41,7 @@ import type {
 // Re-exported so every cap symbol flows through this module: the one
 // client-side boundary onto workflow.schemas.ts for the feature, instead of
 // individual editors reaching past it.
+export { MAX_NOTIFICATION_LENGTH } from '@/lib/server/domains/workflows/workflow.schemas'
 export {
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
@@ -1013,6 +1015,10 @@ export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
   // `send_webhook` doc for the delivery + SSRF-guard policy.
   send_webhook: { id: 'admin.automation.graph.action.sendWebhook', defaultMessage: 'Send webhook' },
   // The status subject's actions (action.executor.ts's StatusWorkflowAction).
+  notify_teammates: {
+    id: 'automation.builder.status.action.notifyTeam',
+    defaultMessage: 'Notify teammates',
+  },
   notify_team: {
     id: 'automation.builder.status.action.notifyTeam',
     defaultMessage: 'Notify teammates',
@@ -1589,6 +1595,8 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type }
     case 'send_webhook':
       return { type, url: '' }
+    case 'notify_teammates':
+      return { type, assignee: true, message: '' }
     case 'notify_team':
       return { type, principalIds: [] }
     case 'post_to_chat':
@@ -1979,6 +1987,10 @@ function validateAction(v: unknown, where: string): string | null {
       return null
     case 'send_webhook':
       return isLikelyUrl(v.url) ? null : `${where}: enter ${WEBHOOK_URL_HINT}`
+    case 'notify_teammates':
+      return notifyTeammatesSchema.safeParse(v).success
+        ? null
+        : where + ': choose who to notify and write a message'
     case 'notify_team':
       return Array.isArray(v.principalIds) && v.principalIds.length > 0
         ? null
@@ -3194,6 +3206,16 @@ export function actionSummary(
       return action.url
         ? t(ACTION_SUMMARY.webhookTo, { url: truncate(action.url, 40) })
         : t(ACTION_SUMMARY.webhook)
+    case 'notify_teammates':
+      return (
+        [
+          action.assignee && t(M.notifyAssignee),
+          action.teamId && named(action.teamId, labels.teams, '…'),
+          ...(action.principalIds ?? []).map((id) => named(id, labels.members, '…')),
+        ]
+          .filter(Boolean)
+          .join(', ') || t(ACTION_SUMMARY.notifyTeamEmpty)
+      )
     case 'notify_team':
       return action.principalIds.length > 0
         ? t(ACTION_SUMMARY.notifyTeam, {
@@ -3833,6 +3855,9 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
       return isSetRef(action.statusId) ? null : STEP_ISSUE_MESSAGES.chooseTicketStatus
     case 'send_webhook':
       return isLikelyUrl(action.url) ? null : STEP_ISSUE_MESSAGES.webhookUrl
+    case 'notify_teammates':
+      if (!action.message.trim()) return STEP_ISSUE_MESSAGES.writeMessage
+      return notifyTeammatesSchema.safeParse(action).success ? null : STEP_ISSUE_MESSAGES.notifyWho
     case 'notify_team':
       return action.principalIds.length > 0 ? null : STEP_ISSUE_MESSAGES.notifyWho
     case 'post_to_chat':
@@ -3935,11 +3960,16 @@ export function recipientIssue(
 function inspectSetup(
   tree: WorkflowTree,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
+  triggerSettings?: {
+    audience?: GraphCondition
+    addresses?: ReadonlySet<string>
+    missingDate?: boolean
+  }
 ) {
   let branchOptions = 0
   let incompleteBranches = 0
   const issues = new Map<string, MessageDescriptor>()
+  if (triggerSettings?.missingDate) issues.set(tree.triggerId, M.chooseDate)
   const addresses = triggerSettings?.addresses
   if (disconnected(triggerSettings?.audience, addresses)) {
     issues.set('trigger-audience', R.removed)
@@ -4029,7 +4059,11 @@ export interface DraftIssues {
 export function draftIssues(
   draft: GraphDraft,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
+  triggerSettings?: {
+    audience?: GraphCondition
+    addresses?: ReadonlySet<string>
+    missingDate?: boolean
+  }
 ): DraftIssues {
   if (draft.mode === 'json') {
     const parsed = parseWorkflowGraphText(draft.text)

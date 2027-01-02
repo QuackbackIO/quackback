@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Zeitlimit für die Antwort des KI-Agenten überschritten",
   "admin.automation.runs.event.sendMessage": "Nachricht senden",
   "admin.automation.runs.event.saveRating": "Bewertung speichern",
-  "admin.automation.runs.event.alreadyNotified": "Doppelte Benachrichtigungen übersprungen"
+  "admin.automation.runs.event.alreadyNotified": "Doppelte Benachrichtigungen übersprungen",
+  "admin.automation.graph.notifyAssignee": "Zuständige Person, sonst das Team",
+  "admin.automation.graph.chooseDate": "Datumsfeld auswählen",
+  "admin.automation.templates.tomorrow": "Morgen fällig",
+  "admin.automation.templates.overdue": "Überfällig",
+  "admin.automation.templates.remindDate": "Vor einem Datum erinnern",
+  "admin.automation.templates.escalateDate": "Nach Ablauf eines Datums eskalieren",
+  "admin.automation.templates.escalateThen": "Zuständige Person benachrichtigen und Priorität erhöhen",
+  "admin.automation.runs.event.notificationLimit": "Benachrichtigungslimit erreicht",
+  "admin.automation.runs.event.notificationEmpty": "Keine Benachrichtigungen gesendet",
+  "admin.automation.runs.event.notified": "Teammitglieder benachrichtigt",
+  "email.mention.workflow": "Workflow-Benachrichtigung",
+  "portal.settings.notifications.workflowDescription": "Ein Workflow benachrichtigt dich",
+  "admin.shell.notifications.muteWorkflow": "Workflow stummschalten",
+  "admin.shell.notifications.unmuteWorkflow": "Workflow-Stummschaltung aufheben",
+  "admin.settings.workspace.email.rows.workflowNotification": "Workflow-Benachrichtigung",
+  "portal.settings.notifications.workflow": "Workflow-Benachrichtigung",
+  "portal.settings.notifications.workflows": "Workflows"
 }

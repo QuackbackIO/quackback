@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Ventetiden på svar fra AI-agenten er udløbet",
   "admin.automation.runs.event.sendMessage": "Send besked",
   "admin.automation.runs.event.saveRating": "Gem bedømmelse",
-  "admin.automation.runs.event.alreadyNotified": "Dubletter af notifikationer blev sprunget over"
+  "admin.automation.runs.event.alreadyNotified": "Dubletter af notifikationer blev sprunget over",
+  "admin.automation.graph.notifyAssignee": "Ansvarlig, ellers teamet",
+  "admin.automation.graph.chooseDate": "Vælg et datofelt",
+  "admin.automation.templates.tomorrow": "Frist i morgen",
+  "admin.automation.templates.overdue": "Frist overskredet",
+  "admin.automation.templates.remindDate": "Påmind før en dato",
+  "admin.automation.templates.escalateDate": "Eskalér efter en dato",
+  "admin.automation.templates.escalateThen": "Giv den ansvarlige besked, og hæv prioriteten",
+  "admin.automation.runs.event.notificationLimit": "Grænse for notifikationer nået",
+  "admin.automation.runs.event.notificationEmpty": "Ingen notifikationer sendt",
+  "admin.automation.runs.event.notified": "Teammedlemmer underrettet",
+  "email.mention.workflow": "Notifikation fra arbejdsgang",
+  "portal.settings.notifications.workflowDescription": "En arbejdsgang giver dig besked",
+  "admin.shell.notifications.muteWorkflow": "Slå beskeder fra arbejdsgangen fra",
+  "admin.shell.notifications.unmuteWorkflow": "Slå beskeder fra arbejdsgangen til",
+  "admin.settings.workspace.email.rows.workflowNotification": "Notifikation fra arbejdsgang",
+  "portal.settings.notifications.workflow": "Notifikation fra arbejdsgang",
+  "portal.settings.notifications.workflows": "Workflows"
 }

@@ -6,6 +6,7 @@
 import type { IntlShape, MessageDescriptor } from 'react-intl'
 import {
   ACTION_MESSAGES,
+  actionSummary,
   BLOCK_STEP_MESSAGES,
   durationPhrase,
   frequencyCapSummary,
@@ -114,6 +115,7 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   set_ticket_status: 'green',
   convert_to_ticket: 'blue',
   send_webhook: 'green',
+  notify_teammates: 'green',
   notify_team: 'green',
   post_to_chat: 'green',
   post_status_incident: 'blue',
@@ -234,6 +236,12 @@ export function assistantEscalatePhrase(intl: IntlShape, minutes: number): strin
 }
 
 export function missingAssignment(action: GraphAction, labels: EntityLabels) {
+  if (action.type === 'notify_teammates') {
+    if (action.teamId && labels.missingAssignmentIds?.has(action.teamId))
+      return 'assignment_skipped:missing_team'
+    if (action.principalIds?.some((id) => labels.missingAssignmentIds?.has(id)))
+      return 'assignment_skipped:missing_agent'
+  }
   if (
     action.type === 'assign_agent' &&
     action.principalId &&
@@ -315,6 +323,8 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       ]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
+    case 'notify_teammates':
+      return [{ label: actionSummary(intl, action, labels) }]
     case 'notify_team':
       return action.principalIds.length > 0
         ? action.principalIds.map((id) => ({ label: named(id, labels.members, '…') }))

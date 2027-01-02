@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AIエージェントの回答待ちがタイムアウトしました",
   "admin.automation.runs.event.sendMessage": "メッセージを送信",
   "admin.automation.runs.event.saveRating": "評価を保存",
-  "admin.automation.runs.event.alreadyNotified": "重複する通知をスキップしました"
+  "admin.automation.runs.event.alreadyNotified": "重複する通知をスキップしました",
+  "admin.automation.graph.notifyAssignee": "担当者、未割り当ての場合はチーム",
+  "admin.automation.graph.chooseDate": "日付フィールドを選択",
+  "admin.automation.templates.tomorrow": "期限は明日です",
+  "admin.automation.templates.overdue": "期限切れ",
+  "admin.automation.templates.remindDate": "指定日の前にリマインド",
+  "admin.automation.templates.escalateDate": "指定日を過ぎたらエスカレーション",
+  "admin.automation.templates.escalateThen": "担当者に通知して優先度を上げる",
+  "admin.automation.runs.event.notificationLimit": "通知数の上限に達しました",
+  "admin.automation.runs.event.notificationEmpty": "通知は送信されませんでした",
+  "admin.automation.runs.event.notified": "チームメンバーに通知しました",
+  "email.mention.workflow": "ワークフローの通知",
+  "portal.settings.notifications.workflowDescription": "ワークフローから通知が届きます",
+  "admin.shell.notifications.muteWorkflow": "ワークフローをミュート",
+  "admin.shell.notifications.unmuteWorkflow": "ワークフローのミュートを解除",
+  "admin.settings.workspace.email.rows.workflowNotification": "ワークフローの通知",
+  "portal.settings.notifications.workflow": "ワークフローの通知",
+  "portal.settings.notifications.workflows": "ワークフロー"
 }

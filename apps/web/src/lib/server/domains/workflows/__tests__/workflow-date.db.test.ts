@@ -5,6 +5,8 @@ import { seedConversation, seedPerson, seedTicket } from '@/lib/server/__tests__
 import {
   conversationAttributeDefinitions,
   events,
+  inAppNotifications,
+  jobQueue,
   tickets,
   ticketTypes,
   conversations,
@@ -536,6 +538,74 @@ it('a workflow with no date field cannot go live', async () => {
   const r = await reminder()
   await testDb.update(workflows).set({ triggerSettings: {} }).where(eq(workflows.id, r.id))
   await expect(r.publish()).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+})
+
+it.each([
+  ['Remind before a date', -1],
+  ['Escalate when a date passes', 1],
+] as const)('installs and runs %s once after choosing a date field', async (name, offset) => {
+  // The same steps as the two date templates in the gallery.
+  const late = offset > 0
+  const message = late ? 'Overdue' : 'Due tomorrow'
+  const payload = {
+    name,
+    class: 'background',
+    triggerType: 'date.reached',
+    triggerSettings: { dateDays: offset },
+    graph: {
+      nodes: [
+        { id: 'trigger', type: 'trigger' },
+        {
+          id: 'notify',
+          type: 'action',
+          action: { type: 'notify_teammates', assignee: true, message },
+        },
+        ...(late
+          ? [{ id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'high' } }]
+          : []),
+      ],
+      edges: [
+        { from: 'trigger', to: 'notify' },
+        ...(late ? [{ from: 'notify', to: 'priority' }] : []),
+      ],
+    },
+  }
+  const { createWorkflowAction, updateWorkflowAction } = await import('../workflow-management')
+  const { createSchema } = await import('../workflow-input')
+  const rule = await reminder()
+  const ctx = {
+    principal: { id: rule.conversation.assignedAgentPrincipalId! },
+    permissions: [
+      PERMISSIONS.WORKFLOW_MANAGE,
+      PERMISSIONS.CONVERSATION_VIEW_ALL,
+      PERMISSIONS.CONVERSATION_NOTE,
+    ],
+  }
+  const { id } = await createWorkflowAction(ctx, createSchema.parse(payload))
+  const publish = () => setWorkflowStatusAction(ctx, { id, status: 'live' })
+  await expect(publish()).rejects.toThrow()
+  await updateWorkflowAction(ctx, {
+    id,
+    triggerSettings: { dateField: 'workspace.due', dateDays: offset },
+  })
+  await publish()
+  await rule.change('2030-03-11')
+  const day = 11 + offset
+  await tick('2030-03-' + day + 'T08:59Z')
+  expect(await testDb.select().from(inAppNotifications)).toHaveLength(0)
+  await tick('2030-03-' + day + 'T09:00Z')
+  await tick('2030-03-' + day + 'T09:01Z')
+  expect(await testDb.select().from(inAppNotifications)).toMatchObject([
+    { principalId: ctx.principal.id, body: offset < 0 ? 'Due tomorrow' : 'Overdue' },
+  ])
+  expect(
+    await testDb.select().from(jobQueue).where(eq(jobQueue.queue, 'workflow-notification'))
+  ).toHaveLength(1)
+  const [row] = await testDb
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, rule.conversationId))
+  expect(row.priority).toBe(offset === 1 ? 'high' : rule.conversation.priority)
 })
 
 it('tries again after a failed start instead of losing the reminder', async () => {

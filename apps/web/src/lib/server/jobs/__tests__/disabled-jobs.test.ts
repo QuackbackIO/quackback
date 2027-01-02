@@ -226,15 +226,18 @@ describe('a paused queue', () => {
     expect(runnableQueues()).not.toContain('workflow-assistant-turn')
     expect(runnableQueues()).not.toContain('workflow-sla-warning')
     expect(runnableQueues()).not.toContain('workflow-email')
+    expect(runnableQueues()).not.toContain('workflow-notification')
 
     pause('workflow-sla-warning')
     expect(runnableQueues()).toContain('workflow-dispatch')
     expect(runnableQueues()).not.toContain('workflow-sla-warning')
     expect(runnableQueues()).toContain('workflow-email')
+    expect(runnableQueues()).toContain('workflow-notification')
     delete process.env[ENV]
     expect(runnableQueues()).toContain('workflow-sla-warning')
     expect(runnableQueues()).toContain('workflow-assistant-turn')
     expect(runnableQueues()).toContain('workflow-email')
+    expect(runnableQueues()).toContain('workflow-notification')
   })
 
   it('keeps rating follow-ups under the existing wait pause', () => {

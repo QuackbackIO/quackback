@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Timed out waiting for the AI agent",
   "admin.automation.runs.event.sendMessage": "Send message",
   "admin.automation.runs.event.saveRating": "Save rating",
-  "admin.automation.runs.event.alreadyNotified": "Skipped duplicate notifications"
+  "admin.automation.runs.event.alreadyNotified": "Skipped duplicate notifications",
+  "admin.automation.graph.notifyAssignee": "Assignee, else the team",
+  "admin.automation.graph.chooseDate": "Choose a date field",
+  "admin.automation.templates.tomorrow": "Due tomorrow",
+  "admin.automation.templates.overdue": "Overdue",
+  "admin.automation.templates.remindDate": "Remind before a date",
+  "admin.automation.templates.escalateDate": "Escalate when a date passes",
+  "admin.automation.templates.escalateThen": "Notify the assignee and raise the priority",
+  "admin.automation.runs.event.notificationLimit": "Notification limit reached",
+  "admin.automation.runs.event.notificationEmpty": "No notifications sent",
+  "admin.automation.runs.event.notified": "Teammates notified",
+  "email.mention.workflow": "Workflow notification",
+  "portal.settings.notifications.workflowDescription": "A workflow notifies you",
+  "admin.shell.notifications.muteWorkflow": "Mute workflow",
+  "admin.shell.notifications.unmuteWorkflow": "Unmute workflow",
+  "admin.settings.workspace.email.rows.workflowNotification": "Workflow notification",
+  "portal.settings.notifications.workflow": "Workflow notification",
+  "portal.settings.notifications.workflows": "Workflows"
 }

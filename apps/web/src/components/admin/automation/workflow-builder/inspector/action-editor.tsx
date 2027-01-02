@@ -23,9 +23,11 @@ import { AttributeValueInput } from '@/components/admin/conversation/attribute-v
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { useWorkflowEntities } from '../entities'
 import { Field, EntitySelect, DurationInput } from './shared'
-import { StatusActionFields, actionLabel, isStatusAction } from './status-steps'
+import { workflowMessages as M } from '../../workflow-messages'
+import { CheckList, toggled, StatusActionFields, actionLabel, isStatusAction } from './status-steps'
 import {
   PRIORITIES,
+  MAX_NOTIFICATION_LENGTH,
   PRIORITY_MESSAGES,
   attributeValueText,
   defaultAction,
@@ -101,6 +103,51 @@ export function ActionEditor({
 
       {isStatusAction(action) && <StatusActionFields action={action} onChange={onChange} />}
 
+      {action.type === 'notify_teammates' && (
+        <>
+          <CheckList
+            items={[{ id: 'assignee', label: t(M.notifyAssignee) }]}
+            selected={action.assignee ? ['assignee'] : []}
+            onToggle={(_, assignee) => onChange({ ...action, assignee })}
+          />
+          <Field label={t(A.team)}>
+            <EntitySelect
+              value={action.teamId ?? 'none'}
+              placeholder={t(A.chooseTeam)}
+              items={[{ id: 'none', name: t(PRIORITY_MESSAGES.none) }, ...teams]}
+              onChange={(teamId) =>
+                onChange({ ...action, teamId: teamId === 'none' ? undefined : teamId })
+              }
+            />
+          </Field>
+          <Field
+            label={t({
+              id: 'automation.builder.status.notify.teammates',
+              defaultMessage: 'Teammates',
+            })}
+          >
+            <CheckList
+              items={members.map(({ id, name }) => ({ id, label: name }))}
+              selected={action.principalIds ?? []}
+              onToggle={(id, checked) =>
+                onChange({
+                  ...action,
+                  principalIds: toggled(action.principalIds ?? [], id, checked),
+                })
+              }
+            />
+          </Field>
+          <Field
+            label={t({ id: 'automation.builder.status.update.message', defaultMessage: 'Message' })}
+          >
+            <Textarea
+              maxLength={MAX_NOTIFICATION_LENGTH}
+              value={action.message}
+              onChange={(e) => onChange({ ...action, message: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
       {action.type === 'assign_agent' && (
         <Field label={t(A.teammate)}>
           <EntitySelect

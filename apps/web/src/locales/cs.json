@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Vypršel čas na odpověď AI agenta",
   "admin.automation.runs.event.sendMessage": "Odeslat zprávu",
   "admin.automation.runs.event.saveRating": "Uložit hodnocení",
-  "admin.automation.runs.event.alreadyNotified": "Duplicitní oznámení přeskočena"
+  "admin.automation.runs.event.alreadyNotified": "Duplicitní oznámení přeskočena",
+  "admin.automation.graph.notifyAssignee": "Přiřazená osoba, jinak tým",
+  "admin.automation.graph.chooseDate": "Vyberte pole s datem",
+  "admin.automation.templates.tomorrow": "Termín zítra",
+  "admin.automation.templates.overdue": "Po termínu",
+  "admin.automation.templates.remindDate": "Připomenout před datem",
+  "admin.automation.templates.escalateDate": "Eskalovat po uplynutí data",
+  "admin.automation.templates.escalateThen": "Upozornit přiřazenou osobu a zvýšit prioritu",
+  "admin.automation.runs.event.notificationLimit": "Dosažen limit oznámení",
+  "admin.automation.runs.event.notificationEmpty": "Nebyla odeslána žádná oznámení",
+  "admin.automation.runs.event.notified": "Členové týmu upozorněni",
+  "email.mention.workflow": "Oznámení z pracovního postupu",
+  "portal.settings.notifications.workflowDescription": "Pracovní postup vám pošle oznámení",
+  "admin.shell.notifications.muteWorkflow": "Ztlumit pracovní postup",
+  "admin.shell.notifications.unmuteWorkflow": "Obnovit oznámení pracovního postupu",
+  "admin.settings.workspace.email.rows.workflowNotification": "Oznámení z pracovního postupu",
+  "portal.settings.notifications.workflow": "Oznámení z pracovního postupu",
+  "portal.settings.notifications.workflows": "Workflow"
 }

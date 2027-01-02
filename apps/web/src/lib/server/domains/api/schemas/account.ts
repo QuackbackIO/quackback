@@ -60,7 +60,7 @@ resource('/notifications/preferences', 'Notifications', {
   patch: {
     summary: 'Change personal notification preferences',
     description:
-      'Only the fields supplied change. Supplying matrix replaces the entire per-channel matrix.',
+      'Only the fields supplied change. Supplying matrix replaces the entire per-channel matrix, except omitted workflow.<id> entries, which keep their value.',
     body: preferencePatch,
     data: prefs,
   },

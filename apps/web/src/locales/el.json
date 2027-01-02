@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Έληξε ο χρόνος αναμονής για απάντηση από τον πράκτορα AI",
   "admin.automation.runs.event.sendMessage": "Αποστολή μηνύματος",
   "admin.automation.runs.event.saveRating": "Αποθήκευση βαθμολογίας",
-  "admin.automation.runs.event.alreadyNotified": "Παραλείφθηκαν οι διπλότυπες ειδοποιήσεις"
+  "admin.automation.runs.event.alreadyNotified": "Παραλείφθηκαν οι διπλότυπες ειδοποιήσεις",
+  "admin.automation.graph.notifyAssignee": "Υπεύθυνος ή, αν δεν υπάρχει, η ομάδα",
+  "admin.automation.graph.chooseDate": "Επιλέξτε πεδίο ημερομηνίας",
+  "admin.automation.templates.tomorrow": "Λήγει αύριο",
+  "admin.automation.templates.overdue": "Εκπρόθεσμο",
+  "admin.automation.templates.remindDate": "Υπενθύμιση πριν από μια ημερομηνία",
+  "admin.automation.templates.escalateDate": "Κλιμάκωση μετά από μια ημερομηνία",
+  "admin.automation.templates.escalateThen": "Ειδοποίηση υπευθύνου και αύξηση προτεραιότητας",
+  "admin.automation.runs.event.notificationLimit": "Συμπληρώθηκε το όριο ειδοποιήσεων",
+  "admin.automation.runs.event.notificationEmpty": "Δεν στάλθηκαν ειδοποιήσεις",
+  "admin.automation.runs.event.notified": "Ειδοποιήθηκαν οι συνεργάτες",
+  "email.mention.workflow": "Ειδοποίηση ροής εργασίας",
+  "portal.settings.notifications.workflowDescription": "Μια ροή εργασίας σάς ειδοποιεί",
+  "admin.shell.notifications.muteWorkflow": "Σίγαση ροής εργασίας",
+  "admin.shell.notifications.unmuteWorkflow": "Άρση σίγασης ροής εργασίας",
+  "admin.settings.workspace.email.rows.workflowNotification": "Ειδοποίηση ροής εργασίας",
+  "portal.settings.notifications.workflow": "Ειδοποίηση ροής εργασίας",
+  "portal.settings.notifications.workflows": "Ροές εργασιών"
 }

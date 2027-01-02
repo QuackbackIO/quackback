@@ -340,12 +340,13 @@ export async function hasPausedAllEmail(principalId: PrincipalId): Promise<boole
  * Returns a Map with defaults filled in for members without preferences.
  */
 export async function batchGetNotificationPreferences(
-  principalIds: PrincipalId[]
+  principalIds: PrincipalId[],
+  executor: Transaction | typeof db = db
 ): Promise<Map<PrincipalId, NotificationPreferencesData>> {
   log.debug({ count: principalIds.length }, 'batch get notification preferences')
   if (principalIds.length === 0) return new Map()
 
-  const rows = await db
+  const rows = await executor
     .select({
       principalId: notificationPreferences.principalId,
       emailStatusChange: notificationPreferences.emailStatusChange,
@@ -393,7 +394,17 @@ export async function updateNotificationPreferences(
     .values({ principalId, ...preferences })
     .onConflictDoUpdate({
       target: notificationPreferences.principalId,
-      set: { ...preferences, updatedAt: new Date() },
+      set: {
+        ...preferences,
+        // Settings pages replace the whole matrix. One opened before a workflow
+        // was muted leaves that key out, so only an explicit value changes it.
+        ...(preferences.matrix && {
+          matrix: sql`coalesce((select jsonb_object_agg(key, value)
+            from jsonb_each(${notificationPreferences.matrix})
+            where starts_with(key, 'workflow.')), '{}'::jsonb) || excluded.matrix`,
+        }),
+        updatedAt: new Date(),
+      },
     })
     .returning()
 

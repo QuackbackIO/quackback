@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Waktu tunggu respons agen AI habis",
   "admin.automation.runs.event.sendMessage": "Kirim pesan",
   "admin.automation.runs.event.saveRating": "Simpan penilaian",
-  "admin.automation.runs.event.alreadyNotified": "Notifikasi duplikat dilewati"
+  "admin.automation.runs.event.alreadyNotified": "Notifikasi duplikat dilewati",
+  "admin.automation.graph.notifyAssignee": "Penanggung jawab, jika tidak ada, tim",
+  "admin.automation.graph.chooseDate": "Pilih kolom tanggal",
+  "admin.automation.templates.tomorrow": "Jatuh tempo besok",
+  "admin.automation.templates.overdue": "Terlambat",
+  "admin.automation.templates.remindDate": "Ingatkan sebelum tanggal",
+  "admin.automation.templates.escalateDate": "Eskalasi setelah tanggal berlalu",
+  "admin.automation.templates.escalateThen": "Beri tahu penanggung jawab dan naikkan prioritas",
+  "admin.automation.runs.event.notificationLimit": "Batas notifikasi tercapai",
+  "admin.automation.runs.event.notificationEmpty": "Tidak ada notifikasi yang dikirim",
+  "admin.automation.runs.event.notified": "Anggota tim sudah diberi tahu",
+  "email.mention.workflow": "Notifikasi alur kerja",
+  "portal.settings.notifications.workflowDescription": "Alur kerja memberi tahu Anda",
+  "admin.shell.notifications.muteWorkflow": "Bisukan alur kerja",
+  "admin.shell.notifications.unmuteWorkflow": "Aktifkan notifikasi alur kerja",
+  "admin.settings.workspace.email.rows.workflowNotification": "Notifikasi alur kerja",
+  "portal.settings.notifications.workflow": "Notifikasi alur kerja",
+  "portal.settings.notifications.workflows": "Alur kerja"
 }

@@ -193,3 +193,21 @@ describe('sendTestEmail', () => {
     expect(sendMailMock).not.toHaveBeenCalled()
   })
 })
+
+it('escapes workflow text and links to signed-in settings without a mute action', async () => {
+  const preview = await previewEmail(() =>
+    email.sendWorkflowNotificationEmail({
+      to: 'agent@example.test',
+      workspaceName: 'Support',
+      workflowName: '<Help>\r\nBcc: test',
+      message: '<img src=x> & {name}',
+      inboxUrl: 'https://example.test/admin/inbox?i=test',
+      preferencesUrl: 'https://example.test/admin/settings/notifications#workflow_1',
+    })
+  )
+  expect(preview.subject).toBe('Workflow notification')
+  expect(preview.html).toContain('&lt;img src=x&gt; &amp; {name}')
+  expect(preview.html).toContain('&lt;Help&gt;')
+  expect(preview.html).toContain('/admin/settings/notifications#workflow_1')
+  expect(preview.text).toContain('Open inbox')
+})

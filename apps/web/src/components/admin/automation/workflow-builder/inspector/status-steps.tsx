@@ -168,7 +168,7 @@ function impactLabel(intl: IntlShape, impact: (typeof STATUS_TRIGGER_IMPACTS)[nu
   }
 }
 
-function CheckList({
+export function CheckList({
   items,
   selected,
   onToggle,
@@ -203,7 +203,7 @@ function CheckList({
   )
 }
 
-const toggled = (list: readonly string[], id: string, checked: boolean) =>
+export const toggled = (list: readonly string[], id: string, checked: boolean) =>
   checked ? [...list, id] : list.filter((v) => v !== id)
 
 /** The status trigger's description and its monitor, group and impact filters. */

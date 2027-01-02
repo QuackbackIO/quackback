@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "AI-agendi vastuse ooteaeg sai läbi",
   "admin.automation.runs.event.sendMessage": "Saada sõnum",
   "admin.automation.runs.event.saveRating": "Salvesta hinnang",
-  "admin.automation.runs.event.alreadyNotified": "Korduvad teavitused jäeti vahele"
+  "admin.automation.runs.event.alreadyNotified": "Korduvad teavitused jäeti vahele",
+  "admin.automation.graph.notifyAssignee": "Vastutaja, muidu tiim",
+  "admin.automation.graph.chooseDate": "Vali kuupäevaväli",
+  "admin.automation.templates.tomorrow": "Tähtaeg on homme",
+  "admin.automation.templates.overdue": "Tähtaeg möödas",
+  "admin.automation.templates.remindDate": "Tuleta enne kuupäeva meelde",
+  "admin.automation.templates.escalateDate": "Eskaleeri pärast kuupäeva",
+  "admin.automation.templates.escalateThen": "Teavita vastutajat ja tõsta prioriteeti",
+  "admin.automation.runs.event.notificationLimit": "Teavituste limiit on täis",
+  "admin.automation.runs.event.notificationEmpty": "Teavitusi ei saadetud",
+  "admin.automation.runs.event.notified": "Tiimiliikmeid teavitati",
+  "email.mention.workflow": "Töövoo teavitus",
+  "portal.settings.notifications.workflowDescription": "Töövoog teavitab sind",
+  "admin.shell.notifications.muteWorkflow": "Vaigista töövoog",
+  "admin.shell.notifications.unmuteWorkflow": "Taasta töövoo teavitused",
+  "admin.settings.workspace.email.rows.workflowNotification": "Töövoo teavitus",
+  "portal.settings.notifications.workflow": "Töövoo teavitus",
+  "portal.settings.notifications.workflows": "Töövood"
 }

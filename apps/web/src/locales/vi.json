@@ -11925,5 +11925,22 @@
   "admin.automation.runs.event.sweptAssistantExpired": "Đã hết thời gian chờ nhân viên AI trả lời",
   "admin.automation.runs.event.sendMessage": "Gửi tin nhắn",
   "admin.automation.runs.event.saveRating": "Lưu đánh giá",
-  "admin.automation.runs.event.alreadyNotified": "Đã bỏ qua các thông báo trùng lặp"
+  "admin.automation.runs.event.alreadyNotified": "Đã bỏ qua các thông báo trùng lặp",
+  "admin.automation.graph.notifyAssignee": "Người phụ trách, nếu không có thì nhóm",
+  "admin.automation.graph.chooseDate": "Chọn trường ngày",
+  "admin.automation.templates.tomorrow": "Đến hạn ngày mai",
+  "admin.automation.templates.overdue": "Quá hạn",
+  "admin.automation.templates.remindDate": "Nhắc trước một ngày đã chọn",
+  "admin.automation.templates.escalateDate": "Chuyển cấp khi qua ngày đã chọn",
+  "admin.automation.templates.escalateThen": "Báo cho người phụ trách và tăng mức ưu tiên",
+  "admin.automation.runs.event.notificationLimit": "Đã đạt giới hạn thông báo",
+  "admin.automation.runs.event.notificationEmpty": "Không gửi thông báo nào",
+  "admin.automation.runs.event.notified": "Đã báo cho đồng đội",
+  "email.mention.workflow": "Thông báo từ quy trình",
+  "portal.settings.notifications.workflowDescription": "Một quy trình thông báo cho bạn",
+  "admin.shell.notifications.muteWorkflow": "Tắt thông báo quy trình",
+  "admin.shell.notifications.unmuteWorkflow": "Bật lại thông báo quy trình",
+  "admin.settings.workspace.email.rows.workflowNotification": "Thông báo từ quy trình",
+  "portal.settings.notifications.workflow": "Thông báo từ quy trình",
+  "portal.settings.notifications.workflows": "Quy trình tự động"
 }

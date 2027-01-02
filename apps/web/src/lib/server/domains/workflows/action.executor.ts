@@ -103,7 +103,8 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
-import type { SetFieldAction } from './workflow.schemas'
+import { notifyTeammates } from './workflow-notification'
+import type { NotifyTeammatesAction, SetFieldAction } from './workflow.schemas'
 import type { Owners } from './workflow-assignment'
 import type { TeamSkip, TeamWatch } from '../conversation/routing/team-watch'
 import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
@@ -275,6 +276,8 @@ export interface WorkflowContext {
   ) => void
   onSlaDecision?: (tx: Transaction, skipped: boolean) => Promise<void>
   lockFieldRun?: (tx: Transaction) => Promise<void>
+  ticketNotification?: boolean
+  onNotification?: (tx: Transaction, delivered: boolean) => Promise<void>
   onFieldDecision?: (tx: Transaction, skip?: 'no_ticket' | 'wrong_type' | 'empty') => Promise<void>
   onActionInserted?: (tx: Transaction, current: Conversation) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
@@ -342,6 +345,7 @@ export type WorkflowAction =
   | { type: 'apply_sla'; policyId: SlaPolicyId; target?: 'conversation' | 'ticket' }
   // `src` overrides the actor-derived default provenance (see the module doc);
   // omitted for every pre-existing caller (macros, plain workflow actions).
+  | (NotifyTeammatesAction & { nodeId?: string })
   | (SetFieldAction & { today?: string })
   | { type: 'set_attribute'; key: string; value: unknown; src?: ConversationAttributeSource }
   | { type: 'send_webhook'; url: string; nodeId?: string }
@@ -963,6 +967,8 @@ export async function applyAction(
         throw err
       }
       return label('csat recorded')
+    case 'notify_teammates':
+      return label((await notifyTeammates(action, ctx)) ? 'teammates notified' : null)
     case 'add_note': {
       // Authored by the assistant's service principal (see the module doc) —
       // the same identity send_block posts as — not ctx.actor's own

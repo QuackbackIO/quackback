@@ -93,6 +93,8 @@ export function subjectPermissionIssue(
       if (!has(read)) return `Reading this date requires the '${read}' permission.`
     }
     for (const { action } of input.graph.nodes) {
+      if (action?.type === 'notify_teammates' && !has(PERMISSIONS.CONVERSATION_NOTE))
+        return "Notifying teammates requires the 'conversation.note' permission."
       if (action?.type !== 'set_field') continue
       const write = action.field?.startsWith('ticket_type.')
         ? PERMISSIONS.TICKET_SET_STATUS
