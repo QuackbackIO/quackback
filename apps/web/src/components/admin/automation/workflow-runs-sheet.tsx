@@ -27,7 +27,7 @@ import {
   workflowRunTimelineQuery,
 } from '@/lib/client/queries/workflow-reporting'
 import type { WorkflowRunRow, WorkflowRunEventRow } from '@/lib/server/functions/workflow-reporting'
-import { ACTION_MESSAGES, BLOCK_STEP_MESSAGES } from './workflow-graph'
+import { AUTHORABLE_TRIGGER_MESSAGES, ACTION_MESSAGES, BLOCK_STEP_MESSAGES } from './workflow-graph'
 
 const RUN_STATE_META: Record<string, { label: MessageDescriptor; dotClass: string }> = {
   running: {
@@ -58,6 +58,7 @@ const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
     id: 'admin.automation.runs.event.incidentChanged',
     defaultMessage: 'Update skipped · The incident has changed',
   },
+  date_reached: AUTHORABLE_TRIGGER_MESSAGES['date.reached'],
   started: { id: 'admin.automation.runs.event.started', defaultMessage: 'Started' },
   waiting: { id: 'admin.automation.runs.event.waiting', defaultMessage: 'Waiting' },
   completed: { id: 'admin.automation.runs.event.completed', defaultMessage: 'Completed' },

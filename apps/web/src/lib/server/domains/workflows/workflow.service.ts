@@ -205,6 +205,10 @@ export async function updateWorkflow(
       if (patch.graph) await assertTemplateReady(row.graph, tx)
     }
 
+    if (row.status === 'live' && row.triggerType === 'date.reached') {
+      const { approveDateTrigger } = await import('./workflow-date')
+      await approveDateTrigger(tx, row)
+    }
     let versionWritten = false
     if (mayAffectVersion && before && workflowVersionFieldsChanged(before, row)) {
       await writeWorkflowVersion(row, versionAuthor ?? null, tx)
@@ -245,6 +249,10 @@ export async function setWorkflowStatus(
       await checkSubject?.(updated)
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
+      if (updated.triggerType === 'date.reached') {
+        const { approveDateTrigger } = await import('./workflow-date')
+        await approveDateTrigger(tx, updated)
+      }
       if (previous?.status === 'paused') {
         const { markReactivation } = await import('./workflow-pause')
         await markReactivation(tx, updated)

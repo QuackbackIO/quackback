@@ -266,7 +266,7 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     clearSelection()
   }
 
-  const triggerLabelText = triggerText(intl, triggerType, triggerSettings)
+  const triggerLabelText = triggerText(intl, triggerType, triggerSettings, labels.ticketFields)
   const audience = triggerSettings.audience as GraphCondition | undefined
   const needsMail = useMemo(
     () => referencesRecipient(audience) || (!!tree && needsRecipients(tree.steps)),

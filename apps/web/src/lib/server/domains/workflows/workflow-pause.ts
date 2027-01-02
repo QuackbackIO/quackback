@@ -42,6 +42,11 @@ export async function mayStart(tx: Transaction, workflow: Workflow, occurredAt?:
   const row = await lockWorkflow(tx, workflow.id)
   if (!row || row.status === 'paused' || (workflow.status === 'live' && row.status !== 'live'))
     return false
+  if (
+    workflow.triggerType === 'date.reached' &&
+    row.updatedAt.getTime() !== workflow.updatedAt.getTime()
+  )
+    return false
   if (!occurredAt || occurredAt >= row.updatedAt.getTime()) return true
   const resumed = await kvGet<number>(activationKey(workflow.id), { executor: tx })
   return !resumed || occurredAt >= resumed

@@ -1243,3 +1243,91 @@ it('copies the winning workspace answer while the pair backfill is pending', asy
   })
   expect(await updates(ticketId)).toHaveLength(1)
 })
+
+it('finds dates after macro, REST, intake, conversion, link, import and pair copy without relying on edit events', async () => {
+  const { createTicketCore } = await import('../ticket-intake.service')
+  const { setWorkflowStatus } = await import('../../workflows/workflow.service')
+  const { runDateSweep } = await import('../../workflows/workflow-date-sweep')
+  await testDb
+    .update(ticketStatuses)
+    .set({ isDefault: true })
+    .where(eq(ticketStatuses.id, statusId))
+  await testDb
+    .insert(conversationAttributeDefinitions)
+    .values({ key: 'due', label: 'Due', fieldType: 'date' })
+  const day = '2031-02-01'
+  const due = { v: day, src: 'teammate', at: '2030-12-31T09:00:00Z' }
+  const rule = async (dateField: string) => {
+    const [row] = await testDb
+      .insert(workflows)
+      .values({
+        name: 'Reminder',
+        class: 'background',
+        triggerType: 'date.reached',
+        triggerSettings: { dateField },
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            { id: 'a', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          ],
+          edges: [{ from: 't', to: 'a' }],
+        },
+      })
+      .returning()
+    await setWorkflowStatus(row.id, 'live')
+    return async () =>
+      (await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, row.id))).map(
+        (r) => r.conversationId
+      )
+  }
+  const workspace = await rule('workspace.due')
+  const formRuns = await rule('ticket_type.' + typeId + '.day')
+  const macro = await seed({}, {})
+  await macro.link()
+  await applyAction(
+    { type: 'set_attribute', key: 'due', value: day },
+    { conversationId: macro.conversationId, actor: admin }
+  )
+  expect((await fields(macro.ticketId).edit('day', day)).status).toBe(200)
+  const intake = await createTicketCore(
+    {
+      title: 'Intake',
+      ticketTypeId: typeId,
+      requesterPrincipalId: admin.principalId,
+      withBackingConversation: true,
+      customAttributes: { day },
+    },
+    admin
+  )
+  const [pair] = await testDb
+    .select()
+    .from(ticketConversations)
+    .where(eq(ticketConversations.ticketId, intake.id))
+  const converted = await seed({}, { due: day })
+  await applyAction(
+    { type: 'convert_to_ticket', ticketTypeId: typeId! },
+    { conversationId: converted.conversationId, actor: admin }
+  )
+  const linked = await seed({ due }, {})
+  await linkTicketToConversation(linked.ticketId, linked.conversationId, admin)
+  const copied = await seed({ due }, {})
+  await copied.link()
+  await testDb.transaction((tx) =>
+    findBackfill('pair-attributes')!.step(tx, { fromId: null, toId: toUuid(copied.ticketId) })
+  )
+  const imported = await seed({ day }, { due: day })
+  await imported.link()
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(day + 'T09:00Z') })
+  try {
+    await runDateSweep()
+    await runDateSweep()
+    expect((await workspace()).sort()).toEqual(
+      [macro, converted, linked, copied, imported].map((p) => p.conversationId).sort()
+    )
+    expect((await formRuns()).sort()).toEqual(
+      [pair.conversationId, macro.conversationId, imported.conversationId].sort()
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})

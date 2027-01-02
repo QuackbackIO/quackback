@@ -113,6 +113,7 @@ export async function setTicketFieldValue(
       ticketId: id,
       principalId: actor.principalId,
       type: 'field.changed',
+      ...(field.type === 'date' ? { createdAt: row.updatedAt } : {}),
       metadata: {
         key,
         label: field.label,

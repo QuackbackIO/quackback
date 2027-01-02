@@ -48,6 +48,7 @@ interface GraphLike {
 
 export interface SubjectRulesInput {
   triggerType: string
+  triggerSettings?: Record<string, unknown>
   class: WorkflowClass
   graph: GraphLike
 }
@@ -77,11 +78,20 @@ export function subjectRuleIssue(input: SubjectRulesInput): string | null {
 
 /** The permission the author is missing for this workflow, or null. */
 export function subjectPermissionIssue(
-  input: Pick<SubjectRulesInput, 'triggerType' | 'graph'>,
+  input: Pick<SubjectRulesInput, 'triggerType' | 'graph' | 'triggerSettings'>,
   held: ReadonlySet<PermissionKey> | readonly PermissionKey[]
 ): string | null {
   const has = (key: PermissionKey) => holds(held, key)
   if (workflowSubject(input.triggerType) !== 'status') {
+    // A manual run passes no settings: it never reads the date.
+    if (input.triggerType === 'date.reached' && input.triggerSettings) {
+      const field = input.triggerSettings.dateField
+      const read =
+        typeof field === 'string' && field.startsWith('ticket_type.')
+          ? PERMISSIONS.TICKET_VIEW_ALL
+          : PERMISSIONS.CONVERSATION_VIEW_ALL
+      if (!has(read)) return `Reading this date requires the '${read}' permission.`
+    }
     for (const { action } of input.graph.nodes) {
       if (action?.type !== 'set_field') continue
       const write = action.field?.startsWith('ticket_type.')

@@ -112,6 +112,7 @@ describe('humanizeRunEventKind', () => {
     ['ticket_skipped:no_ticket', 'Skipped: this conversation has no ticket'],
     ['ticket_skipped:wrong_type', 'Different ticket type'],
     ['field_skipped:empty', 'Source field is empty'],
+    ['date_reached', 'Date reached'],
     ['assignment_skipped:missing_agent', 'Skipped: this teammate is no longer here'],
     ['assignment_skipped:missing_team', 'Skipped: this team no longer exists'],
     ['status_skipped:already_posted', 'Skipped: this update was already posted'],

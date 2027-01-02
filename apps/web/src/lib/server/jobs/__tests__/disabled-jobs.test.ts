@@ -218,8 +218,10 @@ describe('a paused queue', () => {
   })
 
   it('holds delayed workflow warnings when the operator pauses dispatch', () => {
+    expect(runnableQueues()).toContain('workflow-date')
     __setJobDefinitionsForTests(JOB_DEFINITIONS)
     pause('workflow-dispatch')
+    expect(runnableQueues()).not.toContain('workflow-date')
     expect(runnableQueues()).not.toContain('workflow-dispatch')
     expect(runnableQueues()).not.toContain('workflow-assistant-turn')
     expect(runnableQueues()).not.toContain('workflow-sla-warning')

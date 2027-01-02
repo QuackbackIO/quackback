@@ -134,13 +134,15 @@ const snoozeActionSchema = z.union([
 ])
 
 // Keep the new branch lazy. The inbox also imports workflow server functions.
-export const setFieldSchema = z.lazy(() => {
-  const field = z
+const workflowField = () =>
+  z
     .string()
     .max(256)
     .regex(
       /^(?:workspace\.[^\0]{1,100}|ticket_type\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\.[a-z0-9_]{1,64})$/
     )
+export const setFieldSchema = z.lazy(() => {
+  const field = workflowField()
   const text = z
     .string()
     .min(1)
@@ -647,6 +649,8 @@ export const triggerSettingsSchema = z
     inactivityMinutes: z.number().int().min(1).max(MAX_INACTIVITY_MINUTES).optional(),
     breachLeadMinutes: z.number().int().min(1).max(MAX_BREACH_LEAD_MINUTES).optional(),
     ticketStatusCategory: ticketStatusCategorySchema.optional(),
+    dateField: z.lazy(workflowField).optional(),
+    dateDays: z.lazy(() => z.number().int().min(-MAX_DATE_OFFSET).max(MAX_DATE_OFFSET)).optional(),
     ticketField: z
       .string()
       .max(256)
