@@ -65,6 +65,18 @@ import { createIntl } from 'react-intl'
 const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 describe('triggerText', () => {
+  it('names no timing for a zero offset while the kind of field is unknown', () => {
+    const settings = { dateField: 'ticket_field_a', dateDays: 0 }
+    expect(triggerText(intl, 'date.reached', settings)).toBe('Date reached')
+    expect(triggerText(intl, 'date.reached', { ...settings, dateDays: -1 })).toBe(
+      'Date reached · Before · 1 day'
+    )
+    const names = new Map([['ticket_field_a', 'Call booked']])
+    expect(triggerText(intl, 'date.reached', settings, names, true)).toBe(
+      'Date reached · Call booked · At the time'
+    )
+  })
+
   it('shows the chosen date and offset on the trigger', () => {
     expect(
       triggerText(

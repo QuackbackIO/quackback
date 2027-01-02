@@ -114,7 +114,11 @@ import {
 import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
-import { itemRefId, sharedTicketTypeId } from '@/lib/client/conversation/inbox-cache'
+import {
+  itemRefId,
+  selectedTicketIds,
+  sharedTicketTypeId,
+} from '@/lib/client/conversation/inbox-cache'
 import { coalescedJitter } from '@/lib/client/coalesced-jitter'
 import { createOwnSendEchoHold } from '@/components/conversation/thread-echo'
 import {
@@ -527,6 +531,7 @@ function patchTicketInInboxLists(queryClient: QueryClient, ticket: TicketDTO): v
               title: ticket.title,
               statusName: ticket.status.name,
               statusCategory: ticket.status.category,
+              ticketTypeId: ticket.ticketType?.id ?? null,
             },
           }
         }
@@ -1447,7 +1452,15 @@ function InboxPage() {
     async (change) => {
       setBulkMenu(null)
       try {
-        await runMixedBulk('Updated', null, { type: 'set_field', ...change })
+        const { succeeded, failed } = await bulkUpdateTicketsFn({
+          data: {
+            ticketIds: selectedTicketIds(selectedIds, items),
+            action: { type: 'set_field', ...change },
+          },
+        })
+        summarize('Updated', succeeded.length, failed.length)
+        refreshInbox()
+        if (failed.length === 0) clearSelection()
       } catch {
         toast.error(
           intl.formatMessage({
@@ -1457,15 +1470,15 @@ function InboxPage() {
         )
       }
     },
-    [runMixedBulk, intl]
+    [selectedIds, items, summarize, refreshInbox, clearSelection, intl]
   )
   const canSetFields = permissions.has(PERMISSIONS.TICKET_SET_STATUS)
   const bulkField = useMemo((): BulkFieldControl | undefined => {
-    const { conversationIds, ticketIds } = splitByKind(selectedIds)
+    const ticketIds = selectedTicketIds(selectedIds, items)
     if (!canSetFields || ticketIds.length === 0) return undefined
-    const typeId = sharedTicketTypeId(ticketIds, items)
+    const typeId = sharedTicketTypeId([...selectedIds], items)
     return {
-      disabled: conversationIds.length > 0,
+      disabled: ticketIds.length < selectedIds.size,
       ticketFields: registryTypes?.find((type) => type.id === typeId)?.fields ?? [],
       ticketId: canListAttributes ? undefined : ticketIds[0],
       onApply: applyField,

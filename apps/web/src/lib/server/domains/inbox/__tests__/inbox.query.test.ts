@@ -311,6 +311,7 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
         title: linkedTicket.title,
         statusName: linkedTicket.status.name,
         statusCategory: linkedTicket.status.category,
+        ticketTypeId: linkedTicket.ticketType?.id ?? null,
       })
 
       // The ticket's OWN row must not also appear.

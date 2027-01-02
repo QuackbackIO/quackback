@@ -1356,6 +1356,8 @@ export function triggerText(
   const label = message ? intl.formatMessage(message) : triggerType
   if (settings && triggerType === 'date.reached' && typeof settings.dateField === 'string') {
     const offset = typeof settings.dateDays === 'number' ? settings.dateDays : 0
+    // Without the field's type, "on the day" and "at the time" look the same.
+    if (!offset && !fields) return label
     const timing = intl.formatMessage(DATE_TIMING[timed && !offset ? 'at' : dateTiming(offset)])
     const parts = [label, fields?.get(settings.dateField), timing]
     if (offset)

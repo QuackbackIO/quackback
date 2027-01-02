@@ -78,6 +78,11 @@ function summary(item: InboxItemDTO) {
     }
   }
   const c = item.conversation
+  let linked = null
+  if (item.linkedTicket) {
+    const { ticketTypeId: _, ...rest } = item.linkedTicket
+    linked = rest
+  }
   return {
     kind: item.kind,
     ...(item.sortField && { sortField: item.sortField }),
@@ -88,7 +93,7 @@ function summary(item: InboxItemDTO) {
     unreadCount: c.unreadCount,
     activityAt: c.lastMessageAt,
     number: null,
-    linkedTicket: item.linkedTicket,
+    linkedTicket: linked,
   }
 }
 
