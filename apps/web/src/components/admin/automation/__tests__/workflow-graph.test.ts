@@ -72,6 +72,10 @@ describe('triggerText', () => {
       'Date reached · Before · 1 day'
     )
     const names = new Map([['ticket_field_a', 'Call booked']])
+    expect(triggerText(intl, 'date.reached', settings, names)).toBe('Date reached · Call booked')
+    expect(triggerText(intl, 'date.reached', settings, names, false)).toBe(
+      'Date reached · Call booked · On the day'
+    )
     expect(triggerText(intl, 'date.reached', settings, names, true)).toBe(
       'Date reached · Call booked · At the time'
     )

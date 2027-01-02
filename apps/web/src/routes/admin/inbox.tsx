@@ -114,11 +114,7 @@ import {
 import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
-import {
-  itemRefId,
-  selectedTicketIds,
-  sharedTicketTypeId,
-} from '@/lib/client/conversation/inbox-cache'
+import { itemRefId, selectedTickets } from '@/lib/client/conversation/inbox-cache'
 import { coalescedJitter } from '@/lib/client/coalesced-jitter'
 import { createOwnSendEchoHold } from '@/components/conversation/thread-echo'
 import {
@@ -1452,14 +1448,24 @@ function InboxPage() {
     async (change) => {
       setBulkMenu(null)
       try {
+        // The list can change while the menu is open. Set all of them or none.
+        const { ticketIds, complete } = selectedTickets(selectedIds, items)
+        if (!complete) throw new Error('a selected row has no ticket in the list')
         const { succeeded, failed } = await bulkUpdateTicketsFn({
-          data: {
-            ticketIds: selectedTicketIds(selectedIds, items),
-            action: { type: 'set_field', ...change },
-          },
+          data: { ticketIds, action: { type: 'set_field', ...change } },
         })
         summarize('Updated', succeeded.length, failed.length)
         refreshInbox()
+        // An attribute of a linked ticket is its conversation's too.
+        for (const item of items) {
+          if (item.kind === 'conversation' && item.linkedTicket) {
+            const { conversation, linkedTicket } = item
+            if (!ticketIds.includes(linkedTicket.id)) continue
+            void queryClient.invalidateQueries({
+              queryKey: conversationKeys.agentThread(conversation.id),
+            })
+          }
+        }
         if (failed.length === 0) clearSelection()
       } catch {
         toast.error(
@@ -1470,15 +1476,14 @@ function InboxPage() {
         )
       }
     },
-    [selectedIds, items, summarize, refreshInbox, clearSelection, intl]
+    [selectedIds, items, summarize, refreshInbox, queryClient, clearSelection, intl]
   )
   const canSetFields = permissions.has(PERMISSIONS.TICKET_SET_STATUS)
   const bulkField = useMemo((): BulkFieldControl | undefined => {
-    const ticketIds = selectedTicketIds(selectedIds, items)
+    const { ticketIds, typeId, complete } = selectedTickets(selectedIds, items)
     if (!canSetFields || ticketIds.length === 0) return undefined
-    const typeId = sharedTicketTypeId([...selectedIds], items)
     return {
-      disabled: ticketIds.length < selectedIds.size,
+      disabled: !complete,
       ticketFields: registryTypes?.find((type) => type.id === typeId)?.fields ?? [],
       ticketId: canListAttributes ? undefined : ticketIds[0],
       onApply: applyField,
