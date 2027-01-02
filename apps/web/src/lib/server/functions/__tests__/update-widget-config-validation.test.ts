@@ -95,6 +95,27 @@ describe('updateWidgetConfigFn reply alerts', () => {
   })
 })
 
+describe('updateWidgetConfigFn help search placeholder', () => {
+  it('saves the placeholder, and an empty one to clear it', async () => {
+    await updateWidgetConfigFn({ data: { helpSearchPlaceholder: 'Search help…' } })
+    expect(state.updateWidgetConfig).toHaveBeenLastCalledWith({
+      helpSearchPlaceholder: 'Search help…',
+    })
+    await updateWidgetConfigFn({ data: { helpSearchPlaceholder: '' } })
+    expect(state.updateWidgetConfig).toHaveBeenLastCalledWith({ helpSearchPlaceholder: '' })
+  })
+
+  it('refuses a placeholder that is too long or not a string without saving', async () => {
+    await expect(
+      updateWidgetConfigFn({ data: { helpSearchPlaceholder: 'x'.repeat(81) } })
+    ).rejects.toThrow()
+    await expect(
+      updateWidgetConfigFn({ data: { helpSearchPlaceholder: 42 } } as never)
+    ).rejects.toThrow()
+    expect(state.updateWidgetConfig).not.toHaveBeenCalled()
+  })
+})
+
 describe('Widget settings authority', () => {
   it.each([
     { messenger: { assistant: { respond: true } } },

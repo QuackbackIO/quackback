@@ -311,6 +311,7 @@ export function projectPublicWidgetConfig(
     position: config.position,
     launcherGreeting: config.launcherGreeting,
     launcherLabel: config.launcherLabel,
+    helpSearchPlaceholder: config.helpSearchPlaceholder,
     tabs,
     // The card above the launcher announces changelog entries, so it never
     // shows without the changelog tab it opens.

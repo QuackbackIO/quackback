@@ -797,6 +797,10 @@ export interface WidgetConfig {
   /** Text label on the launcher button (e.g. "Chat with us"). Empty/unset
    *  keeps the icon-only circular button. */
   launcherLabel?: string
+  /** Placeholder of the Help tab's search field. One language for every
+   *  visitor, like Home card title overrides. Empty/unset keeps the
+   *  translated default. */
+  helpSearchPlaceholder?: string
   /** Which tabs to show in the widget bottom bar */
   tabs?: {
     feedback?: boolean
@@ -860,6 +864,7 @@ export type PublicWidgetConfig = Pick<
   | 'home'
   | 'launcherGreeting'
   | 'launcherLabel'
+  | 'helpSearchPlaceholder'
   | 'translations'
 > & {
   /** Resolved changelog settings: the announcement is on only while the
@@ -929,6 +934,7 @@ export interface UpdateWidgetConfigInput {
   position?: 'bottom-right' | 'bottom-left'
   launcherGreeting?: string
   launcherLabel?: string
+  helpSearchPlaceholder?: string
   tabs?: {
     feedback?: boolean
     changelog?: boolean
