@@ -439,6 +439,9 @@ export const AREA_MESSAGE_PREFIXES = {
   // The data field pages: user, company and conversation attributes and the
   // conversation tags.
   adminDataFieldSettings: ['admin.settings.dataFields.'],
+  // What uses a field, in the dialog that archives one from the data field or
+  // the ticket type page.
+  adminFieldArchive: ['admin.settings.fieldArchive.'],
   // An integration's connect and disconnect buttons, which the GitHub channel
   // page shows too. Ahead of the integration settings that hold the rest of
   // their prefix.

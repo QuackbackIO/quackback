@@ -40,6 +40,7 @@ import { loadAuthorAudiences, fallbackAuthor } from '../principals/principal-dis
 import { getStageLabels } from '../settings/settings.tickets'
 import { resolveStage } from './ticket.lifecycle'
 import { removedTeammateIds } from '@/lib/server/policy/current-owner'
+import { loadPairAttributes, ticketAttributeValues } from './pair-attributes'
 import { resolvePairConversationIds } from './pair-thread.service'
 import type { TicketSlaApplied } from '../sla/ticket-sla.service'
 import type { TicketDTO, TicketPrincipalRef, TicketSlaRef, TicketTypeRef } from './ticket.types'
@@ -56,6 +57,7 @@ export interface TicketDTOContext {
   companies: Map<CompanyId, string>
   stageLabels: TicketStageLabels
   activity: Map<TicketId, TicketActivity>
+  pairAttributes: Map<TicketId, Record<string, JsonValue>>
   /** Assignees who are removed teammates; they read as no assignee. */
   removedTeammates: Set<PrincipalId>
 }
@@ -304,6 +306,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
     companyRows,
     stageLabels,
     activity,
+    pairAttributes,
     removedTeammates,
   ] = await Promise.all([
     statusIds.length
@@ -331,6 +334,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
       : Promise.resolve([] as Array<{ id: CompanyId; name: string }>),
     getStageLabels(),
     loadTicketActivity(rows),
+    loadPairAttributes(rows),
     removedTeammateIds(rows.map((r) => r.assigneePrincipalId)),
   ])
 
@@ -342,6 +346,7 @@ export async function buildTicketContext(rows: Ticket[]): Promise<TicketDTOConte
     companies: new Map(companyRows.map((c) => [c.id, c.name])),
     stageLabels,
     activity,
+    pairAttributes,
     removedTeammates,
   }
 }
@@ -378,13 +383,23 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
       ? row.assigneePrincipalId
       : null
   const assignee = principalFor(assigneeId)
+  const type = row.ticketTypeId ? ctx.ticketTypes.get(row.ticketTypeId) : undefined
+  const shared = ctx.pairAttributes.get(row.id)
+  const { customAttributes, fieldValues } = ticketAttributeValues(
+    row.customAttributes,
+    shared,
+    type?.fields
+  )
+  const legacyAttributeKeys = shared
+    ? []
+    : Object.keys(fieldValues).filter((key) => !type?.fields.some((field) => field.key === key))
 
   return {
     id: row.id,
     number: row.number,
     reference: formatTicketNumber(row.number),
     type: row.type,
-    ticketType: row.ticketTypeId ? toTicketTypeRef(ctx.ticketTypes.get(row.ticketTypeId)) : null,
+    ticketType: toTicketTypeRef(type),
     title: row.title,
     status: status
       ? { id: status.id, name: status.name, color: status.color, category: status.category }
@@ -414,7 +429,9 @@ export function ticketToDTO(row: Ticket, ctx: TicketDTOContext): TicketDTO {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     reopenedCount: row.reopenedCount,
-    customAttributes: (row.customAttributes as Record<string, JsonValue> | null) ?? {},
+    customAttributes,
+    ...(legacyAttributeKeys.length ? { legacyAttributeKeys } : {}),
+    ...(row.ticketTypeId ? { fieldValues } : {}),
     lastMessagePreview: ctx.activity.get(row.id)?.lastMessagePreview ?? row.title,
     lastMessageAt: ctx.activity.get(row.id)?.lastMessageAt?.toISOString() ?? null,
   }

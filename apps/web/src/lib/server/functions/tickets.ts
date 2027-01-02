@@ -34,7 +34,11 @@ import {
   TICKET_STAGES,
   CONVERSATION_PRIORITIES,
 } from '@/lib/shared/db-types'
-import { validateTicketIntakeValues, coerceTicketTypeId } from '@/lib/shared/tickets'
+import {
+  liveTicketFields,
+  validateTicketIntakeValues,
+  coerceTicketTypeId,
+} from '@/lib/shared/tickets'
 import type {
   AssignTicketInput,
   TicketListFilter,
@@ -199,9 +203,13 @@ export const createTicketFn = createServerFn({ method: 'POST' })
       // Check the same category for an existing conversation link and again
       // at insert time. A concurrent move must not change the kind of link.
       category = data.type ?? type.category
-      const result = validateTicketIntakeValues(type.fields, customAttributes ?? {}, {
-        includeInternal: true,
-      })
+      const result = validateTicketIntakeValues(
+        liveTicketFields(type.fields),
+        customAttributes ?? {},
+        {
+          includeInternal: true,
+        }
+      )
       if (!result.ok) {
         throw new ValidationError(
           'INVALID_TICKET_FIELDS',
@@ -209,6 +217,13 @@ export const createTicketFn = createServerFn({ method: 'POST' })
         )
       }
       customAttributes = Object.keys(result.values).length > 0 ? result.values : undefined
+    } else if (customAttributes) {
+      // Only the attribute writer may record who set a value. A linked
+      // conversation takes such values over, so never accept one from a caller.
+      const { readAttributeValue } = await import('@/lib/shared/conversation/attribute-values')
+      customAttributes = Object.fromEntries(
+        Object.entries(customAttributes).filter(([, value]) => !readAttributeValue(value)?.src)
+      )
     }
 
     // The source conversation first: a hidden one is NotFound like a missing

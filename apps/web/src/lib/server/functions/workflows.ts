@@ -44,15 +44,15 @@ export type {
 export { toRunnableWorkflows } from '@/lib/shared/workflow-picker'
 
 export const listWorkflowsFn = createServerFn({ method: 'GET' }).handler(async () => {
-  await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
-  return workflows.listWorkflowsAction()
+  const ctx = await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
+  return workflows.listWorkflowsAction(ctx.permissions)
 })
 
 export const getWorkflowFn = createServerFn({ method: 'GET' })
   .validator(idSchema)
   .handler(async ({ data }): Promise<WorkflowDTO | null> => {
-    await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
-    return workflows.getWorkflowAction(data)
+    const ctx = await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
+    return workflows.getWorkflowAction(data, ctx.permissions)
   })
 
 export const createWorkflowFn = createServerFn({ method: 'POST' })
@@ -168,6 +168,6 @@ export const runWorkflowManuallyFn = createServerFn({ method: 'POST' })
     const auth = await requireAuth({ permission: PERMISSIONS.CONVERSATION_REPLY })
     // The conversation first: a hidden one is NotFound before any lock or
     // condition read, and no run starts.
-    await requireVisibleConversation(auth, data.conversationId as ConversationId)
-    return workflows.runWorkflowManuallyAction(data)
+    const { actor } = await requireVisibleConversation(auth, data.conversationId as ConversationId)
+    return workflows.runWorkflowManuallyAction(data, actor)
   })

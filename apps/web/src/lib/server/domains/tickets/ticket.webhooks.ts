@@ -15,7 +15,7 @@
  * consumers, never a per-user or public subscription.
  */
 import type { CollectEvent } from '@/lib/server/events/outbox-dispatch'
-import type { Ticket } from '@/lib/server/db'
+import type { Ticket, Transaction } from '@/lib/server/db'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationMessageDTO } from '@/lib/shared/conversation/types'
 import type {
@@ -94,11 +94,12 @@ function messageAttachments(m: ConversationMessageDTO): EventTicketMessageAttach
 export async function emitTicketCreated(
   actor: Actor,
   ticket: Ticket,
-  status: { category: 'open' | 'pending' | 'closed'; stage: string | null }
+  status: { category: 'open' | 'pending' | 'closed'; stage: string | null },
+  tx?: Transaction
 ): Promise<void> {
-  await safe('ticket.created', () =>
-    dispatchTicketCreated(toEventActor(actor), ticketData(ticket, status))
-  )
+  const write = () => dispatchTicketCreated(toEventActor(actor), ticketData(ticket, status), tx)
+  if (tx) return write()
+  await safe('ticket.created', write)
 }
 
 export async function emitTicketStatusChanged(

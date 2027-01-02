@@ -18,10 +18,11 @@ import { chat } from '@tanstack/ai'
 import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
 import { z } from 'zod'
 import { config } from '@/lib/server/config'
+import { abortControllerFor } from '@/lib/server/domains/ai/abort'
 import { structuredOutputProviderOptions } from '@/lib/server/domains/ai/config'
 import { outputBudgetOptions } from '@/lib/server/domains/ai/output-budget'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 /**
  * Bounds any transcript handed to the classifier call, real conversation or
@@ -117,6 +118,7 @@ const ClassificationResponseSchema = z
   .catch({ results: [] })
 
 export interface RunClassificationCallParams {
+  signal?: AbortSignal
   model: string
   definitions: readonly ClassificationDefinitionInput[]
   /** Rendered transcript text — callers own their own truncation/formatting
@@ -150,7 +152,8 @@ export async function runClassificationCall(
   ].join('\n')
 
   const object = await chat({
-    threadId: oneShotThreadId(),
+    ...oneShotChatOptions(),
+    abortController: abortControllerFor(params.signal),
     adapter: openaiCompatibleText(model, {
       baseURL: config.openaiBaseUrl!,
       apiKey: config.openaiApiKey!,

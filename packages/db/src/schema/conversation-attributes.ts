@@ -15,12 +15,7 @@ import { typeIdWithDefault } from '@quackback/ids/drizzle'
 
 /** Supported field types (immutable after creation). */
 export type ConversationAttributeFieldType =
-  | 'text'
-  | 'number'
-  | 'select'
-  | 'multi_select'
-  | 'checkbox'
-  | 'date'
+  'text' | 'number' | 'select' | 'multi_select' | 'checkbox' | 'date' | 'date_time'
 
 /**
  * A select/multi_select option. `id` is the stable stored value; `label` is
@@ -44,7 +39,7 @@ export const conversationAttributeDefinitions = pgTable(
     label: text('label').notNull(),
     description: text('description'),
     fieldType: text('field_type', {
-      enum: ['text', 'number', 'select', 'multi_select', 'checkbox', 'date'],
+      enum: ['text', 'number', 'select', 'multi_select', 'checkbox', 'date', 'date_time'],
     })
       .notNull()
       .$type<ConversationAttributeFieldType>(),

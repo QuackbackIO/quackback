@@ -197,6 +197,10 @@ const DESCRIPTIONS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.ticketCreated.description',
     defaultMessage: 'When a ticket is opened',
   },
+  'ticket.updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketUpdated.description',
+    defaultMessage: 'A ticket field changed, including internal fields',
+  },
   'ticket.status_changed': {
     id: 'admin.settings.developers.webhookEvents.ticketStatusChanged.description',
     defaultMessage: 'When a ticket moves between open, pending, and closed',

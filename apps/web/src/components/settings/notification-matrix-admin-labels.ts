@@ -6,6 +6,16 @@ type Message = { id: string; defaultMessage: string }
 export const ADMIN_TYPE_LABELS: Partial<
   Record<NotificationTypeMeta['type'], { label: Message; description: Message }>
 > = {
+  workflow_notification: {
+    label: {
+      id: 'portal.settings.notifications.workflow',
+      defaultMessage: 'Workflow notification',
+    },
+    description: {
+      id: 'portal.settings.notifications.workflowDescription',
+      defaultMessage: 'A workflow notifies you',
+    },
+  },
   post_owner_assigned: {
     label: {
       id: 'portal.settings.notifications.type.postAssigned.label',

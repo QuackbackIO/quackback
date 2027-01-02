@@ -14,6 +14,7 @@ export async function deliverAgentMessageOnChannel(
     recipient: ctx.recipient,
     direction: ctx.direction,
     offlineCopy: ctx.offlineCopy,
+    workflowBatch: ctx.workflowBatch,
     senderName: ctx.agentName,
     senderIsTeam: ctx.senderIsTeam,
     content: ctx.content,

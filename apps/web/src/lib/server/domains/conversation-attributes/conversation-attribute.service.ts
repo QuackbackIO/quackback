@@ -25,13 +25,16 @@ import type {
   UpdateAttributeOptionInput,
 } from './conversation-attribute.types'
 import { logger } from '@/lib/server/logger'
+import { HANDOFF_REASON_ATTRIBUTE, HANDOFF_REASON_LABELS } from '@/lib/shared/conversation/types'
 import { normalizeAttributeKey } from '@/lib/shared/normalize-attribute-key'
+import { attributeFieldId } from '@/lib/shared/workflows/fields'
+import { archiveFields, type PausedWorkflows } from '../workflows/workflow-field-usage'
 
 const log = logger.child({ component: 'conversation-attributes' })
 
 const SELECT_TYPES: ReadonlySet<string> = new Set(['select', 'multi_select'])
 
-export const ASSISTANT_ESCALATION_REASON_KEY = 'assistant_escalation_reason'
+export const ASSISTANT_ESCALATION_REASON_KEY = HANDOFF_REASON_ATTRIBUTE.key
 
 export { normalizeAttributeKey }
 
@@ -131,7 +134,6 @@ export async function listConversationAttributes(opts?: {
  */
 export async function ensureAssistantEscalationReasonAttribute(): Promise<void> {
   const { ASSISTANT_HANDOFF_REASONS } = await import('@/lib/server/db')
-  const { HANDOFF_REASON_LABELS } = await import('@/lib/shared/conversation/types')
   const reasonOption = (reason: string): ConversationAttributeOption => ({
     id: reason,
     label: HANDOFF_REASON_LABELS[reason] ?? reason,
@@ -157,8 +159,7 @@ export async function ensureAssistantEscalationReasonAttribute(): Promise<void> 
   }
   try {
     await db.insert(conversationAttributeDefinitions).values({
-      key: ASSISTANT_ESCALATION_REASON_KEY,
-      label: 'Escalation reason',
+      ...HANDOFF_REASON_ATTRIBUTE,
       description: 'Why the AI agent handed this conversation to the team.',
       fieldType: 'select',
       options: ASSISTANT_HANDOFF_REASONS.map(reasonOption),
@@ -308,25 +309,33 @@ export async function updateConversationAttribute(
   }
 }
 
-async function setArchived(
+function setArchived(
   id: ConversationAttributeId,
   archivedAt: Date | null
-): Promise<ConversationAttribute> {
-  const [row] = await db
-    .update(conversationAttributeDefinitions)
-    .set({ archivedAt })
-    .where(eq(conversationAttributeDefinitions.id, id))
-    .returning()
-  if (!row) {
-    throw new NotFoundError('ATTRIBUTE_NOT_FOUND', `Conversation attribute ${id} not found`)
-  }
-  return rowToAttribute(row)
+): Promise<ConversationAttribute & PausedWorkflows> {
+  return archiveFields(async (tx) => {
+    const [row] = await tx
+      .update(conversationAttributeDefinitions)
+      .set({ archivedAt })
+      .where(eq(conversationAttributeDefinitions.id, id))
+      .returning()
+    if (!row) {
+      throw new NotFoundError('ATTRIBUTE_NOT_FOUND', `Conversation attribute ${id} not found`)
+    }
+    const field = [attributeFieldId(row.key)]
+    return {
+      row: rowToAttribute(row),
+      archived: archivedAt ? field : [],
+      restored: archivedAt ? [] : field,
+    }
+  })
 }
 
-/** Archive: hidden from pickers, values intact, key reserved. Idempotent. */
+/** Archive: hidden from pickers, values intact, key reserved, and the live
+ *  workflows that use it paused. Idempotent. */
 export async function archiveConversationAttribute(
   id: ConversationAttributeId
-): Promise<ConversationAttribute> {
+): Promise<ConversationAttribute & PausedWorkflows> {
   try {
     return await setArchived(id, new Date())
   } catch (error) {
@@ -336,10 +345,11 @@ export async function archiveConversationAttribute(
   }
 }
 
-/** Bring an archived definition back into pickers. Idempotent. */
+/** Bring an archived definition back into pickers. Paused workflows stay
+ *  paused. Idempotent. */
 export async function restoreConversationAttribute(
   id: ConversationAttributeId
-): Promise<ConversationAttribute> {
+): Promise<ConversationAttribute & PausedWorkflows> {
   try {
     return await setArchived(id, null)
   } catch (error) {

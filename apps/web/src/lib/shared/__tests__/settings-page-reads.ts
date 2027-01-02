@@ -307,6 +307,11 @@ function serverFnsOfQuery(node: ts.Node, file: string): { fn: string; file: stri
 
 /** The node a query expression names: `q.prop(...)`, `makeQuery(...)` or `query`. */
 function queryNode(expr: ts.Expression, file: string): { node: ts.Node; file: string } | null {
+  // `{ ...workflowQuery(id), staleTime: 0 }` reads what the spread query reads.
+  if (ts.isObjectLiteralExpression(expr) && !optionFn(expr, 'queryFn')) {
+    const spreads = expr.properties.filter(ts.isSpreadAssignment)
+    return spreads.length === 1 ? queryNode(spreads[0].expression, file) : null
+  }
   if (ts.isCallExpression(expr)) {
     const callee = expr.expression
     if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)) {

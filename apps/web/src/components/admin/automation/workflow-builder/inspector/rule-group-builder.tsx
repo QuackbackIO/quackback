@@ -27,6 +27,8 @@
  * Conversation attribute / User attribute / Company attribute registries)
  * via workflow-graph.ts's STATIC_CONDITION_FIELD_GROUPS.
  */
+import { isDateOperator } from '@/lib/shared/conversation/date-rules'
+import { DateRuleInput, dateRuleDefault } from '@/components/admin/conversation/date-rule-input'
 import { InboundAddressPicker } from './inbound-address-picker'
 import { useRef, useState, type ComponentProps } from 'react'
 import { useIntl } from 'react-intl'
@@ -48,7 +50,7 @@ import {
   AttributeValueInput,
   type AttributeInputValue,
 } from '@/components/admin/conversation/attribute-value-input'
-import type { ConversationAttributeItem } from '@/lib/client/queries/conversation-attributes'
+import type { ConditionAttribute } from '../condition-attributes'
 import { editorMessages as M } from '../editor-messages'
 import { useWorkflowEntities } from '../entities'
 import {
@@ -75,6 +77,7 @@ import {
   type PersonCompanyAttributeFieldDef,
   type PersonCompanyAttributeType,
   type ConditionField,
+  dateDraftValue,
   type ConditionOperator,
   type ConditionRuleDraft,
   type RuleGroupDraft,
@@ -96,12 +99,14 @@ function AiFieldBadge() {
 
 export function RuleGroupBuilder({
   subject,
+  triggerType,
   condition,
   onChange,
   advancedFallback,
   requireCondition = false,
 }: {
   subject: string
+  triggerType?: string
   condition: GraphCondition
   onChange: (condition: GraphCondition) => void
   /** Message shown in place of the editor for a condition too deep to
@@ -112,7 +117,7 @@ export function RuleGroupBuilder({
   requireCondition?: boolean
 }) {
   const intl = useIntl()
-  const { attributes, personAttributes, companyAttributes, labels } = useWorkflowEntities()
+  const { conditionAttributes, personAttributes, companyAttributes, labels } = useWorkflowEntities()
   const attributeFieldDefs = labels.attributes ?? new Map<string, AttributeFieldDef>()
   const personAttributeFieldDefs =
     labels.personAttributes ?? new Map<string, PersonCompanyAttributeFieldDef>()
@@ -146,10 +151,11 @@ export function RuleGroupBuilder({
     commitGroups(draft.groups.filter((_, i) => i !== index))
   }
   const fields = {
+    triggerType,
     attributeFieldDefs,
     personAttributeFieldDefs,
     companyAttributeFieldDefs,
-    attributeItems: attributes,
+    attributeItems: conditionAttributes,
     personAttributeItems: personAttributes,
     companyAttributeItems: companyAttributes,
     teams,
@@ -328,6 +334,7 @@ function AddRule({
 }
 
 function RuleRow({
+  triggerType,
   onDismiss,
   rule,
   blank,
@@ -342,12 +349,13 @@ function RuleRow({
   onChange,
   onRemove,
 }: {
+  triggerType?: string
   rule: ConditionRuleDraft
   blank: boolean
   attributeFieldDefs: ReadonlyMap<string, AttributeFieldDef>
   personAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
-  attributeItems: ConversationAttributeItem[]
+  attributeItems: ConditionAttribute[]
   personAttributeItems: PersonCompanyAttributeFieldDef[]
   companyAttributeItems: PersonCompanyAttributeFieldDef[]
   teams: ReadonlyMap<string, string>
@@ -366,24 +374,27 @@ function RuleRow({
     companyAttributeFieldDefs,
     ticketTypes
   )
-  const operators = meta.operators
   const needsValue = !VALUELESS_OPERATORS.has(rule.op)
   const isDynamicAttributeField =
     isAttributeField(rule.field) ||
     isPersonAttributeField(rule.field) ||
     isCompanyAttributeField(rule.field)
   const unknownAttributeKey = isDynamicAttributeField && meta.unresolved
-  const selectedAiAttribute = isAttributeField(rule.field)
+  const selectedAttribute = isAttributeField(rule.field)
     ? attributeItems.find((d) => attributeFieldForKey(d.key) === rule.field)
     : undefined
-  const showAiHint = Boolean(selectedAiAttribute?.aiDetect)
+  const showAiHint = Boolean(selectedAttribute?.aiDetect)
+  const operators =
+    selectedAttribute?.conditionOnly && !meta.operators.includes(rule.op)
+      ? [rule.op, ...meta.operators]
+      : meta.operators
 
   const setField = (field: ConditionField) => {
     if (isAttributeField(field)) {
       const def = attributeFieldDefs.get(attributeKeyFromField(field))
       const op = resolveConditionField(intl, field, attributeFieldDefs).operators[0]!
       const value =
-        def?.fieldType === 'select'
+        def?.fieldType === 'select' && !def.conditionOnly
           ? (def.options?.[0]?.id ?? '')
           : def?.fieldType === 'checkbox'
             ? 'true'
@@ -432,7 +443,15 @@ function RuleRow({
   }
 
   const setOp = (op: ConditionOperator) =>
-    onChange({ ...rule, op, value: VALUELESS_OPERATORS.has(op) ? '' : rule.value })
+    onChange({
+      ...rule,
+      op,
+      value: isDateOperator(op)
+        ? String(dateRuleDefault(op, isDateOperator(rule.op) ? dateDraftValue(rule.value) : null))
+        : VALUELESS_OPERATORS.has(op)
+          ? ''
+          : rule.value,
+    })
 
   const fieldSelector = (
     <Select
@@ -462,11 +481,18 @@ function RuleRow({
                     ]
                   )}
                 </SelectLabel>
-                {g.fields.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {intl.formatMessage(CONDITION_FIELD_MESSAGES[f])}
-                  </SelectItem>
-                ))}
+                {g.fields
+                  .filter(
+                    (f) =>
+                      f !== 'ticket.new_value' ||
+                      triggerType === 'ticket.updated' ||
+                      rule.field === f
+                  )
+                  .map((f) => (
+                    <SelectItem key={f} value={f}>
+                      {intl.formatMessage(CONDITION_FIELD_MESSAGES[f])}
+                    </SelectItem>
+                  ))}
               </SelectGroup>
             )
         )}
@@ -537,6 +563,7 @@ function RuleRow({
       <div
         className={cn(
           'flex gap-1.5',
+          isDateOperator(rule.op) && 'flex-wrap [&>div]:basis-48',
           rule.field === 'conversation.inbound_address' ? 'flex-col items-stretch' : 'items-center'
         )}
       >
@@ -589,7 +616,7 @@ function RuleValueEditor({
   onChange,
 }: {
   rule: ConditionRuleDraft
-  attributeItems: ConversationAttributeItem[]
+  attributeItems: ConditionAttribute[]
   personAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributeFieldDefs: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   teams: ReadonlyMap<string, string>
@@ -667,7 +694,7 @@ function RuleValueEditor({
  *  JSON value — the same shapes ruleToLeaf/leafToRule use for the stored
  *  condition, so a value round-trips identically through either editor. */
 function decodeAttributeRuleValue(
-  fieldType: ConversationAttributeItem['fieldType'],
+  fieldType: ConditionAttribute['fieldType'],
   raw: string
 ): unknown {
   if (fieldType === 'multi_select') {
@@ -695,7 +722,7 @@ function AttributeRuleValueEditor({
   onChange,
 }: {
   rule: ConditionRuleDraft
-  attributeItems: ConversationAttributeItem[]
+  attributeItems: ConditionAttribute[]
   onChange: (rule: ConditionRuleDraft) => void
 }) {
   const intl = useIntl()
@@ -706,7 +733,22 @@ function AttributeRuleValueEditor({
   const key = attributeKeyFromField(rule.field)
   const def = attributeItems.find((d) => d.key === key)
 
-  if (!def) {
+  if (isDateOperator(rule.op)) {
+    return (
+      <DateRuleInput
+        operator={rule.op}
+        value={dateDraftValue(rule.value)}
+        onChange={(value) => onChange({ ...rule, value: String(value) })}
+      />
+    )
+  }
+
+  // Preserve a raw value saved before the workspace had a dropdown.
+  const unlisted =
+    def?.conditionOnly &&
+    rule.value !== '' &&
+    !def.options?.some((option) => option.id === rule.value)
+  if (!def || unlisted) {
     // No live definition (archived / unknown key): keep the raw text input so
     // the rule stays editable, same fallback action-editor uses for an
     // unknown set_attribute key.
@@ -736,7 +778,7 @@ function AttributeRuleValueEditor({
  *  rather than the live definition's own — `options` is always undefined. */
 const PERSON_COMPANY_TYPE_TO_FIELD_TYPE: Record<
   PersonCompanyAttributeType,
-  ConversationAttributeItem['fieldType']
+  ConditionAttribute['fieldType']
 > = {
   string: 'text',
   number: 'number',

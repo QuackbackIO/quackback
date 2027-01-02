@@ -455,6 +455,22 @@ test('a URL inside a title never shows its path or query', async (t) => {
   }
 })
 
+test('ticket fields fit create and bulk, and a malformed change is refused', async (t) => {
+  const { cli } = await sandbox(t)
+  const fieldValues = { severity: 'High', count: 2, checked: true, note: null }
+  const flags = ['--title', 'Export fails', '--field-values', JSON.stringify(fieldValues)]
+  const created = await cli(['tickets', 'create', ...flags, '--dry-run'])
+  assert.deepEqual(Object.keys(created.data.body.fieldValues), Object.keys(fieldValues))
+  const set = (change, code = 0) => {
+    const action = { type: 'set_field', kind: 'field', key: 'severity', value: null, ...change }
+    const input = ['--ids', id('ticket'), '--action', JSON.stringify(action)]
+    return cli(['tickets', 'bulk', ...input, '--dry-run'], { code })
+  }
+  assert.equal((await set({})).data.body.action.type, 'set_field')
+  await set({ kind: 'other' }, 2)
+  await set({ key: '' }, 2)
+})
+
 test('attribute values stay private even when they look like IDs, dates or URLs', async (t) => {
   const { cli } = await sandbox(t)
   const value = id('post')
@@ -473,6 +489,14 @@ test('attribute values stay private even when they look like IDs, dates or URLs'
     [['segments', 'create'], segment],
     [['macros', 'create'], macro],
     [['tickets', 'set-attribute', id('ticket')], { key: 'region', value }],
+    [
+      ['tickets', 'create'],
+      { title: 'Export fails', ticketTypeId: id('ticket_type'), fieldValues: { area: secret } },
+    ],
+    [
+      ['tickets', 'bulk'],
+      { ticketIds: [id('ticket')], action: { type: 'set_field', key: 'region', value } },
+    ],
   ]) {
     const preview = await cli([...args, '--data', JSON.stringify(body), '--dry-run'])
     assert.doesNotMatch(

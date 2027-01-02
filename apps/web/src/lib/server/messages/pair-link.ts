@@ -7,11 +7,13 @@
  * Kept in lib/server/messages — neutral territory both the conversation and
  * inbox domains already import — so the alias semantics exist exactly once.
  */
+import type { TicketViewRuleParams } from '@/lib/shared/conversation/views'
 import type { Actor } from '@/lib/server/policy/types'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import type { SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
+  and,
   eq,
   isNotNull,
   isNull,
@@ -19,6 +21,7 @@ import {
   conversations,
   tickets,
   ticketConversations,
+  ticketStatuses,
 } from '@/lib/server/db'
 
 // The interactive UI can signal that an inaccessible pair exists so an
@@ -27,6 +30,11 @@ import {
 function listedTicket(actor: Actor) {
   return actor.apiKeyScopes === undefined ? isNull(tickets.deletedAt) : ticketFilter(actor)
 }
+
+export type PairedTicketRules = Pick<
+  TicketViewRuleParams,
+  'ticketType' | 'ticketStage' | 'ticketStatusCategory'
+>
 
 /**
  * "This conversation carries an active customer-ticket link" (the convergence
@@ -37,12 +45,31 @@ function listedTicket(actor: Actor) {
  * filter. The inbox nav's pair badge reads it through
  * `linkedCustomerTicketJoins` below, the same rule written as joins.
  */
-export function hasLinkedCustomerTicketSql(actor: Actor) {
+export function hasLinkedCustomerTicketSql(
+  actor: Actor,
+  rules?: PairedTicketRules,
+  ticketFieldCondition?: SQL
+) {
+  // Filtering on ticket properties requires access to the ticket itself.
+  const condition =
+    rules || ticketFieldCondition
+      ? and(
+          ticketFilter(actor),
+          ticketFieldCondition,
+          rules?.ticketType ? eq(tickets.type, rules.ticketType) : undefined,
+          rules?.ticketStage ? eq(ticketStatuses.publicStage, rules.ticketStage) : undefined,
+          rules?.ticketStatusCategory
+            ? eq(ticketStatuses.category, rules.ticketStatusCategory)
+            : undefined
+        )
+      : listedTicket(actor)
   return sql`EXISTS (
     SELECT 1 FROM ${ticketConversations} tc
-    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id AND ${listedTicket(actor)}
+    INNER JOIN ${tickets} ON ${tickets.id} = tc.ticket_id
+    ${rules ? sql`INNER JOIN ${ticketStatuses} ON ${ticketStatuses.id} = ${tickets.statusId}` : sql``}
     WHERE tc.conversation_id = ${conversations.id}
       AND tc.ticket_type = 'customer'
+      AND ${condition}
   )`
 }
 

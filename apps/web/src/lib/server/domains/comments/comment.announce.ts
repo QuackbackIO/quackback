@@ -20,6 +20,7 @@ import {
   type ConversationAttachment,
 } from '@/lib/server/db'
 import { ownerAttachmentsForApi } from '@/lib/server/domains/files/files.links'
+import { accountDisplayName } from '@/lib/shared/greeting-name'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import {
   type PostCommentId,
@@ -33,7 +34,7 @@ import { dispatchCommentMentions } from './comment-mentions'
 import { logger } from '@/lib/server/logger'
 import { loadApiKeyFeedbackAuthors } from '@/lib/server/domains/principals/principal-display'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
-import { truncate } from '@/lib/shared/utils/string'
+import { firstCharacters } from '@/lib/shared/utils/string'
 import type { EventStatusChangeComment } from '@/lib/server/events/types'
 
 /** A status comment as its followers read it, before it has an id. */
@@ -183,15 +184,16 @@ export async function statusChangeCommentText(
   const keyAuthor = (await loadApiKeyFeedbackAuthors([author.principalId])).get(author.principalId)
   const authorName = keyAuthor
     ? keyAuthor.displayName || 'Someone'
-    : author.displayName || author.name || author.email?.split('@')[0] || 'Someone'
+    : (accountDisplayName(author.displayName || author.name, realEmail(author.email)) ?? 'Someone')
   return {
     authorName,
-    excerpt: truncate(
+    excerpt: firstCharacters(
       commentPlainText({
         content: comment.content,
         contentJson: comment.contentJson as Parameters<typeof commentPlainText>[0]['contentJson'],
       }),
-      STATUS_COMMENT_EXCERPT_LENGTH
+      STATUS_COMMENT_EXCERPT_LENGTH,
+      '...'
     ),
   }
 }

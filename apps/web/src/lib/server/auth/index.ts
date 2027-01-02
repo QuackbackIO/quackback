@@ -657,7 +657,7 @@ async function createAuth() {
                   const { generateAnonymousName } = await import('@/lib/shared/anonymous-names')
                   return generateAnonymousName(user.id)
                 })()
-              : (accountDisplayName(user.name, user.email) ?? user.name)
+              : accountDisplayName(user.name, user.email)
             // Race-safe lazy create (the factory's onConflictDoNothing subsumes
             // the prior explicit findFirst guard). Always 'user' — team access is
             // via invitations only.
@@ -703,11 +703,30 @@ async function createAuth() {
            * read any field Better Auth can change. It runs after the commit,
            * and none of these writes happen on an ordinary sign-in.
            */
-          after: async (updated) => {
+          after: async (updated, context) => {
+            const userId = updated.id as UserId
+            if (
+              context?.path === '/update-user' &&
+              (context.body?.name !== undefined || context.body?.image !== undefined)
+            ) {
+              try {
+                const { lockPrincipalForProfile, syncPrincipalFromAccount } =
+                  await import('@/lib/server/domains/principals/profile-write-lock')
+                await db.transaction(async (tx) => {
+                  await lockPrincipalForProfile(tx, userId)
+                  await syncPrincipalFromAccount(tx, userId, context.body)
+                })
+              } catch (err) {
+                log.error(
+                  { err, user_id: userId },
+                  'failed to sync public profile after account update'
+                )
+              }
+            }
             const { reevaluateSegmentsForPerson } =
               await import('@/lib/server/domains/segments/segment-person-change')
             await reevaluateSegmentsForPerson(
-              { userId: updated.id as UserId },
+              { userId },
               ['email', 'email_verified', 'name'],
               'auth_update'
             )
@@ -920,7 +939,11 @@ async function createAuth() {
                 targetPrincipalId: existingPrincipal.id as PrincipalId,
                 anonUserId,
                 anonDisplayName: anonPrincipal.displayName || 'Anonymous',
-                targetDisplayName: newUser.user.name || 'User',
+                targetDisplayName:
+                  accountDisplayName(
+                    existingPrincipal.displayName || newUser.user.name,
+                    newUser.user.email
+                  ) ?? 'User',
               })
             }
 

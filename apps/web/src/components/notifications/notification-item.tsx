@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ArchiveBoxIcon } from '@heroicons/react/24/outline'
@@ -17,6 +17,9 @@ import {
   type NotificationText,
 } from '@/lib/shared/notifications/notification-text'
 import type { SerializedNotification } from '@/lib/client/hooks/use-notifications-queries'
+
+// Every page loads the bell; few rows can be muted.
+const WorkflowMute = lazy(() => import('./workflow-mute'))
 
 interface NotificationItemProps {
   notification: SerializedNotification
@@ -101,17 +104,24 @@ export function NotificationItem({
 
   if (target) {
     return (
-      <Link
-        to={target.to}
-        params={target.params}
-        search={target.search}
-        hash={target.hash}
-        onClick={handleClick}
-        className={cn(rowClassName, FOCUS_RING_CLASS)}
-        style={style}
-      >
-        {content}
-      </Link>
+      <>
+        <Link
+          to={target.to}
+          params={target.params}
+          search={target.search}
+          hash={target.hash}
+          onClick={handleClick}
+          className={cn(rowClassName, FOCUS_RING_CLASS)}
+          style={style}
+        >
+          {content}
+        </Link>
+        {notification.workflowId && (
+          <Suspense>
+            <WorkflowMute id={notification.workflowId} muted={!!notification.workflowMuted} />
+          </Suspense>
+        )}
+      </>
     )
   }
 

@@ -9,7 +9,8 @@
  * SPEC.md Phase 2): the assistant domain's cost gate for the mid-conversation
  * attribute re-check — see that function's doc.
  */
-import { markReactivation } from './workflow-pause'
+import { logger } from '@/lib/server/logger'
+import { assertTemplateReady, findTemplateIssue, type TemplateIssue } from './workflow-publication'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { NotFoundError, ValidationError, PreconditionFailedError } from '@/lib/shared/errors'
 import {
@@ -24,7 +25,7 @@ import {
   sql,
   type Workflow,
 } from '@/lib/server/db'
-import type { WorkflowClass, WorkflowStatus } from '@/lib/server/db'
+import type { Transaction, WorkflowClass, WorkflowStatus } from '@/lib/server/db'
 import type { WorkflowId, PrincipalId } from '@quackback/ids'
 import { positionCaseSql } from '@/lib/server/utils'
 import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
@@ -163,7 +164,10 @@ function checkRevision(
  */
 export async function updateWorkflow(
   id: WorkflowId,
-  patch: Partial<Omit<WorkflowInput, 'createdBy'>> & { revision?: WorkflowRevision },
+  patch: Partial<Omit<WorkflowInput, 'createdBy'>> & {
+    revision?: WorkflowRevision
+    checkSubject?: (row: Workflow) => Promise<void>
+  },
   versionAuthor?: PrincipalId | null
 ): Promise<Workflow> {
   // Whether this patch COULD touch a version-worthy field is knowable from
@@ -194,11 +198,19 @@ export async function updateWorkflow(
       .where(editableRevision(id, patch.revision))
       .returning()
     checkRevision(row, patch.revision)
+    await patch.checkSubject?.(row)
     if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
+      const { assertFieldsActive } = await import('./workflow-field-usage')
+      await assertFieldsActive(tx, row)
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(row, tx)
+      if (patch.graph) await assertTemplateReady(row.graph, tx)
     }
 
+    if (row.status === 'live' && row.triggerType === 'date.reached') {
+      const { approveDateTrigger } = await import('./workflow-date')
+      await approveDateTrigger(tx, row)
+    }
     let versionWritten = false
     if (mayAffectVersion && before && workflowVersionFieldsChanged(before, row)) {
       await writeWorkflowVersion(row, versionAuthor ?? null, tx)
@@ -217,9 +229,10 @@ export async function updateWorkflow(
 export async function setWorkflowStatus(
   id: WorkflowId,
   status: WorkflowStatus,
-  revision?: WorkflowRevision
-): Promise<Workflow> {
-  const row = await db.transaction(async (tx) => {
+  revision?: WorkflowRevision,
+  checkSubject?: (row: Workflow) => Promise<void>
+): Promise<Workflow & { resumeWarning?: TemplateIssue }> {
+  const { row, resumed } = await db.transaction(async (tx) => {
     const [previous] =
       status === 'live'
         ? await tx
@@ -235,15 +248,37 @@ export async function setWorkflowStatus(
       .returning()
     checkRevision(updated, revision)
     if (status === 'live') {
+      await checkSubject?.(updated)
+      const { assertFieldsActive } = await import('./workflow-field-usage')
+      await assertFieldsActive(tx, updated)
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
-      if (previous?.status === 'paused') await markReactivation(tx, updated)
+      if (updated.triggerType === 'date.reached') {
+        const { approveDateTrigger } = await import('./workflow-date')
+        await approveDateTrigger(tx, updated)
+      }
+      if (previous?.status === 'paused') {
+        const { markReactivation } = await import('./workflow-pause')
+        await markReactivation(tx, updated)
+      } else if (previous?.status !== 'live') await assertTemplateReady(updated.graph, tx)
     }
-    return updated
+    return { row: updated, resumed: previous?.status === 'paused' }
   })
   invalidateHasLiveWorkflowCache()
   // Pausing a live workflow may be the fix for a workflows plan limit.
   await invalidatePlanLimits()
+  // Check after commit so a failed lookup cannot roll back a reactivation.
+  if (resumed) {
+    try {
+      const resumeWarning = await findTemplateIssue(row.graph, db)
+      if (resumeWarning) return { ...row, resumeWarning }
+    } catch (err) {
+      logger.warn(
+        { err, workflowId: id },
+        'Could not check the resumed workflow for missing choices'
+      )
+    }
+  }
   return row
 }
 
@@ -337,8 +372,11 @@ export function invalidateHasLiveWorkflowCache(): void {
 }
 
 /** True when at least one live workflow is subscribed to this trigger. */
-export async function hasLiveWorkflowForTrigger(triggerType: string): Promise<boolean> {
-  const [row] = await db
+export async function hasLiveWorkflowForTrigger(
+  triggerType: string,
+  executor: Pick<Transaction, 'select'> = db
+): Promise<boolean> {
+  const [row] = await executor
     .select({ id: workflows.id })
     .from(workflows)
     .where(
@@ -408,21 +446,23 @@ export async function hasAnyLiveWorkflow(): Promise<boolean> {
  *  depends on service for `getWorkflow`). */
 function readGraphNodes(graph: unknown): WorkflowNode[] {
   const g = graph as Partial<WorkflowGraph> | null
-  return Array.isArray(g?.nodes) ? g!.nodes : []
+  return Array.isArray(g?.nodes) ? g!.nodes.filter(Boolean) : []
 }
 
 /** Recurse a condition tree (leaf or all/any group), collecting the key off
  *  every `conversation.attr.<key>` leaf into `into`. */
 function collectAttributeKeys(condition: WorkflowCondition, into: Set<string>): void {
+  if (!condition || typeof condition !== 'object') return
   if ('field' in condition) {
-    if (condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) {
+    if (typeof condition.field === 'string' && condition.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) {
       const key = condition.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
       if (key) into.add(key)
     }
     return
   }
-  for (const child of condition.all ?? []) collectAttributeKeys(child, into)
-  for (const child of condition.any ?? []) collectAttributeKeys(child, into)
+  // Older saved graphs can hold other shapes here.
+  for (const group of [condition.all, condition.any])
+    if (Array.isArray(group)) for (const child of group) collectAttributeKeys(child, into)
 }
 
 /** Every `conversation.attr.<key>` reference in one workflow's graph: both a
@@ -431,13 +471,13 @@ function collectAttributeKeysFromGraph(graph: unknown, into: Set<string>): void 
   for (const node of readGraphNodes(graph)) {
     if (node.type === 'condition') {
       collectAttributeKeys(node.condition, into)
-    } else if (node.type === 'branch') {
-      for (const branch of node.branches) collectAttributeKeys(branch.condition, into)
+    } else if (node.type === 'branch' && Array.isArray(node.branches)) {
+      for (const branch of node.branches) collectAttributeKeys(branch?.condition, into)
     }
   }
 }
 
-function collectAttributeKeysFromWorkflow(
+export function collectAttributeKeysFromWorkflow(
   workflow: {
     graph: unknown
     triggerSettings?: Record<string, unknown> | null

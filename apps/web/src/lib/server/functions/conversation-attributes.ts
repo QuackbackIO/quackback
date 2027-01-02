@@ -1,6 +1,6 @@
 /**
  * Server functions for conversation attribute definitions + values. Reading
- * the registry needs conversation.view (every picker and the inbox panel);
+ * the registry needs conversation.view or a visible ticket for its live fields;
  * defining/archiving needs conversation.manage; writing a VALUE onto a
  * conversation or ticket always records src 'teammate' (workflow/AI writers
  * call the domain writer directly). The required permission depends on the
@@ -22,6 +22,7 @@ import { requireAuth, assertPermission, policyActorFromAuth } from './auth-helpe
 import { requireVisibleConversation } from './conversation-access'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ValidationError } from '@/lib/shared/errors'
+import { attributeFieldId } from '@/lib/shared/workflows/fields'
 import {
   listConversationAttributes,
   createConversationAttribute,
@@ -61,6 +62,41 @@ export const listConversationAttributesFn = createServerFn({ method: 'GET' })
     return listConversationAttributes({ includeArchived: data?.includeArchived })
   })
 
+export const listTicketAttributeDefinitionsFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ ticketId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_VIEW })
+    if (!isValidTypeId(data.ticketId, 'ticket')) {
+      throw new ValidationError('VALIDATION_ERROR', 'Invalid ticket id')
+    }
+    const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
+    await assertTicketVisible(data.ticketId as TicketId, await policyActorFromAuth(ctx))
+    return listConversationAttributes()
+  })
+
+export const setTicketFieldValueFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      ticketId: z.string().min(1),
+      key: z.string().min(1).max(64),
+      value: z.union([z.string(), z.number(), z.boolean(), z.null()]),
+    })
+  )
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_SET_STATUS })
+    if (!isValidTypeId(data.ticketId, 'ticket')) {
+      throw new ValidationError('VALIDATION_ERROR', 'Invalid ticket id')
+    }
+    const { setTicketFieldValue } =
+      await import('@/lib/server/domains/tickets/ticket-field.service')
+    return setTicketFieldValue(
+      data.ticketId as TicketId,
+      data.key,
+      data.value,
+      await policyActorFromAuth(ctx)
+    )
+  })
+
 export const createConversationAttributeFn = createServerFn({ method: 'POST' })
   .validator(createAttributeSchema)
   .handler(async ({ data }) => {
@@ -74,6 +110,18 @@ export const updateConversationAttributeFn = createServerFn({ method: 'POST' })
     await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE })
     const { id, ...input } = data
     return updateConversationAttribute(id as ConversationAttributeId, input)
+  })
+
+/** What uses an attribute, read before archiving it. */
+export const conversationAttributeUsageFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ key: z.string().min(1).max(100) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE })
+    const { fieldUsage } = await import('@/lib/server/domains/workflows/workflow-field-usage')
+    return fieldUsage([attributeFieldId(data.key)], {
+      principalId: ctx.principal.id,
+      permissions: ctx.permissions,
+    })
   })
 
 export const archiveConversationAttributeFn = createServerFn({ method: 'POST' })

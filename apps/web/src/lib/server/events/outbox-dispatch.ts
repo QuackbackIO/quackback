@@ -9,13 +9,18 @@
  * still strictly better than fire-and-forget, since the row and its
  * `event-dispatch` job commit together.
  */
+import type { EvtId } from '@quackback/ids'
 import { db, type Transaction } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { isUniqueViolation } from '@/lib/server/utils'
 import { emit, emitTogether, type DbOrTx } from './emit'
 import { getEventDefinition } from './catalogue'
 import { TIMER_DRIVEN_EVENT_TYPES, type EventData } from './types'
-import type { EventActorType } from './envelope'
+import type { EventActorType, EventContext } from './envelope'
+
+export type SurveyOrigin = Pick<EventContext, 'surveyMessageCount' | 'surveyLastResponder'> & {
+  causationId?: EvtId
+}
 
 const log = logger.child({ component: 'outbox-dispatch' })
 
@@ -76,7 +81,28 @@ function outboxInput(event: EventData) {
     payload: event.data as unknown as Record<string, unknown>,
     actor: mapActor(event.actor),
     entityId: extractEntityId(event),
-    context: { source: event.actor.service, correlationId: event.id },
+    // Transaction start can predate the lock that serialized this status change.
+    occurredAt:
+      event.type === 'conversation.status_changed' ? new Date(event.timestamp) : undefined,
+    context: {
+      source: event.actor.service,
+      correlationId: event.id,
+      ...(event.type === 'sla.approaching_breach' && event.slaPolicyId
+        ? { slaPolicyId: event.slaPolicyId }
+        : {}),
+      ...(event.type === 'conversation.status_changed' && event.closeReplies !== undefined
+        ? { closeReplies: event.closeReplies }
+        : {}),
+      ...(event.type === 'assistant.handed_off' && event.handoffRunId !== undefined
+        ? {
+            handoffRunId: event.handoffRunId,
+            ...(event.handoffWaitSeq !== undefined ? { handoffWaitSeq: event.handoffWaitSeq } : {}),
+          }
+        : {}),
+      ...(event.type === 'conversation.status_changed' && event.assistantConfirmationMessageId
+        ? { assistantConfirmationMessageId: event.assistantConfirmationMessageId }
+        : {}),
+    },
     dedupeKey: TIMER_DEDUPED_TYPES.has(event.type) ? event.id : null,
   }
 }
@@ -112,7 +138,11 @@ export async function writeEventsToOutbox(
  * it describes; any failure then propagates so the caller's transaction rolls
  * back as a whole.
  */
-export async function writeEventToOutbox(event: EventData, executor?: DbOrTx): Promise<boolean> {
+export async function writeEventToOutbox(
+  event: EventData,
+  executor?: DbOrTx,
+  survey?: SurveyOrigin
+): Promise<boolean> {
   const def = getEventDefinition(event.type)
   if (!def) {
     log.warn({ type: event.type }, 'no catalogue definition for event; not written to outbox')
@@ -120,7 +150,19 @@ export async function writeEventToOutbox(event: EventData, executor?: DbOrTx): P
   }
   const input = outboxInput(event)
   const { dedupeKey } = input
-  const write = (tx: DbOrTx) => emit(tx, def, input)
+  // Survey evidence belongs to the private envelope. Only a submission
+  // originating in a message event increments the cascade depth.
+  const write = (tx: DbOrTx) =>
+    emit(
+      tx,
+      def,
+      survey
+        ? {
+            ...input,
+            context: { ...input.context, ...survey, depth: survey.causationId ? 1 : 0 },
+          }
+        : input
+    )
   if (executor) {
     await write(executor)
     return true

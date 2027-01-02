@@ -56,6 +56,8 @@ test('everyday write examples preview the documented requests without a connecti
   const vars = {
     $BOARD_ID: 'board' + suffix,
     $TICKET_ID: 'ticket' + suffix,
+    $TICKET_IDS: 'ticket' + suffix,
+    $TICKET_TYPE_ID: 'ticket_type' + suffix,
     $ARTICLE_ID: 'article' + suffix,
     $ENTRY_ID: 'changelog' + suffix,
     $PUBLISH_AT: '2030-01-15T08:00:00Z',
@@ -63,8 +65,8 @@ test('everyday write examples preview the documented requests without a connecti
   assert.ok(section.includes(vars.$PUBLISH_AT))
   const requests = []
   for (const [, example] of section.matchAll(/^quackback (.+ --dry-run)$/gm)) {
-    const args = example.match(/"[^"]*"|\S+/g).map((token) => {
-      const value = token.replace(/^"|"$/g, '')
+    const args = example.match(/'[^']*'|"[^"]*"|\S+/g).map((token) => {
+      const value = token.replace(/^(['"])(.*)\1$/, '$2')
       return vars[value] ?? value
     })
     const { data, meta } = await cli(args)
@@ -80,6 +82,9 @@ test('everyday write examples preview the documented requests without a connecti
     ['POST', '/api/v1/posts', ['boardId', 'content', 'title']],
     ['POST', '/api/v1/tickets/' + vars.$TICKET_ID + '/reply', ['content']],
     ['POST', '/api/v1/tickets/' + vars.$TICKET_ID + '/note', ['content']],
+    ['POST', '/api/v1/tickets', ['fieldValues', 'ticketTypeId', 'title']],
+    ['PATCH', '/api/v1/tickets/' + vars.$TICKET_ID + '/attributes', ['key', 'kind', 'value']],
+    ['POST', '/api/v1/tickets/bulk', ['action', 'ticketIds']],
     ['PATCH', '/api/v1/help-center/articles/' + vars.$ARTICLE_ID, ['publishedAt']],
     ['PATCH', '/api/v1/changelog/' + vars.$ENTRY_ID, ['notify', 'publishedAt']],
   ])

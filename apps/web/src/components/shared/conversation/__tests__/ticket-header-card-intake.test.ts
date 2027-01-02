@@ -36,3 +36,13 @@ describe('formatIntakeValue', () => {
     expect(formatIntakeValue(field, 'next week', createIntl({ locale: 'en' }))).toBe('next week')
   })
 })
+
+it('shows the current name for a cached customer answer', () => {
+  const select = {
+    ...field,
+    type: 'select' as const,
+    options: ['New'],
+    optionAliases: { Old: 'New' },
+  }
+  expect(formatIntakeValue(select, 'Old', createIntl({ locale: 'en' }))).toBe('New')
+})

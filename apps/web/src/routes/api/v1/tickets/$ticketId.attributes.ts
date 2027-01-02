@@ -3,7 +3,7 @@ import { withApiKeyAuth, assertApiPermissions } from '@/lib/server/domains/api/a
 import { handleDomainError, successResponse } from '@/lib/server/domains/api/responses'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { readBoundedJson } from '@/lib/server/domains/api/bounded-json'
-import { setSupportValue } from '@/lib/server/domains/api/support-attributes-contract'
+import { setTicketValueSchema } from '@/lib/server/domains/api/support-attributes-contract'
 
 export const Route = createFileRoute('/api/v1/tickets/$ticketId/attributes')({
   server: {
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/api/v1/tickets/$ticketId/attributes')({
         try {
           const auth = await withApiKeyAuth(request, { permission: PERMISSIONS.TICKET_SET_STATUS })
           assertApiPermissions(auth, [PERMISSIONS.TICKET_VIEW])
-          const input = await readBoundedJson(request, setSupportValue, 256 * 1024)
+          const input = await readBoundedJson(request, setTicketValueSchema, 256 * 1024)
           const { setTicketValue } = await import('@/lib/server/domains/api/support-attributes')
           return successResponse(await setTicketValue(auth, params.ticketId, input))
         } catch (error) {

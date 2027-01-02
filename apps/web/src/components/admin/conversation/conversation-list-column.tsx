@@ -5,6 +5,7 @@ import { nameInitial } from '@/lib/shared/utils/initial'
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { hasConversationsFn } from '@/lib/server/functions/onboarding-progress'
+import { plainList } from '@/lib/shared/i18n'
 import { conversationInboxQueries } from '@/lib/client/queries/conversation-inbox'
 import { inboxQueries } from '@/lib/client/queries/inbox'
 import type {
@@ -18,7 +19,8 @@ import {
   type InboxTriageFacet,
 } from '@/lib/shared/inbox/items'
 import { TicketIcon, BuildingOffice2Icon, RectangleStackIcon } from '@heroicons/react/24/outline'
-import type { ConversationSort } from '@/lib/shared/conversation/views'
+import type { InboxOrder, SortField } from '@/lib/shared/conversation/field-sort'
+import type { ConversationViewDTO } from '@/lib/shared/conversation/views'
 import type { TicketType } from '@/lib/shared/db-types'
 import { NewConversationDialog } from '@/components/admin/conversation/new-conversation-dialog'
 import { SearchSnippet } from '@/components/admin/conversation/search-snippet'
@@ -34,15 +36,17 @@ import { SearchInput } from '@/components/shared/search-input'
 import {
   ConversationListToolbar,
   type CompanyFilter,
+  type DateFilter,
 } from '@/components/admin/conversation/conversation-list-toolbar'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
+import { MOMENT_WITH_ZONE, useLocalDateFormatter } from '@/components/ui/local-date'
 
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { cn } from '@/lib/shared/utils'
-import { SPAM_REASON_LABELS, formatLabel, previewText } from './inbox-labels'
+import { SPAM_REASON_LABELS, formatLabel, previewText, ticketAnswerLabel } from './inbox-labels'
 import { emptyStateMessage } from './inbox-empty-words'
 import { useActivationAction } from '@/lib/client/hooks/use-activation-action'
 
@@ -120,6 +124,8 @@ interface ConversationListColumnProps {
   nav: InboxNavItem
   onSelectNav: (item: InboxNavItem) => void
   scopeLabel: string
+  /** Archived fields the open view filters by, which leave it empty. */
+  archivedFields?: ConversationViewDTO['archivedFields']
   /** Optional content rendered directly under the header (e.g. the company
    *  filter), above the search + refinement chips. */
   headerSlot?: ReactNode
@@ -144,9 +150,10 @@ interface ConversationListColumnProps {
   channelFilter?: Channel
   onChannelFilter?: (value: Channel | undefined) => void
   /** The company refinement; offered only when the workspace has companies. */
+  dateFilter?: DateFilter
   companyFilter?: CompanyFilter
-  sort: ConversationSort
-  onSort: (value: ConversationSort) => void
+  sort: InboxOrder
+  onSort: (value: InboxOrder) => void
   loading: boolean
   /** Unified inbox rows — a conversation (optionally wearing a linked-ticket
    *  chip) or a ticket (UNIFIED-INBOX-SPEC.md §2.1's one-row rule). */
@@ -166,6 +173,7 @@ export function ConversationListColumn({
   nav,
   onSelectNav,
   scopeLabel,
+  archivedFields,
   headerSlot,
   showRefinements,
   searchInput,
@@ -179,6 +187,7 @@ export function ConversationListColumn({
   ticketTypeOptions,
   channelFilter,
   onChannelFilter,
+  dateFilter,
   companyFilter,
   sort,
   onSort,
@@ -244,6 +253,7 @@ export function ConversationListColumn({
         ticketTypeOptions={ticketTypeOptions}
         channelFilter={channelFilter}
         onChannelFilter={onChannelFilter}
+        dateFilter={dateFilter}
         companyFilter={companyFilter}
         sort={sort}
         onSort={onSort}
@@ -285,8 +295,10 @@ export function ConversationListColumn({
             nav={nav}
             facet={facet}
             scopeLabel={scopeLabel}
+            archivedFields={archivedFields}
             searchInput={searchInput}
             priorityFilter={priorityFilter}
+            dateFilter={dateFilter}
             channelFilter={channelFilter}
           />
         ) : (
@@ -348,6 +360,7 @@ const ConversationListHeader = memo(function ConversationListHeader({
   ticketTypeOptions,
   channelFilter,
   onChannelFilter,
+  dateFilter,
   companyFilter,
   sort,
   onSort,
@@ -412,6 +425,7 @@ const ConversationListHeader = memo(function ConversationListHeader({
         ticketTypeOptions={ticketTypeOptions}
         channelFilter={channelFilter}
         onChannelFilter={onChannelFilter}
+        dateFilter={dateFilter}
         companyFilter={companyFilter}
         sort={sort}
         onSort={onSort}
@@ -431,12 +445,21 @@ function EmptyList({
   nav,
   facet,
   scopeLabel,
+  archivedFields,
   searchInput,
   priorityFilter,
   channelFilter,
+  dateFilter,
 }: Pick<
   ConversationListColumnProps,
-  'nav' | 'facet' | 'scopeLabel' | 'searchInput' | 'priorityFilter' | 'channelFilter'
+  | 'nav'
+  | 'facet'
+  | 'scopeLabel'
+  | 'archivedFields'
+  | 'searchInput'
+  | 'priorityFilter'
+  | 'channelFilter'
+  | 'dateFilter'
 >) {
   const intl = useOptionalIntl()
   const activationAction = useActivationAction('conversation_empty')
@@ -447,6 +470,7 @@ function EmptyList({
     searchInput.trim().length > 0 ||
     priorityFilter !== 'all' ||
     !!channelFilter ||
+    !!dateFilter?.rules.length ||
     (facet !== 'all' && facet !== 'open')
   // A workspace that has never had a conversation gets the first-run state in
   // every main queue, whatever its launch plan says.
@@ -463,22 +487,32 @@ function EmptyList({
   const firstRun = isMainConversationQueue && !isFiltered && history?.hasConversations === false
   const isAllClear =
     isMainConversationQueue && facet === 'open' && !isFiltered && !activationAction && !firstRun
-  const emptyMsg = isFiltered
-    ? intl.formatMessage({
-        id: 'inbox.empty.filtered.title',
-        defaultMessage: 'No conversations match these filters',
-      })
-    : (activationAction || firstRun) && isMainConversationQueue
+  const emptyMsg = archivedFields
+    ? intl.formatMessage(
+        { id: 'admin.inbox.fieldArchived', defaultMessage: 'Field archived: {fields}' },
+        {
+          fields: plainList(
+            intl,
+            archivedFields.map((field) => field.label)
+          ),
+        }
+      )
+    : isFiltered
       ? intl.formatMessage({
-          id: 'inbox.empty.firstRun.title',
-          defaultMessage: 'No conversations yet',
+          id: 'inbox.empty.filtered.title',
+          defaultMessage: 'No conversations match these filters',
         })
-      : isAllClear
+      : (activationAction || firstRun) && isMainConversationQueue
         ? intl.formatMessage({
-            id: 'inbox.empty.allClear.title',
-            defaultMessage: 'Nothing to review',
+            id: 'inbox.empty.firstRun.title',
+            defaultMessage: 'No conversations yet',
           })
-        : emptyStateMessage(intl, nav, facet, scopeLabel)
+        : isAllClear
+          ? intl.formatMessage({
+              id: 'inbox.empty.allClear.title',
+              defaultMessage: 'Nothing to review',
+            })
+          : emptyStateMessage(intl, nav, facet, scopeLabel)
   // First-run CTA on the unfiltered main queues (not tickets/labels).
   const showMessengerCta = isMainConversationQueue && !isFiltered && !isAllClear
   return (
@@ -620,6 +654,38 @@ function assigneeColumn(c: ConversationDTO, intl: IntlShape) {
   )
 }
 
+function SortedValue({ field }: { field: SortField }) {
+  const intl = useOptionalIntl()
+  const formatDate = useLocalDateFormatter()
+  const value =
+    field.type === 'date'
+      ? intl.formatDate(String(field.value) + 'T00:00:00Z', {
+          timeZone: 'UTC',
+          month: 'short',
+          day: 'numeric',
+        })
+      : field.type === 'date_time'
+        ? formatDate(String(field.value), {
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          })
+        : ticketAnswerLabel(intl, field.value)
+  return (
+    <span
+      className={cn(
+        'max-w-28 truncate text-xs',
+        field.overdue ? 'text-destructive' : 'text-muted-foreground'
+      )}
+      title={field.type === 'date_time' ? formatDate(String(field.value), MOMENT_WITH_ZONE) : value}
+    >
+      <span className="sr-only">{field.label} </span>
+      {value}
+    </span>
+  )
+}
+
 export const ConversationRow = memo(function ConversationRow({
   item,
   id,
@@ -669,6 +735,7 @@ export const ConversationRow = memo(function ConversationRow({
               {c.visitor.displayName ?? intl.formatMessage(VISITOR)}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {item.sortField && <SortedValue field={item.sortField} />}
               {c.unreadCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">
                   {c.unreadCount}
@@ -771,6 +838,7 @@ const TicketRow = memo(function TicketRow({
               {t.title}
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
+              {item.sortField && <SortedValue field={item.sortField} />}
               <TicketAssigneeGlyph assignee={t.assignee} />
               {item.unreadCount > 0 && (
                 <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground">

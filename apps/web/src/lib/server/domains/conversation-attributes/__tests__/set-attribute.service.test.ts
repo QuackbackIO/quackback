@@ -26,6 +26,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 const { dispatchConversationAttributeChanged } = vi.hoisted(() => ({
   dispatchConversationAttributeChanged: vi.fn(),
 }))
+// The live update reads workspace settings this test does not create.
+vi.mock('../../tickets/ticket-intake.service', () => ({ publishTicketUpdated: vi.fn() }))
 vi.mock('@/lib/server/events/dispatch', () => ({ dispatchConversationAttributeChanged }))
 
 // attributeChangeActor resolves the AI actor's displayName from the same V2
@@ -34,7 +36,7 @@ vi.mock('@/lib/server/events/dispatch', () => ({ dispatchConversationAttributeCh
 const { getAssistantRuntimeConfig } = vi.hoisted(() => ({ getAssistantRuntimeConfig: vi.fn() }))
 vi.mock('@/lib/server/domains/settings/settings.assistant', () => ({ getAssistantRuntimeConfig }))
 
-import { setConversationAttribute } from '../set-attribute.service'
+import { applyAiClassification, setConversationAttribute } from '../set-attribute.service'
 import {
   createConversationAttribute,
   archiveConversationAttribute,
@@ -182,6 +184,35 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     expect(Number.isNaN(Date.parse(stored.at))).toBe(false)
   })
 
+  it.each(['teammate', 'workflow', 'customer', 'ai'] as const)(
+    'stores the written day for %s',
+    async (src) => {
+      await createConversationAttribute({ key: 'due', label: 'Due', fieldType: 'date' })
+      const conversationId = await seedConversation()
+      await setConversationAttribute({ conversationId }, 'due', '2024-02-29T23:45:00-08:00', src)
+      expect((await conversationAttributes(conversationId)).due).toMatchObject({
+        v: '2024-02-29',
+        src,
+      })
+      await expect(
+        setConversationAttribute({ conversationId }, 'due', '2024-02-30', src)
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    }
+  )
+
+  it('stores a moment in UTC and refuses a time with no zone', async () => {
+    await createConversationAttribute({ key: 'call', label: 'Call', fieldType: 'date_time' })
+    const conversationId = await seedConversation()
+    const set = (value: string) =>
+      setConversationAttribute({ conversationId }, 'call', value, 'teammate')
+    await set('2024-02-29T23:45:00-08:00')
+    await expect(set('2024-02-29T23:45')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(set('2024-02-29')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    expect((await conversationAttributes(conversationId)).call).toMatchObject({
+      v: '2024-03-01T07:45:00.000Z',
+    })
+  })
+
   it('validates values against the definition type', async () => {
     await createConversationAttribute({ key: 'seats', label: 'Seats', fieldType: 'number' })
     await createConversationAttribute({ key: 'vip', label: 'VIP', fieldType: 'checkbox' })
@@ -279,6 +310,71 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     const legacyConversation = await seedConversation({ plan: 'legacy' })
     await setConversationAttribute({ conversationId: legacyConversation }, 'plan', 'ai-take', 'ai')
     expect((await conversationAttributes(legacyConversation)).plan).toBe('legacy')
+  })
+
+  it('skips a missing classification clear without touching the chat or dropping another result', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    await createConversationAttribute({ key: 'area', label: 'Area', fieldType: 'text' })
+    const conversationId = await seedConversation()
+    const before = new Date('2020-01-01T00:00:00Z')
+    await testDb
+      .update(conversations)
+      .set({ updatedAt: before })
+      .where(eq(conversations.id, conversationId))
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(false)
+    const [row] = await testDb
+      .select({ updatedAt: conversations.updatedAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+    expect(row.updatedAt).toEqual(before)
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+
+    expect(await applyAiClassification(conversationId, 'area', 'billing')).toBe(true)
+    expect(dispatchConversationAttributeChanged).toHaveBeenCalledTimes(1)
+    expect(await conversationAttributes(conversationId)).toMatchObject({
+      area: { v: 'billing', src: 'ai' },
+    })
+  })
+
+  it('keeps explicit clears and removal of stored legacy nulls', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation({ plan: null })
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(true)
+    expect(await conversationAttributes(conversationId)).not.toHaveProperty('plan')
+    await setConversationAttribute({ conversationId }, 'plan', null, 'ai')
+    await setConversationAttribute({ conversationId }, 'plan', null, 'teammate')
+    expect(dispatchConversationAttributeChanged.mock.calls.map((args) => args[4])).toEqual([
+      'ai',
+      'ai',
+      'teammate',
+    ])
+  })
+
+  it('distinguishes an AI write from a matching teammate choice', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation()
+    expect(await applyAiClassification(conversationId, 'plan', 'starter')).toBe(true)
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(true)
+    const choice = await setConversationAttribute({ conversationId }, 'plan', 'pro', 'teammate')
+    dispatchConversationAttributeChanged.mockClear()
+    expect(await applyAiClassification(conversationId, 'plan', 'pro')).toBe(false)
+    expect(await applyAiClassification(conversationId, 'plan', null)).toBe(false)
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+    expect(await conversationAttributes(conversationId)).toEqual(choice)
+  })
+
+  it('returns the customer choice without announcing a blocked AI change', async () => {
+    await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+    const conversationId = await seedConversation()
+    const choice = await setConversationAttribute({ conversationId }, 'plan', 'pro', 'customer')
+    dispatchConversationAttributeChanged.mockClear()
+    for (const guess of ['starter', null]) {
+      expect(await setConversationAttribute({ conversationId }, 'plan', guess, 'ai')).toEqual(
+        choice
+      )
+    }
+    expect(dispatchConversationAttributeChanged).not.toHaveBeenCalled()
+    expect(await conversationAttributes(conversationId)).toEqual(choice)
   })
 
   it('lets a customer fill an empty slot or one only AI has touched, but refuses to overwrite teammate/workflow/legacy values', async () => {
@@ -417,6 +513,18 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
       )
     })
 
+    it('leaves the previous value intact if recording a teammate edit fails', async () => {
+      await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
+      const conversationId = await seedConversation()
+      const previous = await setConversationAttribute({ conversationId }, 'plan', 'pro', 'teammate')
+      dispatchConversationAttributeChanged.mockRejectedValueOnce(new Error('Cannot queue edit'))
+
+      await expect(
+        setConversationAttribute({ conversationId }, 'plan', null, 'teammate')
+      ).rejects.toThrow('Cannot queue edit')
+      expect(await conversationAttributes(conversationId)).toEqual(previous)
+    })
+
     it('emits for a teammate write, as a user actor', async () => {
       await createConversationAttribute({ key: 'plan', label: 'Plan', fieldType: 'text' })
       const conversationId = await seedConversation()
@@ -429,7 +537,8 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
         conversationRef(conversationId),
         'plan',
         'pro',
-        'teammate'
+        'teammate',
+        expect.objectContaining({ insert: expect.any(Function) })
       )
     })
 
@@ -445,7 +554,8 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
         conversationRef(conversationId),
         'email',
         'visitor@example.com',
-        'customer'
+        'customer',
+        expect.objectContaining({ insert: expect.any(Function) })
       )
     })
 
@@ -492,7 +602,8 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
         conversationRef(conversationId),
         'plan',
         null,
-        'teammate'
+        'teammate',
+        expect.objectContaining({ insert: expect.any(Function) })
       )
     })
   })

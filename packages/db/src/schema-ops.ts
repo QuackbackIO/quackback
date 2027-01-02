@@ -259,6 +259,14 @@ export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     concurrent: true,
     ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS email_log_purpose_sent_idx ON email_log (purpose, created_at) WHERE purpose IS NOT NULL AND status = 'sent'",
   },
+  // Workflow runs on a ticket with no conversation, for the foreign key's
+  // lookup when a ticket is deleted. Partial, so runs on a conversation add
+  // nothing to it. Until it exists that lookup reads the table: correct, slower.
+  {
+    name: 'workflow_runs_ticket_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS workflow_runs_ticket_idx ON workflow_runs (ticket_id) WHERE ticket_id IS NOT NULL',
+  },
 ]
 
 /** The oldest server the lineage runs on (`CREATE OR REPLACE TRIGGER`). */

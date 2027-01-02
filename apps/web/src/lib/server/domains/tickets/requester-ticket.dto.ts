@@ -19,7 +19,8 @@ import {
 import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, TicketId, TicketStatusId } from '@quackback/ids'
 import type { JsonValue } from '@/lib/shared/json'
-import { formatTicketNumber } from '@/lib/shared/tickets'
+import { formatTicketNumber, liveTicketFields } from '@/lib/shared/tickets'
+import { ticketOptionName } from '@/lib/shared/tickets'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { fallbackAuthor } from '../principals/principal-display'
 import { STATUS_MOVES } from './ticket-activity.service'
@@ -142,11 +143,11 @@ function customerVisibleAnswers(
   if (!type) return {}
   const stored = (row.customAttributes as Record<string, JsonValue> | null) ?? {}
   const answers: Record<string, JsonValue> = {}
-  for (const field of type.fields) {
+  for (const field of liveTicketFields(type.fields)) {
     if (!field.visibleToCustomer || !Object.hasOwn(stored, field.key)) continue
     const value = stored[field.key]
     if (readAttributeValue(value)?.src) continue
-    answers[field.key] = value
+    answers[field.key] = typeof value === 'string' ? ticketOptionName(field, value) : value
   }
   return answers
 }

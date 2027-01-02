@@ -37,11 +37,12 @@ import { getChatModel } from '@/lib/server/domains/ai/models'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 import { safeEmail } from '@/lib/shared/utils/string'
 import type { SpamFilterConfig } from '@/lib/server/domains/settings/settings.spam'
 import type { SpamSignal, SpamSignalHints } from './conversation.spam-signals'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
+import { oneShotChatOptions } from '@/lib/server/domains/ai/chat-options'
 
 const log = logger.child({ component: 'spam-filter' })
 
@@ -146,7 +147,7 @@ export async function classifyInboundAsSpam(input: ClassifyInboundSpamInput): Pr
   let verdict: { spam: boolean }
   try {
     verdict = await chat({
-      threadId: oneShotThreadId(),
+      ...oneShotChatOptions(),
       adapter: openaiCompatibleText(model, {
         baseURL: config.openaiBaseUrl!,
         apiKey: config.openaiApiKey!,
@@ -174,7 +175,7 @@ export async function classifyInboundAsSpam(input: ClassifyInboundSpamInput): Pr
       ],
     })
   } catch (err) {
-    log.warn({ err }, 'spam classification completion failed')
+    log.warn({ ai_error: safeAiError(err) }, 'spam classification completion failed')
     return false
   }
 

@@ -27,11 +27,13 @@ import {
   tickets,
   ticketActivity,
   ticketStatuses,
+  conversations,
   conversationMessages,
   ticketConversations,
   principal,
   teams,
   type Ticket,
+  type Transaction,
   type ConversationPriority,
 } from '@/lib/server/db'
 import { assertConversationVisible } from '@/lib/server/domains/conversation/conversation-visibility'
@@ -43,6 +45,15 @@ import {
   type Actor,
   type SystemCascadeOptions,
 } from '@/lib/server/policy/types'
+import { conversationFilter, conversationOwnerJoin } from '@/lib/server/policy/conversations'
+import {
+  attributeFilterCondition,
+  viewToday,
+  resolveTicketFieldCondition,
+  conversationViewCondition,
+  type ViewFilters,
+} from '@/lib/server/messages/view-filters'
+import { fieldOrdering, fieldPage, fieldWindow } from '@/lib/server/messages/field-sort'
 import { ticketCursorFilter, ticketFilter } from '@/lib/server/policy/tickets'
 import {
   afterMentionCursorSql,
@@ -135,8 +146,12 @@ export async function loadTicketOr404(id: TicketId): Promise<Ticket> {
  * from the assistant domain's `copilot-gate.ts` helper of that name, which
  * predates this one and now just delegates here — see its doc comment.
  */
-export async function assertTicketVisible(id: TicketId, actor: Actor): Promise<Ticket> {
-  const [row] = await db
+export async function assertTicketVisible(
+  id: TicketId,
+  actor: Actor,
+  tx?: Transaction
+): Promise<Ticket> {
+  const [row] = await (tx ?? db)
     .select()
     .from(tickets)
     .where(and(eq(tickets.id, id), ticketFilter(actor)))
@@ -320,11 +335,16 @@ export function excludeConversationLinkedCondition(): SQL {
  * a page boundary can't be spoofed and ties are handled deterministically.
  */
 export async function listTickets(
-  filter: TicketListFilter & CursorPolicy,
+  filter: TicketListFilter & CursorPolicy & ViewFilters,
   actor: Actor
 ): Promise<TicketListPage> {
+  const today = await viewToday(filter)
+  const ticketFieldCondition = await resolveTicketFieldCondition(filter, today)
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
   const sort = filter.sort ?? 'recent'
+  const ordering = filter.fieldOrder
+    ? fieldOrdering(filter.fieldOrder, false, filter.fieldCursor)
+    : undefined
 
   // The Mentions view's own order joins one grouped row per mentioned ticket
   // (its latest mention), which is also the list's filter.
@@ -374,9 +394,12 @@ export async function listTickets(
       })()
     : undefined
 
+  // A single visible linked conversation must satisfy all conversation rules.
+  const linked = conversationViewCondition(filter)
   let listQuery = db
     .select({
       ticket: tickets,
+      ...ordering?.select,
       mentionedAtMicros: mentionTimes
         ? sql<number>`${mentionTimeMicrosSql}::float8`
         : sql<number | null>`NULL::float8`,
@@ -386,7 +409,7 @@ export async function listTickets(
   if (mentionTimes) {
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(tickets.id))
   }
-  const rows = await listQuery
+  const fetched = await listQuery
     // The Unassigned filter reads the owner's principal from this join, once,
     // never per row. Postgres drops the join when no filter reads it.
     .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(tickets.assigneePrincipalId))
@@ -397,7 +420,29 @@ export async function listTickets(
         filter.type ? eq(tickets.type, filter.type) : undefined,
         filter.ticketTypeId ? eq(tickets.ticketTypeId, filter.ticketTypeId) : undefined,
         filter.priority ? eq(tickets.priority, filter.priority) : undefined,
-        filter.excludeConversationLinked ? excludeConversationLinkedCondition() : undefined,
+        ordering?.after,
+        // The field sort scans the full set. Hash the non-null linked ids once
+        // to avoid the correlated subplan's JIT cost on large inboxes.
+        filter.excludeConversationLinked
+          ? ordering
+            ? sql`not (${tickets.type} = 'customer' and ${tickets.id} in (select ticket_id from ${ticketConversations}))`
+            : excludeConversationLinkedCondition()
+          : undefined,
+        linked
+          ? inArray(
+              tickets.id,
+              db
+                .select({ id: ticketConversations.ticketId })
+                .from(ticketConversations)
+                .innerJoin(conversations, eq(conversations.id, ticketConversations.conversationId))
+                .leftJoin(...conversationOwnerJoin())
+                .where(and(conversationFilter(actor, { ownerJoined: true }), linked))
+            )
+          : undefined,
+        ticketFieldCondition,
+        ...(filter.attributeFilters ?? []).map((f) =>
+          attributeFilterCondition(tickets.customAttributes, f, today)
+        ),
         filter.statusCategory
           ? inArray(
               tickets.statusId,
@@ -437,18 +482,22 @@ export async function listTickets(
       )
     )
     .orderBy(
-      ...(mentionTimes
-        ? [sql`${mentionTimeMicrosSql} DESC`, desc(tickets.id)]
-        : orderByForTicketSort(sort))
+      ...(ordering?.orderBy ??
+        (mentionTimes
+          ? [sql`${mentionTimeMicrosSql} DESC`, desc(tickets.id)]
+          : orderByForTicketSort(sort)))
     )
-    .limit(limit + 1)
+    .limit(limit + 1 + (ordering?.previous.length ?? 0))
 
+  const { rows, movedIds } = fieldWindow(fetched, ordering?.previous, (r) => r.ticket.id)
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
   const pageTickets = page.map((r) => r.ticket)
 
   const ctx = await buildTicketContext(pageTickets)
   return {
+    ...(filter.fieldOrder ? fieldPage(filter.fieldOrder, page, (r) => r.ticket.id) : {}),
+    ...(ordering && { movedIds }),
     tickets: pageTickets.map((r) => ticketToDTO(r, ctx)),
     hasMore,
     ...(mentionTimes
@@ -569,7 +618,7 @@ export async function setTicketStatus(
   id: TicketId,
   statusId: TicketStatusId,
   actor: Actor,
-  options: SystemCascadeOptions = {}
+  options: SystemCascadeOptions & { beforeWrite?: BeforeTicketWrite } = {}
 ): Promise<TicketDTO> {
   assertCan(actor, PERMISSIONS.TICKET_SET_STATUS, 'change this ticket status')
   const existing = options.systemCascade
@@ -617,6 +666,7 @@ export async function setTicketStatus(
   // pair-ticket reopen reads it to leave a status set after the requester's
   // message standing (autoReopenOnRequesterReply).
   const updated = await db.transaction(async (tx) => {
+    await options.beforeWrite?.(tx)
     const [row] = await tx.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
     if (existing.statusId !== statusId) {
       await tx.insert(ticketActivity).values({
@@ -929,6 +979,20 @@ export async function autoReopenOnRequesterReply(
   return true
 }
 
+/** Runs in the write's own transaction, before it. A workflow locks its run and
+ *  the ticket here and saves its receipt; throwing leaves the ticket alone. */
+export type BeforeTicketWrite = (tx: Transaction) => Promise<void>
+
+async function writeTicket(id: TicketId, patch: Partial<Ticket>, beforeWrite?: BeforeTicketWrite) {
+  const write = async (executor: typeof db | Transaction) =>
+    (await executor.update(tickets).set(patch).where(eq(tickets.id, id)).returning())[0]!
+  if (!beforeWrite) return write(db)
+  return db.transaction(async (tx) => {
+    await beforeWrite(tx)
+    return write(tx)
+  })
+}
+
 /**
  * Assign a ticket to a teammate and/or a team. Polymorphic and independent: an
  * absent key leaves that side untouched (no clearing rule — mirrors the
@@ -937,7 +1001,8 @@ export async function autoReopenOnRequesterReply(
 export async function assignTicket(
   id: TicketId,
   input: AssignTicketInput,
-  actor: Actor
+  actor: Actor,
+  beforeWrite?: BeforeTicketWrite
 ): Promise<TicketDTO> {
   assertCan(actor, PERMISSIONS.TICKET_ASSIGN, 'assign this ticket')
   const existing = await assertTicketVisible(id, actor)
@@ -960,7 +1025,7 @@ export async function assignTicket(
     patch.assigneeTeamId = input.assigneeTeamId
   }
 
-  const [updated] = await db.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
+  const updated = await writeTicket(id, patch, beforeWrite)
 
   // Realtime signal (unified inbox §3.2, M3): unconditional, unlike the
   // webhook below — an inbox row re-render on a no-op re-assign is harmless,
@@ -1058,13 +1123,14 @@ async function assignmentActivityMetadata(
 export async function setTicketPriority(
   id: TicketId,
   priority: ConversationPriority,
-  actor: Actor
+  actor: Actor,
+  beforeWrite?: BeforeTicketWrite
 ): Promise<TicketDTO> {
   assertCan(actor, PERMISSIONS.TICKET_SET_STATUS, 'change this ticket priority')
   const existing = await assertTicketVisible(id, actor)
   const now = new Date()
   const patch: Partial<Ticket> = { priority, updatedAt: now }
-  const [updated] = await db.update(tickets).set(patch).where(eq(tickets.id, id)).returning()
+  const updated = await writeTicket(id, patch, beforeWrite)
   // Durable timeline record (fire-and-forget); a no-op re-set records nothing.
   if (existing.priority !== priority) {
     recordTicketActivity({
@@ -1085,8 +1151,8 @@ export async function setTicketPriority(
 /**
  * Apply one action to many tickets (support platform §4.6's ticket-axis
  * counterpart of the conversation bulk actions). Loops the SAME
- * single-ticket ops (`assignTicket`/`setTicketPriority`/`setTicketStatus`)
- * their individual server fns call — never a bypass of their `assertCan`
+ * single-ticket ops (`assignTicket`/`setTicketPriority`/`setTicketStatus`/
+ * `setTicketField`) their individual server fns call — never a bypass of their `assertCan`
  * checks, realtime publish, or webhook — so a bulk apply is exactly N
  * individual applies. Per-item isolation: one ticket's failure (missing,
  * hidden from the actor, forbidden, an invalid target) lands in `failed` and
@@ -1109,6 +1175,11 @@ export async function bulkUpdateTickets(
         return (id) => setTicketPriority(id, action.priority, actor)
       case 'set_status':
         return (id) => setTicketStatus(id, action.statusId, actor)
+      case 'set_field':
+        return async (id) => {
+          const { setTicketField } = await import('./ticket-field.service')
+          return setTicketField(id, action, actor)
+        }
     }
   })()
 

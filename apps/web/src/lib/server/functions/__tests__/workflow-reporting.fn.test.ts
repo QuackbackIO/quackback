@@ -39,7 +39,11 @@ const hoisted = vi.hoisted(() => ({
   workflowRunTimeline: vi.fn(),
 }))
 
-vi.mock('@/lib/server/functions/auth-helpers', () => ({ requireAuth: hoisted.requireAuth }))
+const viewer = { role: 'admin' }
+vi.mock('@/lib/server/functions/auth-helpers', () => ({
+  requireAuth: hoisted.requireAuth,
+  policyActorFromAuth: async () => viewer,
+}))
 vi.mock('@/lib/server/domains/workflows/workflow-reporting', () => ({
   workflowEffectiveness: hoisted.workflowEffectiveness,
   listWorkflowRuns: hoisted.listWorkflowRuns,
@@ -122,6 +126,8 @@ describe('workflowRunsFn', () => {
         startedAt: new Date('2026-01-05T10:00:00Z'),
         endedAt: new Date('2026-01-05T10:05:00Z'),
         conversationId: 'conversation_1',
+        ticketId: null,
+        lastIssue: 'action_failed:add_note',
       },
       {
         id: 'workflow_run_2',
@@ -129,11 +135,13 @@ describe('workflowRunsFn', () => {
         startedAt: new Date('2026-01-05T11:00:00Z'),
         endedAt: null,
         conversationId: null,
+        ticketId: 'ticket_1',
+        lastIssue: null,
       },
     ])
 
     const result = await workflowRunsFn({ data: { workflowId: 'workflow_1' } })
-    expect(hoisted.listWorkflowRuns).toHaveBeenCalledWith('workflow_1')
+    expect(hoisted.listWorkflowRuns).toHaveBeenCalledWith('workflow_1', viewer)
     expect(result).toEqual([
       {
         id: 'workflow_run_1',
@@ -141,6 +149,8 @@ describe('workflowRunsFn', () => {
         startedAt: '2026-01-05T10:00:00.000Z',
         endedAt: '2026-01-05T10:05:00.000Z',
         conversationId: 'conversation_1',
+        ticketId: null,
+        lastIssue: 'action_failed:add_note',
       },
       {
         id: 'workflow_run_2',
@@ -148,6 +158,8 @@ describe('workflowRunsFn', () => {
         startedAt: '2026-01-05T11:00:00.000Z',
         endedAt: null,
         conversationId: null,
+        ticketId: 'ticket_1',
+        lastIssue: null,
       },
     ])
   })

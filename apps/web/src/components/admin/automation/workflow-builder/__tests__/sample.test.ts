@@ -1,4 +1,6 @@
+import { evaluateCondition } from '@/lib/shared/workflows/condition.evaluator'
 import { describe, it, expect } from 'vitest'
+import { createId } from '@quackback/ids'
 import { initialSample, runSample, sampleContext, type Target } from '../sample'
 import {
   collectStepIssues,
@@ -98,6 +100,44 @@ describe('explicit Otherwise', () => {
 })
 
 describe('test with a sample', () => {
+  it('shows missing targets and continues through conversion in the selected path', () => {
+    const principalId = createId('principal')
+    const teamId = createId('team')
+    const status = { type: 'set_ticket_status', statusId: 'resolved' } as const
+    const tree: WorkflowTree = {
+      triggerId: 'trigger',
+      steps: [
+        { id: 'status', kind: 'action', action: status },
+        {
+          id: 'sla',
+          kind: 'action',
+          action: { type: 'apply_sla', target: 'ticket', policyId: 'clock' },
+        },
+        { id: 'agent', kind: 'action', action: { type: 'assign_agent', principalId } },
+        { id: 'team', kind: 'action', action: { type: 'assign_team', teamId } },
+        { id: 'convert', kind: 'action', action: { type: 'convert_to_ticket' } },
+        { id: 'after', kind: 'action', action: status },
+      ],
+    }
+    const labels = {
+      members: new Map<string, string>(),
+      teams: new Map<string, string>(),
+      missingAssignmentIds: new Set([principalId, teamId]),
+    }
+    const sample = (event: string) =>
+      runSample(tree, settings, sampleContext(event, {}), new Map(), undefined, labels)
+    expect(sample(trigger).trace).toEqual([
+      { nodeId: 'trigger' },
+      { nodeId: 'status', skipReason: 'ticket_skipped:no_ticket' },
+      { nodeId: 'sla', skipReason: 'ticket_skipped:no_ticket' },
+      { nodeId: 'agent', skipReason: 'assignment_skipped:missing_agent' },
+      { nodeId: 'team', skipReason: 'assignment_skipped:missing_team' },
+      { nodeId: 'convert' },
+      { nodeId: 'after' },
+    ])
+    expect(sample('ticket.created').trace[1]).toEqual({ nodeId: 'status' })
+  })
+
   it('finds an available sample outside earlier equality rules', () => {
     const tree = treeOf(routes())
     const target = { id: 'split', key: 'other' }
@@ -184,4 +224,41 @@ describe('test with a sample', () => {
       ).status
     ).toBe('filtered')
   })
+})
+
+it('uses the workspace day for a relative date in a sample', () => {
+  const ctx = sampleContext(
+    'conversation.created',
+    { 'conversation.attr.due': '2025-01-01' },
+    'Asia/Tokyo',
+    new Date('2024-12-31T15:00:00Z')
+  )
+  expect(evaluateCondition({ field: 'conversation.attr.due', op: 'on', value: 0 }, ctx)).toBe(true)
+})
+
+it('reads a date and time on the workspace day, and only if it is a moment', () => {
+  const matches = (sample: string) =>
+    evaluateCondition(
+      { field: 'conversation.attr.call', op: 'on', value: '2026-03-08' },
+      sampleContext(
+        'conversation.created',
+        { 'conversation.attr.call': sample },
+        'America/New_York',
+        new Date('2026-03-01T12:00:00Z'),
+        ['call']
+      )
+    )
+  expect(matches('2026-03-09T02:00:00.000Z')).toBe(true)
+  expect(matches('2026-03-08T03:00:00.000Z')).toBe(false)
+  expect(matches('2026-03-08')).toBe(false)
+})
+
+it('checks the new field value in a ticket updated sample', () => {
+  const is = (value: string, sample: string) =>
+    evaluateCondition(
+      { field: 'ticket.new_value', op: 'eq', value },
+      sampleContext('ticket.updated', { 'ticket.new_value': sample })
+    )
+  expect(is('High', 'High')).toBe(true)
+  expect(is('High', 'Low')).toBe(false)
 })

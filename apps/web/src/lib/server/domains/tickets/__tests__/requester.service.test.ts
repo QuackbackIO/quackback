@@ -498,6 +498,13 @@ describe.skipIf(!fixture.available)('requester ticket service (real DB, rolled b
     expect(await listMyTicketSummaries(other)).toHaveLength(0)
   })
 
+  it.each(['<', '>', ',', ';', '"'])('rejects a contact address containing %s', async (char) => {
+    const id = await seedPrincipal()
+    expect(await captureRequesterEmail(id, 'a' + char + 'b@example.test')).toEqual({
+      captured: false,
+    })
+  })
+
   it('createMyTicket rejects an anonymous requester with no contact channel until an email is captured', async () => {
     await seedWorkspace()
     await seedStagedStatuses()

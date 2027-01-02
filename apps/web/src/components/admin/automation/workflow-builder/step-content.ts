@@ -6,6 +6,7 @@
 import type { IntlShape, MessageDescriptor } from 'react-intl'
 import {
   ACTION_MESSAGES,
+  actionSummary,
   BLOCK_STEP_MESSAGES,
   durationPhrase,
   frequencyCapSummary,
@@ -41,6 +42,9 @@ import {
   pathLabel,
   type TreeStep,
 } from '../workflow-graph'
+import { relativeDayLabel } from '../../conversation/date-rule-input'
+import { ACTION_EDITOR_MESSAGES } from './inspector/messages'
+import { WORKFLOW_SKIPS } from '../workflow-messages'
 import { truncate } from '@/lib/shared/utils/string'
 import { ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF } from '@/lib/shared/workflows/abandoned-auto-close'
 
@@ -73,6 +77,7 @@ export interface StepNodeData {
   sections?: StepSectionData[]
   startTag?: boolean
   warn: boolean
+  warning?: string
   selected: boolean
   /** False only for the trigger — every other step card can be removed. */
   deletable: boolean
@@ -101,6 +106,7 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   remove_tag: 'green',
   set_priority: 'green',
   apply_sla: 'green',
+  set_field: 'green',
   set_attribute: 'green',
   snooze: 'amber',
   close: 'blue',
@@ -109,6 +115,7 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   set_ticket_status: 'green',
   convert_to_ticket: 'blue',
   send_webhook: 'green',
+  notify_teammates: 'green',
   notify_team: 'green',
   post_to_chat: 'green',
   post_status_incident: 'blue',
@@ -228,6 +235,29 @@ export function assistantEscalatePhrase(intl: IntlShape, minutes: number): strin
   return intl.formatNumber(minutes, { style: 'unit', unit: 'minute', unitDisplay: 'short' })
 }
 
+export function missingAssignment(action: GraphAction, labels: EntityLabels) {
+  if (action.type === 'notify_teammates') {
+    if (action.teamId && labels.missingAssignmentIds?.has(action.teamId))
+      return 'assignment_skipped:missing_team'
+    if (action.principalIds?.some((id) => labels.missingAssignmentIds?.has(id)))
+      return 'assignment_skipped:missing_agent'
+  }
+  if (
+    action.type === 'assign_agent' &&
+    action.principalId &&
+    labels.missingAssignmentIds?.has(action.principalId) &&
+    labels.members?.has(action.principalId) === false
+  )
+    return 'assignment_skipped:missing_agent'
+  if (
+    action.type === 'assign_team' &&
+    action.teamId &&
+    labels.missingAssignmentIds?.has(action.teamId) &&
+    labels.teams?.has(action.teamId) === false
+  )
+    return 'assignment_skipped:missing_team'
+}
+
 /** Ref -> display name, tolerant of an unset or needs-setup-template ref. */
 export function named(
   id: string,
@@ -258,6 +288,16 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       ]
     case 'apply_sla':
       return [{ label: named(action.policyId, labels.slaPolicies, t(CARD_MESSAGES.chooseSla)) }]
+    case 'set_field': {
+      const name = (field: string) => labels.ticketFields?.get(field) ?? (field || '…')
+      const chips = [{ label: name(action.field) }]
+      const { value } = action
+      if (value.kind === 'days' && Number.isFinite(value.days))
+        chips.push({ label: relativeDayLabel(intl, value.days) })
+      if (value.kind === 'copy') chips.push({ label: `← ${name(value.field)}` })
+      if (value.kind === 'clear') chips.push({ label: t(ACTION_EDITOR_MESSAGES.clear) })
+      return chips
+    }
     case 'set_attribute':
       return [{ label: action.key || t(CARD_MESSAGES.chooseAttribute) }]
     case 'snooze':
@@ -283,6 +323,8 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       ]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
+    case 'notify_teammates':
+      return [{ label: actionSummary(intl, action, labels) }]
     case 'notify_team':
       return action.principalIds.length > 0
         ? action.principalIds.map((id) => ({ label: named(id, labels.members, '…') }))
@@ -361,9 +403,11 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
         icon: 'wait',
         tone: 'amber',
       }
-    case 'action':
+    case 'action': {
+      const missing = missingAssignment(step.action, ctx.labels)
       return {
         ...base,
+        warning: missing && t(WORKFLOW_SKIPS[missing]),
         eyebrow: t(CARD_MESSAGES.action),
         title: t(ACTION_MESSAGES[step.action.type]),
         icon: step.action.type,
@@ -376,6 +420,7 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
               ? t(CARD_MESSAGES.reactivates)
               : undefined,
       }
+    }
     case 'message':
       return {
         ...base,

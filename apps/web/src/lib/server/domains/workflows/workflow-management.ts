@@ -1,5 +1,6 @@
+import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import type { PrincipalId, WorkflowId, WorkflowVersionId, ConversationId } from '@quackback/ids'
-import type { Workflow, WorkflowClass, WorkflowStatus, WorkflowRunState } from '@/lib/server/db'
+import type { Workflow, WorkflowClass, WorkflowRunState } from '@/lib/server/db'
 import {
   listWorkflows,
   getWorkflow,
@@ -28,12 +29,20 @@ import {
   classRestrictedNodeIssue,
   type ValidatedWorkflowGraph,
 } from '@/lib/server/domains/workflows/workflow.schemas'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { isUnscopedService, type Actor } from '@/lib/server/policy/types'
+import type { WorkflowAction } from './action.executor'
+import { fieldTicketTypes } from '@/lib/shared/workflows/fields'
+import { getConversationTicketLink } from '../inbox/inbox.query'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import {
   assertChatStepsDeliverable,
   assertSubjectRules,
+  subjectPermissionIssue,
 } from '@/lib/server/domains/workflows/workflow-subject'
-import type { PermissionKey } from '@/lib/shared/permissions'
+import { missingAssignmentIds } from './workflow-assignment'
+import { archivedFieldsOf, workflowFields } from './workflow-field-usage'
+import { serializeWorkflow, type WorkflowDTO } from './workflow-dto'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { workflowSubject } from '@/lib/shared/workflow-trigger-types'
 import { workflowWebhookSecret } from '@/lib/server/domains/webhooks/signing'
 import type { z } from 'zod'
@@ -52,45 +61,7 @@ import {
   type RunnableWorkflowDTO,
 } from '@/lib/shared/workflow-picker'
 
-export type { WorkflowPreviewResult, WorkflowPreviewTraceEntry, RunnableWorkflowDTO }
-
-// createServerFn constrains returns to serializable types, so the jsonb fields
-// are typed as JSON (not Record<string, unknown> — `unknown` isn't provably
-// serializable). The stored jsonb is JSON at runtime, so the cast is safe.
-type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue }
-type JsonObject = { [k: string]: JsonValue }
-
-export interface WorkflowDTO {
-  id: string
-  name: string
-  class: WorkflowClass
-  status: WorkflowStatus
-  sortOrder: number
-  triggerType: string
-  triggerSettings: JsonObject
-  graph: JsonObject
-  createdBy: string | null
-  createdAt: string
-  updatedAt: string
-  deletedAt: string | null
-}
-
-function serializeWorkflow(w: Workflow): WorkflowDTO {
-  return {
-    id: w.id,
-    name: w.name,
-    class: w.class,
-    status: w.status,
-    sortOrder: w.sortOrder,
-    triggerType: w.triggerType,
-    triggerSettings: w.triggerSettings as JsonObject,
-    graph: w.graph as JsonObject,
-    createdBy: w.createdBy,
-    createdAt: w.createdAt.toISOString(),
-    updatedAt: w.updatedAt.toISOString(),
-    deletedAt: w.deletedAt ? w.deletedAt.toISOString() : null,
-  }
-}
+export type { WorkflowDTO, WorkflowPreviewResult, WorkflowPreviewTraceEntry, RunnableWorkflowDTO }
 
 /** The validated graph carries plain-string ids; the branded WorkflowGraph is
  *  satisfied by them at runtime (validation already fixed the shape). */
@@ -103,20 +74,25 @@ const toGraph = (g: ValidatedWorkflowGraph | undefined): WorkflowGraph | undefin
  * its provider only when the graph itself changes.
  */
 async function assertWorkflowSubject(
-  next: { triggerType: string; class: WorkflowClass; graph: unknown },
+  next: {
+    triggerType: string
+    triggerSettings?: Record<string, unknown>
+    class: WorkflowClass
+    graph?: unknown
+  },
   editor: WorkflowEditor,
   opts: { graphChanged: boolean }
 ): Promise<void> {
   const held = editor.permissions
   const graph = readGraphNodesShape(next.graph)
-  editor.checkSteps?.(graph.nodes.map((node) => node.action?.type).filter((v): v is string => !!v))
-  assertSubjectRules({ triggerType: next.triggerType, class: next.class, graph }, held)
+  editor.checkSteps?.(graph.nodes.map((node) => node.action?.type).filter((v) => v !== undefined))
+  assertSubjectRules({ ...next, graph }, held)
   if (opts.graphChanged) await assertChatStepsDeliverable(graph, held)
 }
 
 /** A graph's nodes, read defensively: a malformed shape has none. */
 function readGraphNodesShape(graph: unknown): {
-  nodes: { id: string; type: string; action?: { type: string } }[]
+  nodes: { id: string; type: string; action?: WorkflowAction }[]
 } {
   const nodes = (graph as { nodes?: unknown } | null)?.nodes
   return { nodes: Array.isArray(nodes) ? nodes : [] }
@@ -128,13 +104,29 @@ export interface WorkflowEditor {
   /** Additional restrictions on delegated credentials, including restored versions. */
   checkSteps?: (actions: readonly string[]) => void
 }
-export async function listWorkflowsAction(): Promise<WorkflowDTO[]> {
-  return (await listWorkflows()).map(serializeWorkflow)
+export async function listWorkflowsAction(
+  permissions?: readonly PermissionKey[]
+): Promise<WorkflowDTO[]> {
+  return withArchivedFields(await listWorkflows(), permissions)
 }
 
-export async function getWorkflowAction(data: { id: string }): Promise<WorkflowDTO | null> {
+async function withArchivedFields(rows: Workflow[], permissions?: readonly PermissionKey[]) {
+  const archived = await archivedFieldsOf(rows.map(workflowFields), permissions)
+  return rows.map((row, i): WorkflowDTO => ({ ...serializeWorkflow(row), ...archived[i] }))
+}
+
+export async function getWorkflowAction(
+  data: { id: string },
+  permissions?: readonly PermissionKey[]
+): Promise<WorkflowDTO | null> {
   const wf = await getWorkflow(data.id as WorkflowId)
-  return wf ? serializeWorkflow(wf) : null
+  if (!wf) return null
+  const [result] = await withArchivedFields([wf], permissions)
+  if (permissions) result.officeTimezone = (await getOfficeHoursSchedule()).timezone
+  const nodes = (wf.graph as Partial<WorkflowGraph> | null)?.nodes
+  if (permissions?.includes(PERMISSIONS.MEMBER_VIEW) && Array.isArray(nodes))
+    result.missingAssignmentIds = await missingAssignmentIds(nodes)
+  return result
 }
 
 export async function createWorkflowAction(
@@ -149,11 +141,7 @@ export async function createWorkflowAction(
     const issue = classRestrictedNodeIssue(data.graph, data.class)
     if (issue) throw new ValidationError('CLASS_RESTRICTED_NODE', issue)
   }
-  await assertWorkflowSubject(
-    { triggerType: data.triggerType, class: data.class, graph: data.graph },
-    ctx,
-    { graphChanged: true }
-  )
+  await assertWorkflowSubject(data, ctx, { graphChanged: true })
   return serializeWorkflow(
     await createWorkflow({
       name: data.name,
@@ -207,6 +195,7 @@ export async function updateWorkflowAction(
       await assertWorkflowSubject(
         {
           triggerType: data.triggerType ?? stored.triggerType,
+          triggerSettings: data.triggerSettings ?? stored.triggerSettings,
           class: data.class ?? stored.class,
           graph: data.graph ?? stored.graph,
         },
@@ -220,6 +209,7 @@ export async function updateWorkflowAction(
       data.id as WorkflowId,
       {
         revision: data.revision,
+        checkSubject: (row) => assertWorkflowSubject(row, ctx, { graphChanged: false }),
         name: data.name,
         class: data.class,
         triggerType: data.triggerType,
@@ -240,9 +230,12 @@ export async function setWorkflowStatusAction(
     const stored = await getWorkflow(data.id as WorkflowId)
     if (stored) await assertWorkflowSubject(stored, ctx, { graphChanged: false })
   }
-  return serializeWorkflow(
-    await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision)
+  const row = await setWorkflowStatus(data.id as WorkflowId, data.status, data.revision, (locked) =>
+    assertWorkflowSubject(locked, ctx, { graphChanged: false })
   )
+  const result = serializeWorkflow(row)
+  if (row.resumeWarning) result.resumeWarning = row.resumeWarning
+  return result
 }
 
 export async function reorderWorkflowsAction(
@@ -338,6 +331,7 @@ export async function restoreWorkflowVersionAction(
     await assertWorkflowSubject(
       {
         triggerType: parsed.triggerType ?? current.triggerType,
+        triggerSettings: parsed.triggerSettings ?? current.triggerSettings,
         class: current.class,
         graph: parsed.graph ?? current.graph,
       },
@@ -350,6 +344,7 @@ export async function restoreWorkflowVersionAction(
       parsed.id as WorkflowId,
       {
         revision: data.revision,
+        checkSubject: (row) => assertWorkflowSubject(row, ctx, { graphChanged: false }),
         name: parsed.name,
         triggerType: parsed.triggerType,
         triggerSettings: parsed.triggerSettings,
@@ -439,7 +434,8 @@ export type RunWorkflowManuallyResult =
  * as reported.
  */
 export async function runWorkflowManuallyAction(
-  data: z.infer<typeof previewSchema>
+  data: z.infer<typeof previewSchema>,
+  actor: Actor
 ): Promise<RunWorkflowManuallyResult> {
   const workflow = await getWorkflow(data.workflowId as WorkflowId)
   if (!workflow || !runnableFilter(workflow)) {
@@ -449,6 +445,24 @@ export async function runWorkflowManuallyAction(
   const { isFeaturePaused } = await import('@/lib/server/domains/plan-limits/plan-limits.service')
   if (await isFeaturePaused('workflows')) return { ok: false, reason: 'not_live' }
   const conversationId = data.conversationId as ConversationId
+
+  const graph = readGraphNodesShape(workflow.graph)
+  const fields = graph.nodes.flatMap((node) =>
+    node?.action?.type === 'set_field' ? [node.action] : []
+  )
+  if (fields.length || graph.nodes.some((n) => n.action?.type === 'notify_teammates')) {
+    if (isUnscopedService(actor))
+      throw new ForbiddenError('FORBIDDEN', 'A personal API key is required.')
+    const missing = subjectPermissionIssue(
+      { triggerType: workflow.triggerType, graph },
+      actor.permissions ?? []
+    )
+    if (missing) throw new ForbiddenError('FORBIDDEN', missing)
+    if (fields.some((action) => fieldTicketTypes(action).length)) {
+      const link = await getConversationTicketLink(conversationId, actor)
+      if (link && 'hidden' in link) throw new NotFoundError('TICKET_NOT_FOUND', 'Ticket not found')
+    }
+  }
 
   if (workflow.class === 'customer_facing' && (await hasActiveCustomerFacingRun(conversationId))) {
     return { ok: false, reason: 'locked' }

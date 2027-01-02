@@ -6,8 +6,11 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
+import { createId, type ConversationTagId, type TeamId } from '@quackback/ids'
 import { createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
-import { workflows } from '@/lib/server/db'
+import { conversationAttributeDefinitions, db, eq, workflows } from '@/lib/server/db'
+import * as workflowGraph from '@/lib/shared/workflows/graph'
+import type { WorkflowGraph } from '@/lib/shared/workflows/graph'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -39,6 +42,391 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
   beforeEach(fixture.begin)
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  async function savedStep(node: Record<string, unknown>, status: 'draft' | 'live' = 'draft') {
+    const workflow = await createWorkflow({
+      name: 'Legacy workflow',
+      class: 'customer_facing',
+      triggerType: 'conversation.created',
+    })
+    await db
+      .update(workflows)
+      .set({
+        status,
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'step', ...node },
+          ],
+          edges: [{ from: 'start', to: 'step' }],
+        },
+      })
+      .where(eq(workflows.id, workflow.id))
+    return workflow.id
+  }
+
+  it.each([
+    { type: 'assign_team', teamId: 'needs-setup-team' },
+    { type: 'apply_sla', policyId: 'needs-setup-sla-policy' },
+    { type: 'add_tag', tagId: 'needs-setup-tag' },
+    { type: 'remove_tag', tagId: 'needs-setup-tag' },
+  ])('requires a real choice for a saved $type action', async (action) => {
+    const id = await savedStep({ type: 'action', action })
+    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+    expect((await getWorkflow(id))?.status).toBe('draft')
+    await setWorkflowStatus(id, 'paused')
+    expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+      status: 'live',
+      resumeWarning: { choice: action.type },
+    })
+  })
+
+  it('requires a team only when the assignment is reachable from the trigger', async () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+        {
+          id: 'assign',
+          type: 'action',
+          action: { type: 'assign_team', teamId: 'needs-setup-team' as TeamId },
+        },
+      ],
+      edges: [{ from: 'start', to: 'priority' }],
+    }
+    const draft = await createWorkflow({
+      name: 'Route urgent conversations',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph: { ...graph, edges: [...graph.edges, { from: 'priority', to: 'assign' }] },
+    })
+    await expect(setWorkflowStatus(draft.id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+    await setWorkflowStatus(draft.id, 'paused')
+    expect(await setWorkflowStatus(draft.id, 'live')).toHaveProperty('resumeWarning')
+    await setWorkflowStatus(draft.id, 'draft')
+    await updateWorkflow(draft.id, { graph })
+    await expect(setWorkflowStatus(draft.id, 'live')).resolves.toMatchObject({ status: 'live' })
+    await setWorkflowStatus(draft.id, 'paused')
+    expect(await setWorkflowStatus(draft.id, 'live')).not.toHaveProperty('resumeWarning')
+  })
+
+  it('ignores a connection that the workflow never follows', async () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        { id: 'priority', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+        {
+          id: 'assign',
+          type: 'action',
+          action: { type: 'assign_team', teamId: 'needs-setup-team' as TeamId },
+        },
+      ],
+      edges: [
+        { from: 'start', to: 'priority' },
+        { from: 'start', to: 'assign', branch: 'extra' },
+        { from: 'start', to: 'assign' },
+      ],
+    }
+    const { id } = await createWorkflow({
+      name: 'Extra connection',
+      class: 'background',
+      triggerType: 'conversation.created',
+      graph,
+    })
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+    await expect(updateWorkflow(id, { graph })).resolves.toMatchObject({ status: 'live' })
+  })
+
+  it.each([
+    { nodes: [{ id: 'step', type: 'branch', branches: {} }] },
+    { nodes: [{ id: 'step', type: 'reply_buttons', options: {} }] },
+    {
+      nodes: [
+        { id: 'step', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+        { id: 'step', type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },
+      ],
+    },
+  ])('accepts an older saved graph %#', async ({ nodes }) => {
+    const id = await savedStep({ type: 'wait', seconds: 60 })
+    await db
+      .update(workflows)
+      .set({
+        graph: {
+          nodes: [{ id: 'start', type: 'trigger' }, ...nodes],
+          edges: [{ from: 'start', to: 'step' }],
+        },
+      })
+      .where(eq(workflows.id, id))
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+  })
+
+  it.each([
+    ['branch', { type: 'branch', branches: [{ key: 'path', condition: {} }] }, 'path'],
+    [
+      'reply_buttons',
+      { type: 'reply_buttons', options: [{ key: 'path', label: 'Path' }], allowTyping: true },
+      'path',
+    ],
+    ['request_csat', { type: 'request_csat', allowTypingInterrupt: true }, '5'],
+    ['let_assistant_answer', { type: 'let_assistant_answer' }, 'escalated'],
+    ['let_assistant_answer', { type: 'let_assistant_answer' }, undefined],
+    ['wait', { type: 'wait', seconds: 60 }, undefined],
+  ])('checks a step behind %s', async (_type, node, branch) => {
+    const id = await savedStep(node)
+    await db
+      .update(workflows)
+      .set({
+        graph: {
+          nodes: [
+            { id: 'start', type: 'trigger' },
+            { id: 'step', ...node },
+            {
+              id: 'assign',
+              type: 'action',
+              action: { type: 'assign_team', teamId: 'needs-setup-team' as TeamId },
+            },
+          ],
+          edges: [
+            { from: 'start', to: 'step' },
+            { from: 'step', to: 'assign', ...(branch && { branch }) },
+          ],
+        },
+      })
+      .where(eq(workflows.id, id))
+    await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+  })
+
+  it.each(['collect_reply', 'collect_data'])(
+    'keeps real %s keys that resemble templates',
+    async (type) => {
+      const step = { type, body: { type: 'doc', content: [] }, fieldType: 'text', required: true }
+      const other = await savedStep({ ...step, attributeKey: 'needs-setup-own-field' })
+      await expect(setWorkflowStatus(other, 'live')).resolves.toMatchObject({ status: 'live' })
+      const key = 'needs-setup-attribute'
+      const id = await savedStep({ ...step, attributeKey: key })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_SETUP_REQUIRED',
+      })
+      await setWorkflowStatus(id, 'paused')
+      expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+        resumeWarning: { choice: 'attribute', message: 'Choose where to save each answer.' },
+      })
+      await setWorkflowStatus(id, 'draft')
+      await db
+        .insert(conversationAttributeDefinitions)
+        .values({ key, label: 'Address', fieldType: 'text' })
+      await setWorkflowStatus(id, 'live')
+      await db
+        .update(conversationAttributeDefinitions)
+        .set({ archivedAt: new Date() })
+        .where(eq(conversationAttributeDefinitions.key, key))
+      const fresh = await savedStep({ ...step, attributeKey: key })
+      await expect(setWorkflowStatus(fresh, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_FIELD_ARCHIVED',
+      })
+    }
+  )
+
+  it.each([
+    ['issue_type', 'Issue type'],
+    ['assistant_escalation_reason', 'Escalation reason'],
+    ['urgency', 'Urgency'],
+    ['sentiment', 'Sentiment'],
+  ])(
+    'uses the default label for an unfinished %s choice before and after renaming',
+    async (key, label) => {
+      const attrs = conversationAttributeDefinitions
+      await db.delete(attrs).where(eq(attrs.key, key))
+      const condition = { field: 'conversation.attr.' + key, op: 'eq', value: '' }
+      const id = await savedStep({ type: 'condition', condition })
+      const error = {
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: label },
+        message: `Choose an option for ${label} or use “is empty”.`,
+      }
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject(error)
+
+      await db
+        .insert(attrs)
+        .values({ key, label: 'Routing', fieldType: 'select' })
+        .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject(error)
+      await db.update(attrs).set({ fieldType: 'text' }).where(eq(attrs.key, key))
+      await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+    }
+  )
+
+  it.each([
+    { fieldType: 'select', missing: 'Urgency' },
+    { fieldType: 'text', missing: 'Escalation reason' },
+  ] as const)(
+    'reports the first missing dropdown when the first field is $fieldType',
+    async ({ fieldType, missing }) => {
+      const attrs = conversationAttributeDefinitions
+      await db.delete(attrs).where(eq(attrs.key, 'assistant_escalation_reason'))
+      await db
+        .insert(attrs)
+        .values({ key: 'urgency', label: 'Time sensitivity', fieldType })
+        .onConflictDoUpdate({
+          target: attrs.key,
+          set: { label: 'Time sensitivity', fieldType },
+        })
+      const id = await savedStep({
+        type: 'branch',
+        branches: [
+          { key: 'first', condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' } },
+          {
+            key: 'second',
+            condition: {
+              field: 'conversation.attr.assistant_escalation_reason',
+              op: 'eq',
+              value: '',
+            },
+          },
+        ],
+      })
+      await expect(setWorkflowStatus(id, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        values: { field: missing },
+        message: `Choose an option for ${missing} or use “is empty”.`,
+      })
+    }
+  )
+
+  it('keeps explicit empty checks, grouped matches, fallback paths and custom fields', async () => {
+    const attrs = conversationAttributeDefinitions
+    await db
+      .insert(attrs)
+      .values([
+        { key: 'issue_type', label: 'Issue type', fieldType: 'select' },
+        { key: 'order_kind', label: 'Order', fieldType: 'select' },
+      ])
+      .onConflictDoUpdate({ target: attrs.key, set: { fieldType: 'select' } })
+    const leaf = { field: 'conversation.attr.issue_type', op: 'eq', value: '' }
+    const id = await savedStep({
+      type: 'branch',
+      branches: [
+        { key: 'custom', condition: { ...leaf, field: 'conversation.attr.order_kind' } },
+        { key: 'group', condition: { any: [leaf, { ...leaf, value: 'opt_bill' }] } },
+        { key: 'unset', condition: { field: leaf.field, op: 'is_empty' } },
+        { key: 'negative', condition: { ...leaf, op: 'neq' } },
+        { key: 'legacy', condition: {} },
+        { key: 'other', condition: leaf, otherwise: true },
+      ],
+    })
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+  })
+
+  it('checks graph edits while live but allows an edited paused workflow to resume', async () => {
+    const id = await savedStep(
+      { type: 'action', action: { type: 'assign_team', teamId: 'needs-setup-team' } },
+      'live'
+    )
+    const original = await getWorkflow(id)
+    await setWorkflowStatus(id, 'live')
+    await updateWorkflow(id, { name: 'Needs attention', sortOrder: 2 })
+    expect(await getWorkflow(id)).toMatchObject({
+      status: 'live',
+      name: 'Needs attention',
+      sortOrder: 2,
+      graph: original?.graph,
+    })
+    const graph = {
+      nodes: [
+        { id: 'start', type: 'trigger' as const },
+        {
+          id: 'tag',
+          type: 'action' as const,
+          action: { type: 'add_tag' as const, tagId: 'needs-setup-tag' as ConversationTagId },
+        },
+      ],
+      edges: [{ from: 'start', to: 'tag' }],
+    }
+    await expect(updateWorkflow(id, { graph })).rejects.toMatchObject({
+      code: 'WORKFLOW_SETUP_REQUIRED',
+    })
+    await setWorkflowStatus(id, 'paused')
+    await updateWorkflow(id, { graph })
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live', graph })
+  })
+
+  it('returns the missing choice only on the transition from paused to live', async () => {
+    const { setWorkflowStatusAction } = await import('../workflow-management')
+    const editor = { principal: { id: createId('principal') }, permissions: [] }
+    const id = await savedStep({
+      type: 'action',
+      action: { type: 'assign_team', teamId: 'needs-setup-team' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    const resume = () => setWorkflowStatusAction(editor, { id, status: 'live' })
+    expect(await resume()).toMatchObject({
+      status: 'live',
+      resumeWarning: {
+        code: 'WORKFLOW_SETUP_REQUIRED',
+        choice: 'assign_team',
+        message: 'Choose a team for each assignment.',
+      },
+    })
+    expect((await getWorkflow(id))?.status).toBe('live')
+    expect(await resume()).not.toHaveProperty('resumeWarning')
+  })
+
+  it('warns for an unfinished dropdown until the matching field is no longer a select', async () => {
+    const attrs = conversationAttributeDefinitions
+    await db.delete(attrs).where(eq(attrs.key, 'urgency'))
+    const id = await savedStep({
+      type: 'condition',
+      condition: { field: 'conversation.attr.urgency', op: 'eq', value: '' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+      status: 'live',
+      resumeWarning: {
+        code: 'WORKFLOW_OPTION_REQUIRED',
+        message: 'Choose an option for Urgency or use “is empty”.',
+        values: { field: 'Urgency' },
+      },
+    })
+    await setWorkflowStatus(id, 'paused')
+    await db.insert(attrs).values({ key: 'urgency', label: 'Urgency', fieldType: 'text' })
+    expect(await setWorkflowStatus(id, 'live')).not.toHaveProperty('resumeWarning')
+  })
+
+  it('keeps the workflow live if checking for a warning fails', async () => {
+    const id = await savedStep({
+      type: 'action',
+      action: { type: 'add_tag', tagId: 'needs-setup-tag' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    const walk = vi.spyOn(workflowGraph, 'possibleSuccessorIds').mockImplementationOnce(() => {
+      throw new Error('Could not read the graph')
+    })
+    try {
+      expect(await setWorkflowStatus(id, 'live')).not.toHaveProperty('resumeWarning')
+      expect((await getWorkflow(id))?.status).toBe('live')
+      await setWorkflowStatus(id, 'paused')
+      expect(await setWorkflowStatus(id, 'live')).toMatchObject({
+        resumeWarning: { choice: 'add_tag' },
+      })
+    } finally {
+      walk.mockRestore()
+    }
+  })
+
+  it('allows a paused workflow to resume even if it was paused as a draft', async () => {
+    const id = await savedStep({
+      type: 'action',
+      action: { type: 'add_tag', tagId: 'needs-setup-tag' },
+    })
+    await setWorkflowStatus(id, 'paused')
+    await expect(setWorkflowStatus(id, 'live')).resolves.toMatchObject({ status: 'live' })
+  })
 
   it('creates with graph/settings defaults and reads back', async () => {
     const wf = await createWorkflow({

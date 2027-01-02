@@ -23,7 +23,10 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 
+import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { workflowEffectiveness, listWorkflowRuns, workflowRunTimeline } from '../workflow-reporting'
+
+const viewer = boundedServiceActor(new Set())
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -204,7 +207,7 @@ describe.skipIf(!fixture.available)('listWorkflowRuns (real DB, rolled back)', (
       .values({ workflowId: wf.id, conversationId: null, state: 'waiting', startedAt: newer })
       .returning()
 
-    const rows = await listWorkflowRuns(wf.id)
+    const rows = await listWorkflowRuns(wf.id, viewer)
     expect(rows.map((r) => r.id)).toEqual([run2.id, run1.id]) // newest first
     expect(rows[1]).toEqual({
       id: run1.id,
@@ -212,8 +215,46 @@ describe.skipIf(!fixture.available)('listWorkflowRuns (real DB, rolled back)', (
       startedAt: older,
       endedAt: new Date('2026-01-05T10:05:00Z'),
       conversationId,
+      ticketId: null,
+      lastIssue: null,
     })
     expect(rows[0]).toMatchObject({ id: run2.id, state: 'waiting', endedAt: null })
+  })
+
+  it('flags failed actions and uncertain stops, even when a later step completes', async () => {
+    const wf = await seedWorkflow()
+    const cases = [
+      ['interrupted', 'interrupted', false],
+      ['interrupted', 'swept_expired', false],
+      ['waiting', 'swept_rescheduled', false],
+      ['interrupted', 'swept_stale', true],
+      ['interrupted', 'resume_failed_after_side_effects', true],
+      ['done', 'action_failed:add_note', true],
+      ['interrupted', 'action_outcome_unknown:send_webhook', true],
+      ['interrupted', 'rating_job_unavailable', true],
+      ['waiting', 'reminder_review_required', true, 'held', 'reply_order_unknown'],
+      ['running', 'reminder_review_required', true, 'verify_trigger', 'unknown_trigger'],
+      ['waiting', 'reminder_review_required', false, 'unnecessary'],
+      ['interrupted', 'reminder_review_required', false, 'held', 'reply_order_unknown'],
+    ] as const
+    const expected = new Map<string, string | null>()
+    for (const [state, kind, issue, reminderReview, reminderHoldReason] of cases) {
+      const [run] = await testDb
+        .insert(workflowRuns)
+        .values({ workflowId: wf.id, state, cursor: { reminderReview, reminderHoldReason } })
+        .returning()
+      const event = { runId: run.id, workflowId: wf.id }
+      await testDb
+        .insert(workflowRunEvents)
+        .values([
+          ...(state === 'done' ? [{ ...event, kind: 'action_failed:close', at: new Date(0) }] : []),
+          { ...event, kind },
+          ...(state === 'done' ? [{ ...event, kind: 'completed' }] : []),
+        ])
+      expected.set(run.id, issue ? kind : null)
+    }
+    const rows = await listWorkflowRuns(wf.id, viewer)
+    expect(new Map(rows.map((run) => [run.id, run.lastIssue]))).toEqual(expected)
   })
 
   it("never returns another workflow's runs", async () => {
@@ -222,7 +263,7 @@ describe.skipIf(!fixture.available)('listWorkflowRuns (real DB, rolled back)', (
     await testDb.insert(workflowRuns).values({ workflowId: wf1.id, state: 'done' })
     await testDb.insert(workflowRuns).values({ workflowId: wf2.id, state: 'done' })
 
-    const rows = await listWorkflowRuns(wf1.id)
+    const rows = await listWorkflowRuns(wf1.id, viewer)
     expect(rows).toHaveLength(1)
   })
 
@@ -231,12 +272,12 @@ describe.skipIf(!fixture.available)('listWorkflowRuns (real DB, rolled back)', (
     for (let i = 0; i < 5; i++) {
       await testDb.insert(workflowRuns).values({ workflowId: wf.id, state: 'done' })
     }
-    expect(await listWorkflowRuns(wf.id, 3)).toHaveLength(3)
+    expect(await listWorkflowRuns(wf.id, viewer, 3)).toHaveLength(3)
   })
 
   it('returns an empty array for a workflow with no runs', async () => {
     const wf = await seedWorkflow()
-    expect(await listWorkflowRuns(wf.id)).toEqual([])
+    expect(await listWorkflowRuns(wf.id, viewer)).toEqual([])
   })
 })
 

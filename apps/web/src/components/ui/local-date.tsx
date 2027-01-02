@@ -49,6 +49,14 @@ export const DAY_WITH_YEAR: Intl.DateTimeFormatOptions = {
   day: 'numeric',
 }
 
+/** One moment with its zone, "Oct 1, 2026, 3:04 PM GMT+1": the value of a date and time field. */
+export const MOMENT_WITH_ZONE: Intl.DateTimeFormatOptions = {
+  ...DAY_WITH_YEAR,
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+}
+
 export type DateInput = Date | string | number
 
 /**
@@ -124,7 +132,7 @@ const subscribe = () => () => {}
  * anything that mounts later. The router exports the same hook; this copy
  * keeps the primitive free of the router, which many tests mock wholesale.
  */
-function useHydrated(): boolean {
+export function useHydrated(): boolean {
   return useSyncExternalStore(
     subscribe,
     () => true,

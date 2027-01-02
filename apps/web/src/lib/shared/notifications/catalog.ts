@@ -90,6 +90,12 @@ export const NOTIFICATION_CATALOG: readonly NotificationTypeMeta[] = [
   },
   // Support
   {
+    type: 'workflow_notification',
+    label: 'Workflow notification',
+    group: 'support',
+    surfaces: ['admin'],
+  },
+  {
     type: 'chat_message',
     label: 'New message',
     description: 'A new message arrives in a conversation you follow',

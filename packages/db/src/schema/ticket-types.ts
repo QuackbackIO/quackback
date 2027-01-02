@@ -40,11 +40,14 @@ import { TICKET_TYPES } from '../types'
 export interface TicketTypeField {
   key: string
   label: string
-  type: 'text' | 'long_text' | 'number' | 'select' | 'date' | 'checkbox'
+  type: 'text' | 'long_text' | 'number' | 'select' | 'date' | 'date_time' | 'checkbox'
   required: boolean
   visibleToCustomer: boolean
   order: number
   options?: string[]
+  optionAliases?: Record<string, string>
+  /** Set when the field is archived. Its answers and its key are kept. */
+  archivedAt?: string
 }
 
 export const ticketTypes = pgTable(

@@ -220,6 +220,8 @@ export interface ConversationMessageDTO {
    *  pre-existing DTO fixtures across the codebase don't all need updating in
    *  this server-only slice; toMessageDTO always sets it explicitly. */
   block?: WorkflowBlockPayload | null
+  /** A visitor already answered this survey, but its reply is no longer visible. */
+  surveyAnswered?: true
   /** The structured reply this message carries when it answers a block. Null
    *  for an ordinary message (including a degraded free-text reply). Same
    *  optionality rationale as `block`. */
@@ -464,6 +466,13 @@ export type AssistantActivityStatus = 'thinking' | 'searching_kb' | 'reviewing_c
 export type AssistantInvolvementOutcome =
   'active' | 'handed_off' | 'resolved_confirmed' | 'resolved_assumed' | 'abandoned'
 
+// The registry saves this name on the first handoff. Until then the
+// workflow editor and publication check use the same default.
+export const HANDOFF_REASON_ATTRIBUTE = {
+  key: 'assistant_escalation_reason',
+  label: 'Escalation reason',
+} as const
+
 /** Short, teammate-facing phrasing for why Quackback AI handed off (keys mirror the db
  *  ASSISTANT_HANDOFF_REASONS). Single source for the escalation note + the agent
  *  detail panel; callers fall back to the raw key for any unknown reason. */
@@ -506,8 +515,8 @@ export interface ConversationAssistantActivity {
  * (applyTicketThreadEvent, events-reducer.ts). `ticket_message_updated` carries
  * a body edit to a message shown in the ticket thread (ticket-parented, or
  * conversation-parented on a linked pair); reactions and flags on ticket
- * messages still do not broadcast. There is no `ticket_message_deleted` (no
- * delete-ticket-message feature exists yet).
+ * messages still do not broadcast. A paired conversation's `message_deleted`
+ * also reaches the ticket thread, addressed by ticket id.
  *
  * `ticket: TicketDTO` on `ticket_updated` mirrors `conversation: ConversationDTO`
  * on `conversation`: one push refreshes both the list row and an open detail
@@ -519,6 +528,7 @@ export interface ConversationAssistantActivity {
 export type TicketStreamEvent =
   | { kind: 'ticket_message'; ticketId: TicketId; message: ConversationMessageDTO }
   | { kind: 'ticket_message_updated'; ticketId: TicketId; message: ConversationMessageDTO }
+  | { kind: 'message_deleted'; ticketId: TicketId; messageId: ConversationMessageId }
   | { kind: 'ticket_updated'; ticket: TicketDTO }
   | { kind: 'ticket_read'; ticketId: TicketId; side: MessageSenderType; at: string }
 

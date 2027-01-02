@@ -294,7 +294,7 @@ describe('ticket watchers hear only about tickets in their scope', () => {
       data: {
         ticket: ticketRef(id),
         messageId: MESSAGE_ID,
-        content: 'Fix is queued.',
+        content: 'x'.repeat(136) + '🦆 more',
         attachments: null,
         senderType: 'agent',
         title: 'Cannot log in',
@@ -302,6 +302,7 @@ describe('ticket watchers hear only about tickets in their scope', () => {
         requesterPrincipalId: w.requester.id,
       },
     } as EventData)
+    expect(target?.config.preview).toBe('x'.repeat(136) + '🦆...')
     expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.onTeam.id, w.requester.id))
   })
 
@@ -341,11 +342,12 @@ describe('ticket watchers hear only about tickets in their scope', () => {
       data: {
         ticket: ticketRef(id),
         messageId: MESSAGE_ID,
-        content: 'Internal',
+        content: 'x'.repeat(136) + '🦆 more',
         title: 'Cannot log in',
         authorName: 'S',
       },
     } as unknown as EventData)
+    expect(target?.config.preview).toBe('x'.repeat(136) + '🦆...')
     expect(recipientsOf(target)).toEqual(sorted(w.manager.id, w.onTeam.id))
   })
 
@@ -789,7 +791,7 @@ describe('new-message bell and email', () => {
           id: 'conversation_message_1',
           conversationId,
           senderType: 'visitor',
-          content: 'Hello',
+          content: 'x'.repeat(136) + '🦆 more',
           authorName: 'Visitor',
         },
         conversation: {
@@ -819,6 +821,7 @@ describe('new-message bell and email', () => {
     const target = await getMessageCreatedTargets(
       messageCreated(conversation.id as ConversationId, to)
     )
+    expect(target?.config.preview).toBe('x'.repeat(136) + '🦆...')
     expect(within(w, recipientsOf(target))).toEqual(sorted(w.manager.id, w.actor.id, w.onTeam.id))
   })
 

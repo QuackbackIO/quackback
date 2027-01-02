@@ -114,6 +114,15 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     group: 'support',
   },
   {
+    key: 'workflow-notification',
+    name: {
+      id: 'admin.settings.workspace.email.rows.workflowNotification',
+      defaultMessage: 'Workflow notification',
+    },
+    purposes: ['support.workflow_notification'],
+    group: 'support',
+  },
+  {
     key: 'note-mention',
     name: { id: 'admin.settings.workspace.email.rows.noteMention', defaultMessage: 'Note mention' },
     purposes: ['support.note_mention'],
@@ -156,6 +165,15 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
       defaultMessage: 'When your team replies in a chat the customer has left',
     },
     purposes: ['support.offline_reply'],
+    group: 'support',
+  },
+  {
+    key: 'workflow-message',
+    name: {
+      id: 'admin.settings.workspace.email.rows.workflowMessages',
+      defaultMessage: 'Workflow messages',
+    },
+    purposes: ['support.workflow_message'],
     group: 'support',
   },
   {
@@ -608,6 +626,10 @@ const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly MessageDescriptor[]
   'status.down_alert': [CHOICE_WORDS.downAlert, CHOICE_WORDS.certificateExpiring],
   'tickets.resolved': [CHOICE_WORDS.customer],
   'tickets.resolved_watching': [CHOICE_WORDS.team],
+  'support.workflow_message': [
+    { id: 'admin.shell.settingsNav.channelsMessenger', defaultMessage: 'Messenger' },
+    { id: 'admin.shell.settingsNav.channelsEmail', defaultMessage: 'Email' },
+  ],
   'support.team_reply': [CHOICE_WORDS.conversation, CHOICE_WORDS.ticket],
   'tickets.assigned': [CHOICE_WORDS.toTeammate, CHOICE_WORDS.toTeam],
 }

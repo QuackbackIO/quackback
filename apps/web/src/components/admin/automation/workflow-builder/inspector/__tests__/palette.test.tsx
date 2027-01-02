@@ -113,8 +113,10 @@ describe('StepPalette', () => {
     expect(screen.queryByText('Post the incident')).not.toBeInTheDocument()
     expect(screen.queryByText('Snooze the incident')).not.toBeInTheDocument()
     cleanup()
-    render(<StepPalette onInsert={vi.fn()} triggerType="conversation.created" />)
-    expect(screen.queryByText('Notify teammates')).not.toBeInTheDocument()
+    const onInsert = vi.fn()
+    render(<StepPalette onInsert={onInsert} triggerType="conversation.created" />)
+    fireEvent.click(screen.getByText('Notify teammates'))
+    expect(onInsert).toHaveBeenLastCalledWith('action', 'notify_teammates')
     expect(screen.getByText('Set priority')).toBeInTheDocument()
   })
 

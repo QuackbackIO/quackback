@@ -17,6 +17,28 @@ beforeEach(() => {
   calls.listInboxItems.mockResolvedValue({ items: [], cursor: null })
 })
 describe('inbox selection', () => {
+  it('returns only the documented parts of a linked ticket', async () => {
+    const linkedTicket = {
+      id: createId('ticket'),
+      number: 7,
+      title: 'Linked',
+      statusName: 'New',
+      statusCategory: 'open',
+    }
+    calls.listInboxItems.mockResolvedValue({
+      items: [
+        {
+          kind: 'conversation',
+          conversation: { id: createId('conversation') },
+          linkedTicket: { ...linkedTicket, ticketTypeId: createId('ticket_type') },
+        },
+      ],
+      cursor: null,
+    })
+    const page = await listInbox(auth, url(''))
+    expect(JSON.stringify(page)).toContain(JSON.stringify(linkedTicket))
+    expect(JSON.stringify(page)).not.toContain('ticketTypeId')
+  })
   it('forwards a valid cursor without changing its two positions', async () => {
     const cursor = encode({ c: createId('conversation'), t: createId('ticket'), cm: 1, tm: 2 })
     await listInbox(auth, url('cursor=' + cursor))
@@ -100,4 +122,10 @@ describe('saved post views', () => {
       })
     }
   )
+})
+
+it('keeps the legacy cursor length limit for ordinary sorts', async () => {
+  await expect(listInbox(auth, url('cursor=' + 'x'.repeat(1025)))).rejects.toMatchObject({
+    code: 'VALIDATION_ERROR',
+  })
 })

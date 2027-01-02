@@ -16,13 +16,14 @@
  * from 'pending' to 'chosen' mid-interaction (the rating tap's own SSE echo
  * lands while the visitor is still filling out the optional comment).
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { CSAT_FACES } from '@/lib/shared/db-types'
 import { CsatFacePicker } from './csat-face-picker'
 import type { WorkflowBlockPayload } from '@/lib/shared/db-types'
 import type { BlockState } from './conversation-rows'
 import { Input } from '@/components/ui/input'
+import { MOMENT_WITH_ZONE, useLocalDateFormatter } from '@/components/ui/local-date'
 import {
   Select,
   SelectContent,
@@ -30,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { savedMoment } from '@/lib/shared/moment'
 import { cn } from '@/lib/shared/utils'
 import { resolveReplyTime, type ReplyTime } from '@/lib/shared/widget/reply-time'
 import { captionOnlineMessages } from './reply-time-messages'
@@ -92,6 +94,8 @@ export function BlockButtonsRow({
   )
 }
 
+const DateTimeInput = lazy(() => import('@/components/ui/date-time-input'))
+
 /** Inline validation for a `collect` block's single field, per its
  *  `fieldType`. Returns the error message key, or null when valid. */
 function validateCollect(
@@ -101,6 +105,8 @@ function validateCollect(
   const trimmed = raw.trim()
   if (!trimmed) return block.required ? 'required' : null
   if (block.fieldType === 'number' && Number.isNaN(Number(trimmed))) return 'number'
+  // Half typed, so not answered yet.
+  if (block.fieldType === 'date_time' && !savedMoment(trimmed)) return 'required'
   return null
 }
 
@@ -145,6 +151,7 @@ export function BlockCollectField({
   onSubmit: (value: string, displayText: string) => void
 }) {
   const intl = useIntl()
+  const formatDate = useLocalDateFormatter()
   const [value, setValue] = useState('')
   const [error, setError] = useState<'required' | 'number' | null>(null)
 
@@ -167,6 +174,8 @@ export function BlockCollectField({
     if (block.fieldType === 'select') {
       const option = block.options?.find((o) => o.id === value)
       onSubmit(value, option?.label ?? value)
+    } else if (block.fieldType === 'date_time') {
+      onSubmit(value, formatDate(value, MOMENT_WITH_ZONE))
     } else {
       onSubmit(value.trim(), value.trim())
     }
@@ -213,6 +222,25 @@ export function BlockCollectField({
               ))}
             </SelectContent>
           </Select>
+        ) : block.fieldType === 'date_time' ? (
+          <Suspense fallback={<div className="h-9 flex-1" />}>
+            <DateTimeInput
+              value={value}
+              partial="?"
+              disabled={inert || submitting}
+              onChange={(moment) => {
+                setValue(moment)
+                setError(null)
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                if (e.currentTarget.validity.badInput) setError('required')
+                else submit()
+              }}
+              aria-invalid={!!error}
+              className="h-9 min-w-0 flex-1"
+            />
+          </Suspense>
         ) : (
           <Input
             type={
@@ -265,6 +293,7 @@ function WriteOnceExplainer() {
  * conversation is open (a rating only counts once it is closed), or failed.
  */
 export type CsatSubmitOutcome = 'recorded' | 'refused' | 'failed'
+export type CsatRateOutcome = CsatSubmitOutcome | 'removed' | { rating: number }
 
 /**
  * Five-emoji CSAT row. The in-session interaction phase ('ask' -> 'sending'
@@ -296,19 +325,18 @@ export function BlockCsatRow({
   /** Whether the conversation is closed now: a refusal line from while it was
    *  open goes away once it closes, since a tap then counts. */
   closed: boolean
-  onRate: (rating: number) => Promise<CsatSubmitOutcome>
-  /** `rating` is the face the visitor picked earlier THIS session (tracked
-   *  locally — `row.message` for a csat block is the prompt itself, never
-   *  the visitor's reply, so the call site has no other way to know it). */
+  onRate: (rating: number) => Promise<CsatRateOutcome>
+  /** Use the saved face even when another device answered first. */
   onComment: (rating: number, comment: string) => Promise<CsatSubmitOutcome>
 }) {
   const intl = useIntl()
   const [pickedRating, setPickedRating] = useState<number | null>(null)
-  const [phase, setPhase] = useState<'ask' | 'sending' | 'rated' | 'done'>('ask')
+  const [phase, setPhase] = useState<'ask' | 'sending' | 'rated' | 'done' | 'removed'>('ask')
   const [refused, setRefused] = useState(false)
   const showRefusal = refused && !closed
   const [comment, setComment] = useState('')
 
+  if (phase === 'removed') return null
   if (phase === 'ask' && (state === 'chosen' || state === 'superseded')) {
     return state === 'superseded' ? (
       <div className="mt-1.5 flex max-w-[85%] justify-start gap-1 opacity-45 grayscale" aria-hidden>
@@ -322,11 +350,15 @@ export function BlockCsatRow({
   }
 
   const rate = (rating: number) => {
-    setPickedRating(rating)
     setRefused(false)
     setPhase('sending')
     void onRate(rating).then((outcome) => {
-      if (outcome === 'recorded') {
+      if (outcome === 'removed') {
+        setPhase('removed')
+        return
+      }
+      if (outcome === 'recorded' || typeof outcome === 'object') {
+        setPickedRating(outcome === 'recorded' ? rating : outcome.rating)
         setPhase('rated')
         return
       }

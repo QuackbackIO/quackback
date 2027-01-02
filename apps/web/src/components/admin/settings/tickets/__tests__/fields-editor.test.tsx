@@ -4,6 +4,18 @@ import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderInEnglish as render } from '@/test/english-intl'
 import { FieldsEditor } from '../fields-editor'
 import type { TicketFormField } from '@/lib/shared/tickets'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+
+const ticketFieldUsageFn = vi.hoisted(() =>
+  vi.fn(async () => ({
+    views: ['Orders'],
+    hiddenViews: 0,
+    workflows: [],
+    hiddenWorkflows: 0,
+    live: 0,
+  }))
+)
+vi.mock('@/lib/server/functions/ticket-types', () => ({ ticketFieldUsageFn }))
 
 const FIELD: TicketFormField = {
   key: 'order_number',
@@ -35,5 +47,41 @@ describe('FieldsEditor delete', () => {
     fireEvent.click(screen.getByTitle('Delete field'))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('FieldsEditor archive', () => {
+  function edit(fields: TicketFormField[], onChange = vi.fn()) {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FieldsEditor
+          category="customer"
+          typeId="ticket_type_1"
+          originalFields={[FIELD]}
+          fields={fields}
+          onChange={onChange}
+        />
+      </QueryClientProvider>
+    )
+    return onChange
+  }
+
+  it('archives a saved field after showing what uses it', async () => {
+    const onChange = edit([FIELD])
+    fireEvent.click(screen.getByTitle('Archive field'))
+    expect(await screen.findByText('Orders')).toBeTruthy()
+    expect(ticketFieldUsageFn).toHaveBeenCalledWith({
+      data: { id: 'ticket_type_1', key: 'order_number' },
+    })
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Archive field' }))
+    expect(onChange).toHaveBeenCalledWith([])
+  })
+
+  it('lists an archived field and restores it', () => {
+    const onChange = edit([])
+    expect(screen.getByText('Archived')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(onChange).toHaveBeenCalledWith([FIELD])
   })
 })

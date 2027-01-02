@@ -28,6 +28,10 @@ const emit = vi.hoisted(() => ({
 }))
 vi.mock('../conversation.webhooks', () => emit)
 
+vi.mock('@/lib/server/domains/tickets/pair-thread.service', () => ({
+  resolvePairTicketIdForConversation: async () => null,
+}))
+
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationEvent: (...a: unknown[]) => publishConversationEvent(...a),
   publishAgentConversationEvent: (...a: unknown[]) => publishAgentConversationEvent(...a),
@@ -64,6 +68,7 @@ vi.mock('@/lib/server/db', () => {
     c.from = (t: { __name?: string }) => chain(t?.__name ?? label)
     c.set = () => c
     c.where = () => c
+    c.for = async () => [conversationRow]
     // An update's returning: the one row the delete changed.
     c.returning = async () => (messageRow ? [{ id: messageRow.id }] : [])
     c.limit = async () =>

@@ -22,6 +22,12 @@
  * string (5 vs "5") matches; any other cross-type compare (e.g. a boolean
  * against the string "true") stays strict.
  */
+import {
+  attributeDay,
+  dateTarget,
+  isDateOperator,
+  type DateOperator,
+} from '../conversation/date-rules'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 
 /** The resolved snapshot conditions read. Optional branches are absent when the
@@ -29,14 +35,15 @@ import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
  *  simply doesn't match). */
 export interface ConditionContext {
   conversation: {
-    status: string
-    channel: string
+    /** Null, with the channel and tags, for a ticket that has no conversation. */
+    status: string | null
+    channel: string | null
     /** Original configured recipient of a new inbound email. */
     inboundAddress?: string | null
     priority: string
     /** Minutes the customer has been waiting on a reply; null = nobody waiting. */
     waitingMinutes: number | null
-    tagIds: string[]
+    tagIds: string[] | null
     /** The team the conversation is assigned to, or null when unassigned. */
     assignedTeamId: string | null
     /** The assignee when the event was evaluated, for guarded writes. */
@@ -50,6 +57,7 @@ export interface ConditionContext {
      *  doesn't need a second query to learn it. */
     visitorPrincipalId?: string | null
   }
+  ticketNewValue?: string | null
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
   /** Outcomes for just the initiating message's leaves in the pinned graph. */
   messageMatches?: ReadonlyMap<ConditionLeaf, boolean>
@@ -96,6 +104,10 @@ export interface ConditionContext {
   ticket?: { typeId: string | null } | null
   /** Whether the workspace is within office hours at evaluation time. */
   officeHours?: boolean | null
+  today?: string
+  dateAttributeKeys?: string[]
+  /** The office hours day of each date and time attribute, by key. */
+  momentDays?: Record<string, string>
   /** The conversation's last CSAT rating (1-5), or null. */
   csatRating?: number | null
   /** The customer's structured reply, threaded in ONLY when resuming a run
@@ -127,6 +139,7 @@ export type BlockAnswer =
   | { kind: 'csat'; rating: number; comment?: string }
 
 export type ConditionOperator =
+  | DateOperator
   | 'eq'
   | 'neq'
   | 'contains'
@@ -197,6 +210,7 @@ export const CONDITION_FIELDS = [
   'person.locale',
   'person.plan',
   'ticket.type',
+  'ticket.new_value',
   'office_hours',
   'csat.rating',
 ] as const
@@ -277,6 +291,8 @@ function resolveField(field: string, ctx: ConditionContext): unknown {
       return ctx.person?.locale ?? null
     case 'person.plan':
       return ctx.person?.plan ?? null
+    case 'ticket.new_value':
+      return ctx.ticketNewValue
     // The workspace-defined ticket type (ticket_types.id), not the coarse
     // category axis. No paired ticket, and a ticket predating the type
     // registry, both resolve null — one unresolved subject either way, so
@@ -339,7 +355,11 @@ function looseEq(actual: unknown, value: unknown): boolean {
  * undefined) can never make a negative condition fire. A resolved-but-empty
  * subject (`''`, `[]`) is NOT unresolved and is compared normally.
  */
-function applyOp(actual: unknown, op: ConditionOperator, value: unknown): boolean {
+function applyOp(
+  actual: unknown,
+  op: Exclude<ConditionOperator, DateOperator>,
+  value: unknown
+): boolean {
   const unresolved = isUnresolved(actual)
   switch (op) {
     case 'eq':
@@ -407,6 +427,24 @@ function applyOp(actual: unknown, op: ConditionOperator, value: unknown): boolea
  */
 export function evaluateCondition(cond: WorkflowCondition, ctx: ConditionContext): boolean {
   if ('field' in cond) {
+    if (isDateOperator(cond.op)) {
+      if (!cond.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return false
+      const key = cond.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
+      if (ctx.dateAttributeKeys && !ctx.dateAttributeKeys.includes(key)) return false
+      const day = ctx.momentDays?.[key] ?? attributeDay(resolveField(cond.field, ctx))
+      const target = dateTarget(cond.op, cond.value, ctx.today)
+      if (!day || !target) return false
+      switch (cond.op) {
+        case 'before':
+          return day < target
+        case 'after':
+          return day > target
+        case 'on':
+          return day === target
+        case 'in_next_days':
+          return !!ctx.today && day >= ctx.today && day < target
+      }
+    }
     return (
       ctx.messageMatches?.get(cond) ?? applyOp(resolveField(cond.field, ctx), cond.op, cond.value)
     )

@@ -1,6 +1,6 @@
 /**
  * Support-platform ticket tools: read the ticket list + a single ticket with its
- * thread, and write (open a ticket, reply, add an internal note). Team-only
+ * thread, and write (open a ticket, set a field, reply, add an internal note). Team-only
  * agent surfaces gated on the chat scopes — tickets share the conversation
  * scopes (see api-key-scopes): reads need read:chat, writes need write:chat.
  * Status changes + assignment need an id-discovery tool first; a later slice.
@@ -18,6 +18,8 @@ import type {
 } from '@/lib/server/db'
 import type { TicketSort } from '@/lib/server/domains/tickets/ticket.types'
 import type { McpAuthContext } from '../types'
+import { attributeValueSchema } from '@/lib/shared/schemas/inbox-bulk'
+import { ticketFieldValuesSchema } from '@/lib/server/domains/api/support-attributes-contract'
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { getBaseUrl } from '@/lib/server/config'
 import { markdownToTiptapJson, contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
@@ -156,7 +158,7 @@ Examples:
     name: 'get_ticket',
     title: 'Get ticket',
     permissions: [PERMISSIONS.TICKET_VIEW],
-    description: `Get a ticket and its most recent thread messages, oldest-first. For a conversation-linked customer ticket the thread is the pair's shared thread (the conversation's messages plus the ticket's own legacy/internal rows). Set includeInternal to also return internal teammate notes and assignment notices, which customers never see.
+    description: `Get a ticket and its most recent thread messages, oldest-first. For a conversation-linked customer ticket the thread is the pair's shared thread (the conversation's messages plus the ticket's own legacy/internal rows). Set includeInternal to also return internal teammate notes and assignment notices, which customers never see. ticket.fields lists the ticket's fields with their values and options; change one with set_ticket_field. ticket.dueAt is deprecated and never set: use a date in ticket.fields.
 
 Example: get_ticket({ ticketId: "ticket_01abc...", includeInternal: true })`,
     schema: {
@@ -177,6 +179,7 @@ Example: get_ticket({ ticketId: "ticket_01abc...", includeInternal: true })`,
     handler: async (args) => {
       const { assertTicketVisible } = await import('@/lib/server/domains/tickets/ticket.service')
       const { ticketRowToDTO } = await import('@/lib/server/domains/tickets/ticket.dto')
+      const { listTicketFields } = await import('@/lib/server/domains/tickets/ticket-field-list')
       const { listTicketMessages } =
         await import('@/lib/server/domains/tickets/ticket-message.service')
       const ticketId = args.ticketId as TicketId
@@ -185,8 +188,8 @@ Example: get_ticket({ ticketId: "ticket_01abc...", includeInternal: true })`,
       // its thread or internal notes. Checked once; the DTO and the thread
       // then load together.
       const row = await assertTicketVisible(ticketId, mcpAgentActor(auth))
-      const [dto, page] = await Promise.all([
-        ticketRowToDTO(row),
+      const [{ dto, fields }, page] = await Promise.all([
+        ticketRowToDTO(row).then(async (dto) => ({ dto, fields: await listTicketFields(dto) })),
         listTicketMessages(ticketId, {
           before: args.cursor,
           includeInternal: args.includeInternal ?? false,
@@ -215,6 +218,7 @@ Example: get_ticket({ ticketId: "ticket_01abc...", includeInternal: true })`,
           createdAt: dto.createdAt,
           updatedAt: dto.updatedAt,
           reopenedCount: dto.reopenedCount,
+          fields,
         },
         messages: page.messages.map((m) => ({
           id: m.id,
@@ -245,6 +249,7 @@ Example: get_ticket({ ticketId: "ticket_01abc...", includeInternal: true })`,
     priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent'
     requesterPrincipalId?: string
     companyId?: string
+    fieldValues?: z.infer<typeof ticketFieldValuesSchema>
   }>(server, auth, {
     name: 'create_ticket',
     title: 'Create ticket',
@@ -273,6 +278,9 @@ Example: create_ticket({ type: "customer", title: "Refund not received", descrip
         .optional()
         .describe('The requester principal TypeID (optional)'),
       companyId: z.string().optional().describe('Associated company TypeID (optional)'),
+      fieldValues: ticketFieldValuesSchema
+        .optional()
+        .describe("Answers to the ticket type's fields by key. Needs ticketTypeId"),
     },
     annotations: WRITE,
     scope: 'write:chat',
@@ -295,6 +303,7 @@ Example: create_ticket({ type: "customer", title: "Refund not received", descrip
           priority: args.priority,
           requesterPrincipalId: args.requesterPrincipalId as PrincipalId | undefined,
           companyId: args.companyId as CompanyId | undefined,
+          fieldValues: args.fieldValues,
           // CONVERGENCE PHASE 1b: a customer-intake path — a CUSTOMER ticket
           // created WITH a requester gets its backing conversation + link in
           // the same transaction (createTicketCore's doc carries the
@@ -313,6 +322,41 @@ Example: create_ticket({ type: "customer", title: "Refund not received", descrip
         stage: dto.stage.slot,
         priority: dto.priority,
       })
+    },
+  })
+
+  registerTool<{
+    ticketId: string
+    kind: 'field' | 'attribute'
+    key: string
+    value: z.infer<typeof attributeValueSchema>
+  }>(server, auth, {
+    name: 'set_ticket_field',
+    title: 'Set ticket field',
+    permissions: [PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_SET_STATUS],
+    description: `Set or clear one field on a ticket. get_ticket lists the fields in ticket.fields.
+
+Example: set_ticket_field({ ticketId: "ticket_01abc...", kind: "field", key: "severity", value: "High" })`,
+    schema: {
+      ticketId: z.string().describe('Ticket TypeID'),
+      kind: z.enum(['field', 'attribute']).describe("The field's kind in ticket.fields"),
+      key: z.string().min(1).max(64).describe("The field's key"),
+      value: attributeValueSchema.describe(
+        'New value: an option id for a select, a list of them for a multi_select, YYYY-MM-DD for a date, YYYY-MM-DDTHH:mm with Z or an offset such as +02:00 for a date_time, null to clear'
+      ),
+    },
+    annotations: WRITE,
+    scope: 'write:chat',
+    teamOnly: true,
+    handler: async ({ ticketId, kind, key, value }) => {
+      const { setTicketField } = await import('@/lib/server/domains/tickets/ticket-field.service')
+      // The service answers NotFound for a ticket outside the caller's scope.
+      await setTicketField(
+        ticketId as TicketId,
+        { kind: kind === 'field' ? kind : undefined, key, value },
+        mcpAgentActor(auth)
+      )
+      return jsonResult({ ticketId, kind, key, value })
     },
   })
 

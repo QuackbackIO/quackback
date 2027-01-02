@@ -125,7 +125,7 @@ export function computeBlockStates(
     const csatOnClosed = m.block.kind === 'csat' && conversationClosed
     const predatesLastClose = m.block.kind !== 'csat' && (!hasCloseSignal || i < lastCloseIndex)
     const after = csatOnClosed ? Math.max(i, lastCloseIndex) : i
-    if (replyTargets.has(id)) {
+    if (replyTargets.has(id) || (m.block.kind === 'csat' && m.surveyAnswered)) {
       states.set(id, 'chosen')
     } else if (
       suffixVisitor[after] ||

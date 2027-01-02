@@ -1,7 +1,7 @@
 /**
  * The REST API for conversations (/api/v1/conversations), its keys and its
  * refusals, and which key's changes start workflows. Journeys API-01..24,
- * API-43..51 and ACC-22..24.
+ * API-43..51, API-93, API-99, API-100 and ACC-22..24.
  *
  * Every key is made per test (support/api-client.ts), and every request
  * context carries its own client address, so the per-address rate limit never
@@ -32,8 +32,10 @@ import { apiAs as sessionApiAs, withLiveWorkflow, workflowRuns } from '../../sup
 import {
   conversationForMessage,
   conversationTypeId,
+  mailsMatching,
   seedCustomer as seedKnownCustomer,
   sendColdMail,
+  waitForMailMatching,
 } from '../../support/email-journeys'
 
 // Well-formed ids that exist nowhere.
@@ -194,13 +196,18 @@ test.describe('REST conversations: reads', () => {
         [open.conversationId, snoozed.conversationId].sort()
       )
 
-      // Pinned: the query value is not validated; a bogus status answers this.
-      const bogus = await api.get(
-        `/api/v1/conversations?assignedAgentPrincipalId=${agent.principalId}&status=bogus`
-      )
-      test.info().annotations.push({ type: 'status=bogus', description: String(bogus.status()) })
-      expect([200, 400, 500]).toContain(bogus.status())
-      if (bogus.status() === 200) expect((await bogus.json()).data).toEqual([])
+      for (const filter of ['status', 'priority']) {
+        const bogus = await expectJson(
+          await api.get(
+            `/api/v1/conversations?assignedAgentPrincipalId=${agent.principalId}&${filter}=bogus`
+          ),
+          400
+        )
+        expect(bogus.error).toEqual({
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid conversation status or priority.',
+        })
+      }
       await api.dispose()
     }
   )
@@ -369,6 +376,25 @@ test.describe('REST conversations: reads', () => {
   )
 })
 
+// Ticket replies also fan out to watchers. Check the event count and wait for
+// both dispatch and delivery before counting copies in the customer's mailbox.
+async function waitForReplyDispatch(id: string, via: 'conversation' | 'ticket') {
+  const types = via === 'ticket' ? ['message.created', 'ticket.replied'] : ['message.created']
+  await expect
+    .poll(
+      () => supportDb()`SELECT e.type, d.status,
+          (SELECT count(*)::int FROM job_queue j WHERE j.queue = 'events'
+           AND j.payload#>>'{event,id}' = e.event_id AND j.status <> 'succeeded') AS unfinished
+        FROM events e LEFT JOIN job_queue d ON d.queue = 'event-dispatch'
+          AND d.payload->>'eventId' = e.event_id
+        WHERE (e.type = 'message.created' AND e.payload#>>'{message,id}' = ${id})
+           OR (e.type = 'ticket.replied' AND e.payload->>'messageId' = ${id})
+        ORDER BY e.type`,
+      { timeout: 15_000 }
+    )
+    .toEqual(types.map((type) => ({ type, status: 'succeeded', unfinished: 0 })))
+}
+
 test.describe('REST conversations: writes', () => {
   test(
     'API-12 reply: 201 agent message, event recorded, stays unassigned, reopens a closed one',
@@ -410,6 +436,82 @@ test.describe('REST conversations: writes', () => {
       await api.dispose()
     }
   )
+
+  for (const via of ['conversation', 'ticket'] as const) {
+    test(
+      `API-99 overlapping ${via} replies send once per text with the same Idempotency-Key`,
+      { tag: '@core' },
+      async ({ request, playwright, baseURL, people, marker, customerEmail }) => {
+        const { key } = createKey({ creatorEmail: people.people.admin.email })
+        const api = await apiFor(playwright, baseURL, key)
+        try {
+          let thread: string
+          let conversationId: string
+          if (via === 'ticket') {
+            const customer = await seedCustomer(customerEmail)
+            const { data } = await expectJson(
+              await api.post('/api/v1/tickets', {
+                data: {
+                  title: `Export fails ${marker}`,
+                  requesterPrincipalId: customer.principalId,
+                },
+              }),
+              201
+            )
+            conversationId = (await backingConversationOf(data.id))!
+            thread = `/api/v1/tickets/${data.id}`
+          } else {
+            const opened = await emailConversation(request, customerEmail, marker)
+            conversationId = opened.conversationId
+            thread = `/api/v1/conversations/${conversationId}`
+          }
+          const send = async (content: string) => {
+            const res = await api.post(`${thread}/reply`, {
+              data: { content },
+              headers: { 'Idempotency-Key': marker },
+            })
+            const { data } = await expectJson<{ data: { id: string; content: string } }>(res, 201)
+            expect(data.content).toBe(content)
+            return data.id
+          }
+          const original = `First answer ${marker}`
+          const changed = `Updated answer ${marker}`
+          const [first, retry] = await Promise.all([send(original), send(original)])
+          expect(retry).toBe(first)
+          await waitForReplyDispatch(first, via)
+          const firstMail = await waitForMailMatching({ to: customerEmail, body: original })
+          const answers = { to: customerEmail, body: `answer ${marker}` }
+          expect(await mailsMatching(answers)).toHaveLength(1)
+
+          const second = await send(changed)
+          expect(second).not.toBe(first)
+          await waitForReplyDispatch(second, via)
+          const secondMail = await waitForMailMatching({ to: customerEmail, body: changed })
+          // A follow-up email can quote the original answer. Count distinct letters.
+          expect(secondMail.ID).not.toBe(firstMail.ID)
+          expect((await mailsMatching(answers)).map((m) => m.ID).sort()).toEqual(
+            [firstMail.ID, secondMail.ID].sort()
+          )
+
+          for (const path of new Set([thread, `/api/v1/conversations/${conversationId}`])) {
+            const messages = await expectJson(await api.get(`${path}/messages`), 200)
+            const replies = messages.data.filter(
+              (m: { senderType: string }) => m.senderType === 'agent'
+            )
+            expect(replies).toHaveLength(2)
+            expect(replies).toEqual(
+              expect.arrayContaining([
+                expect.objectContaining({ id: first, content: original, isInternal: false }),
+                expect.objectContaining({ id: second, content: changed, isInternal: false }),
+              ])
+            )
+          }
+        } finally {
+          await api.dispose()
+        }
+      }
+    )
+  }
 
   test(
     'API-13 reply validation: 400 Invalid request body with field errors',
@@ -1061,6 +1163,24 @@ test.describe('REST keys and refusals', () => {
         fixture({ op, keyId: created.id })
         const body = await expectJson(await api.get('/api/v1/conversations?limit=1'), 401)
         expect(body.error).toEqual({ code: 'UNAUTHORIZED', message: UNAUTHORIZED_MESSAGE })
+        await api.dispose()
+      }
+    }
+  )
+
+  test(
+    'API-100 DELETE /me/key revokes the calling key immediately',
+    { tag: '@core' },
+    async ({ playwright, baseURL, people }) => {
+      const created = createKey({ creatorEmail: people.people.admin.email, scopes: ['read:chat'] })
+      const api = await apiFor(playwright, baseURL, created.key)
+      try {
+        await expectJson(await api.get('/api/v1/me'), 200)
+        const removed = await expectJson(await api.delete('/api/v1/me/key'), 200)
+        expect(removed.data).toEqual({ id: created.id, revoked: true })
+        const refused = await expectJson(await api.get('/api/v1/me'), 401)
+        expect(refused.error).toEqual({ code: 'UNAUTHORIZED', message: UNAUTHORIZED_MESSAGE })
+      } finally {
         await api.dispose()
       }
     }

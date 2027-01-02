@@ -18,6 +18,10 @@ vi.mock('@/lib/server/domains/tickets/ticket.service', () => ({
 vi.mock('@/lib/server/domains/tickets/ticket.dto', () => ({
   ticketRowToDTO: (...a: unknown[]) => mockRowToDTO(...a),
 }))
+// Covered on a real database in mcp/__tests__/ticket-fields.db.test.ts.
+vi.mock('@/lib/server/domains/tickets/ticket-field-list', () => ({
+  listTicketFields: async () => [],
+}))
 vi.mock('@/lib/server/domains/tickets/ticket-message.service', () => ({
   listTicketMessages: (...a: unknown[]) => mockListMessages(...a),
   sendTicketMessage: (...a: unknown[]) => mockSendMessage(...a),
@@ -97,6 +101,7 @@ describe('ticket MCP tools', () => {
       'link_ticket',
       'list_tickets',
       'reply_to_ticket',
+      'set_ticket_field',
       'unlink_ticket',
     ])
   })

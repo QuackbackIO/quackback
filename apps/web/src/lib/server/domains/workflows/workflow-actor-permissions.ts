@@ -45,3 +45,11 @@ export const TICKET_ACTION_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
   PERMISSIONS.TICKET_SET_STATUS,
   PERMISSIONS.TICKET_CREATE,
 ])
+
+/** What a run on a ticket with no conversation may do to that ticket: the
+ *  ticket form of the conversation steps above. */
+export const TICKET_RUN_PERMISSIONS: ReadonlySet<PermissionKey> = new Set([
+  PERMISSIONS.TICKET_SET_STATUS,
+  PERMISSIONS.TICKET_ASSIGN,
+  PERMISSIONS.TICKET_NOTE,
+])

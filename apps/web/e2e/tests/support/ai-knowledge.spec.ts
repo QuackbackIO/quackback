@@ -8,14 +8,25 @@
  *
  * Needs the AI agent's widget answers on, so it runs in the isolated job.
  */
-import type { Browser, Page } from '@playwright/test'
+import { fromUuid, toUuid } from '@quackback/ids'
+import type { Browser, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
+import {
+  restoreSettings,
+  snapshotSettings,
+  withSettings,
+  type SettingsSnapshot,
+} from '../../support/isolated-settings'
+import { hcLanguages, seedArticle, seedCollection } from '../../support/languages'
+import { seedConv } from '../../support/api-client'
+import { widgetTab } from '../../support/widget-portal'
 import { fakeAi } from '../../support/fake-ai-client'
 import {
   ISOLATED,
   ISOLATED_SKIP,
   enableAssistantRespond,
+  openInboxThread,
   widgetStartConversation,
 } from '../../support/automation'
 
@@ -88,8 +99,14 @@ async function uploadDocument(admin: Page, fileName: string, pdf: Buffer): Promi
 }
 
 test.describe('AI knowledge documents', { tag: '@isolated' }, () => {
+  let settings: SettingsSnapshot | undefined
   test.beforeAll(async () => {
-    if (ISOLATED) await enableAssistantRespond()
+    if (!ISOLATED) return
+    settings = await snapshotSettings(['widget_config'])
+    await enableAssistantRespond()
+  })
+  test.afterAll(async () => {
+    if (settings) await restoreSettings(settings)
   })
   test.beforeEach(() => {
     test.skip(!ISOLATED, ISOLATED_SKIP)
@@ -165,6 +182,128 @@ test.describe('AI knowledge documents', { tag: '@isolated' }, () => {
       // ...and nothing the Agent saw came from the Copilot-only document.
       const seen = await fakeAi.requests({ contains: marker, endpoint: 'chat' })
       expect(seen.filter((r) => r.text.includes('23 percent'))).toEqual([])
+    }
+  )
+
+  test(
+    'KB-02 numbered sources in an Agent answer open the articles they cite',
+    { tag: '@core' },
+    async ({ page, asPerson, marker }) => {
+      await withSettings(hcLanguages({}), async () => {
+        // Open another thread first, then use the same inbox to check the
+        // Agent's saved reply and its sources in the new conversation.
+        const admin = await asPerson('admin')
+        const prior = await seedConv(`Delivery times ${marker}`)
+        await openInboxThread(admin, prior.conversationId)
+        await expect(admin.locator('[data-message-id]').getByText(prior.message)).toBeVisible()
+        const collection = await seedCollection({ name: `Deliveries ${marker}` })
+        try {
+          const pickup = await seedArticle(collection, {
+            title: `Pickup ${marker}`,
+            body: 'Collect parcels at the north gate.',
+          })
+          const returns = await seedArticle(collection, {
+            title: `Returns ${marker}`,
+            body: 'Bring returns to the west desk.',
+          })
+          // The searches can finish in either order. Cite by id in the order of the answer.
+          // Conflicting Markdown targets must not override the retrieved sources.
+          const text = `Return at the west desk [[1]](${pickup.path('en')}). Collect at the north gate [2].\n\n[2]: ${returns.path('en')}`
+          await fakeAi.script({
+            marker,
+            json: {
+              text,
+              citations: [returns, pickup].map((article) => ({
+                type: 'article',
+                id: fromUuid('article', article.uuid),
+              })),
+            },
+          })
+          await fakeAi.script({
+            marker,
+            times: 2,
+            toolCalls: [pickup, returns].map(({ title }) => ({
+              name: 'search',
+              arguments: { query: title },
+            })),
+          })
+          const id = await widgetStartConversation(
+            page,
+            `Where do I collect and return parcels? ${marker}`
+          )
+          const customerAnswer = page
+            .locator('[data-message-id] .written')
+            .filter({ hasText: 'Return at the west desk' })
+          const sources = customerAnswer.getByRole('link')
+          await expect(sources).toHaveText(['1', '2'], { timeout: 35_000 })
+          await expect(customerAnswer).toHaveText(
+            'Return at the west desk 1. Collect at the north gate 2.'
+          )
+          for (const [index, article] of [returns, pickup].entries()) {
+            const source = sources.nth(index)
+            await expect(source).toBeVisible()
+            await expect(source).toHaveAccessibleName(`Source ${index + 1}: ${article.title}`)
+            await expect(source).toHaveAttribute('href', article.path('en'))
+            const [tab] = await Promise.all([
+              page.waitForEvent('popup', { timeout: 10_000 }),
+              source.press('Enter'),
+            ])
+            await expect(tab).toHaveURL(article.path('en'))
+            await expect(
+              tab.getByRole('heading', { name: article.title, exact: true })
+            ).toBeVisible()
+            await expect(tab.getByText(article.body, { exact: true })).toBeVisible()
+            await tab.close()
+          }
+          const saved = await supportDb()`SELECT content, citations FROM conversation_messages
+          WHERE conversation_id = ${toUuid(id as `conversation_${string}`)}
+            AND sender_type = 'agent' AND NOT is_internal`
+          expect(saved).toEqual([
+            {
+              content: 'Return at the west desk [1]. Collect at the north gate [2].',
+              citations: [returns, pickup].map((a) => ({
+                type: 'article',
+                id: fromUuid('article', a.uuid),
+                title: a.title,
+                url: a.path('en'),
+              })),
+            },
+          ])
+
+          const savedSources = (answer: Locator) =>
+            answer
+              .getByRole('link')
+              .evaluateAll((links) =>
+                links.map((link) => [link.textContent, link.getAttribute('href')])
+              )
+          const expected = [
+            ['1', returns.path('en')],
+            ['2', pickup.path('en')],
+          ]
+          await openInboxThread(admin, id)
+          const teamAnswer = admin
+            .locator('[data-message-id] p')
+            .filter({ hasText: 'Return at the west desk' })
+          await expect(teamAnswer).toBeVisible()
+          await expect
+            .poll(() => savedSources(teamAnswer), 'sources in the team inbox')
+            .toEqual(expected)
+
+          await page.reload()
+          await widgetTab(page, 'Messages').click()
+          await page
+            .getByRole('button', { name: /Return at the west desk|Where do I collect/ })
+            .click()
+          await expect(customerAnswer).toBeVisible()
+          await expect
+            .poll(() => savedSources(customerAnswer), 'sources in the reopened customer chat')
+            .toEqual(expected)
+        } finally {
+          await fakeAi.clear(marker)
+          await supportDb()`DELETE FROM kb_articles WHERE category_id = ${collection.uuid}`
+          await supportDb()`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
+        }
+      })
     }
   )
 })

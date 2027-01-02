@@ -9,6 +9,7 @@ import {
 } from '@/lib/server/domains/api/responses'
 import { parseOptionalTypeId } from '@/lib/server/domains/api/validation'
 import { serviceActorFromApiAuth } from '@/lib/server/domains/api/service-actor'
+import { ticketFieldValuesSchema } from '@/lib/server/domains/api/support-attributes-contract'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { TICKET_TYPES } from '@/lib/shared/db-types'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
@@ -36,6 +37,7 @@ const createTicketSchema = z.object({
   requesterPrincipalId: z.string().optional(),
   companyId: z.string().optional(),
   attachments: attachmentsSchema,
+  fieldValues: ticketFieldValuesSchema.optional(),
 })
 
 export const Route = createFileRoute('/api/v1/tickets/')({
@@ -140,6 +142,7 @@ export const Route = createFileRoute('/api/v1/tickets/')({
               priority: parsed.data.priority,
               requesterPrincipalId,
               companyId,
+              fieldValues: parsed.data.fieldValues,
               attachments: toAttachments(parsed.data.attachments),
               // CONVERGENCE PHASE 1b: a customer-intake path — a CUSTOMER ticket
               // created WITH a requester gets its backing conversation + link in

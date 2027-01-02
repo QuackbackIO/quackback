@@ -8,6 +8,7 @@ import type {
 } from '@quackback/ids'
 import {
   navFromSearch,
+  refreshAfterTicketUpdate,
   buildListParams,
   buildInboxListParams,
   usesUnifiedInboxList,
@@ -602,8 +603,10 @@ describe('buildInboxListParams', () => {
         }
       )
     ).toEqual({
-      facet: 'open',
-      kinds: ['ticket'],
+      facet: 'all',
+      kinds: ['conversation', 'ticket'],
+      linkedPairsOnly: true,
+      ticketStatusCategory: 'open',
       ticketType: 'customer',
       ticketStage: undefined,
       assignee: undefined,
@@ -615,7 +618,7 @@ describe('buildInboxListParams', () => {
     })
   })
 
-  it('reproduces the old tickets page: kind=ticket, type=customer, category=open', () => {
+  it('lists customer pairs and standalone tickets by ticket category', () => {
     const result = buildInboxListParams(
       { kind: 'custom', viewId },
       'all',
@@ -631,9 +634,11 @@ describe('buildInboxListParams', () => {
         ],
       }
     )
-    expect(result.kinds).toEqual(['ticket'])
+    expect(result.kinds).toEqual(['conversation', 'ticket'])
+    expect(result.linkedPairsOnly).toBe(true)
     expect(result.ticketType).toBe('customer')
-    expect(result.facet).toBe('open')
+    expect(result.ticketStatusCategory).toBe('open')
+    expect(result.facet).toBe('all')
   })
 })
 
@@ -655,4 +660,60 @@ describe('inboxScopeHasRefinements', () => {
       expect(inboxScopeHasRefinements({ kind: 'view', view })).toBe(false)
     }
   })
+})
+
+it('passes a date refinement to the legacy and unified lists outside saved views', () => {
+  const filter = { key: 'due', operator: 'before', value: 0 } as const
+  const params = { attributeFilters: [filter] }
+  expect(
+    buildListParams({ kind: 'tag', tagId }, 'open', 'all', '', undefined, undefined, params)
+  ).toMatchObject(params)
+  for (const view of ['mine', 'all', 'tickets_all'] as const) {
+    expect(
+      buildInboxListParams({ kind: 'view', view }, 'open', 'all', '', undefined, undefined, {
+        rules: [{ field: 'attribute', ...filter }],
+      })
+    ).toMatchObject(params)
+  }
+})
+
+it('keeps the type and key together on tag, ticket and saved scopes', () => {
+  const filter = {
+    ticketTypeId: 'ticket_type_01j123456789abcdefghjkmnpq',
+    key: 'tree',
+    operator: 'eq',
+    value: 'Oak',
+  } as const
+  const params = { ticketFieldFilters: [filter] }
+  const rules = [{ field: 'ticket_field' as const, ...filter }]
+  expect(usesUnifiedInboxList({ kind: 'custom', viewId }, { rules })).toBe(true)
+  expect(
+    buildListParams({ kind: 'tag', tagId }, 'open', 'all', '', undefined, undefined, params)
+  ).toMatchObject(params)
+  expect(
+    buildInboxListParams(
+      { kind: 'view', view: 'tickets_all' },
+      'open',
+      'all',
+      '',
+      undefined,
+      undefined,
+      { rules }
+    )
+  ).toMatchObject(params)
+})
+
+it('sends field ordering separately from legacy sorts on both list paths', () => {
+  const sort = 'asc:attribute:due'
+  const nav = { kind: 'view', view: 'all' } as const
+  for (const build of [buildListParams, buildInboxListParams]) {
+    const params = build(nav, 'open', 'all', 'hello', undefined, sort)
+    expect(params).toHaveProperty('fieldSort', sort)
+    expect(params.sort).toBeUndefined()
+  }
+})
+
+it('refreshes field order after a ticket changes even without rules', () => {
+  expect(refreshAfterTicketUpdate({ kind: 'view', view: 'all' }, 'asc:attribute:due')).toBe(true)
+  expect(refreshAfterTicketUpdate({ kind: 'view', view: 'all' }, 'recent')).toBe(false)
 })

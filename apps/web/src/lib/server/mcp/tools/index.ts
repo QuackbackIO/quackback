@@ -26,8 +26,8 @@
  *                    set_conversation_status
  * - people.ts        set_person_language
  * - tickets.ts       list_tickets, get_ticket, create_ticket,
- *                    reply_to_ticket, add_ticket_note, link_ticket,
- *                    unlink_ticket
+ *                    set_ticket_field, reply_to_ticket, add_ticket_note,
+ *                    link_ticket, unlink_ticket
  * - files.ts         upload_file
  * - widget.ts        widget_install_status
  * - settings.ts      get_settings, update_settings, get_email_switches,

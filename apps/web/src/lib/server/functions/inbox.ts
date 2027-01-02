@@ -10,63 +10,19 @@
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { isValidTypeId } from '@quackback/ids'
-import type { PrincipalId, TeamId, CompanyId, ConversationId } from '@quackback/ids'
-import { TICKET_TYPES, TICKET_STAGES, CONVERSATION_PRIORITIES } from '@/lib/shared/db-types'
-import { INBOX_TRIAGE_FACETS } from '@/lib/shared/inbox/items'
+import type {
+  ConversationTagId,
+  PrincipalId,
+  TeamId,
+  CompanyId,
+  ConversationId,
+} from '@quackback/ids'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
-import { PageLimitMinOneSchema } from '@/lib/shared/schemas/taxonomy'
+import { listInboxItemsSchema } from '@/lib/shared/schemas/inbox-list'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ForbiddenError } from '@/lib/shared/errors'
 import { requireAuth, policyActorFromAuth } from './auth-helpers'
 import { requireVisibleConversation } from './conversation-access'
-import { inboxChannelFilterSchema } from '@/lib/shared/channels/inbox-filter'
-
-const ticketTypeSchema = z.enum(TICKET_TYPES)
-const ticketStageSchema = z.enum(TICKET_STAGES)
-const prioritySchema = z.enum(CONVERSATION_PRIORITIES)
-const inboxSortSchema = z.enum([
-  'recent',
-  'oldest',
-  'created',
-  'priority',
-  'sla',
-  'waiting',
-  'relevance',
-])
-
-export const listInboxItemsSchema = z.object({
-  facet: z.enum(INBOX_TRIAGE_FACETS),
-  kinds: z
-    .array(z.enum(['conversation', 'ticket']))
-    .min(1)
-    .max(2)
-    .optional(),
-  ticketType: ticketTypeSchema.optional(),
-  /** The Phase 4 registry-type filter (the tickets-branch type dropdown);
-   *  validated to a `ticket_type` TypeID in the handler. */
-  ticketTypeId: z.string().optional(),
-  /** A saved view's `ticket_stage` rule (unified inbox §2.8); no chip sets
-   *  this directly. */
-  ticketStage: ticketStageSchema.optional(),
-  /** Convergence alias semantics: restrict the conversation branch to pair
-   *  conversations (the Tickets-section customer-category scopes). */
-  linkedPairsOnly: z.boolean().optional(),
-  priority: prioritySchema.optional(),
-  search: z.string().optional(),
-  /** 'me' | 'unassigned' | a teammate principal id; validated in the handler
-   *  (mirrors listTicketsFn/listConversationsFn's assignee handling). */
-  assignee: z.string().optional(),
-  teamId: z.string().optional(),
-  companyId: z.string().optional(),
-  sort: inboxSortSchema.optional(),
-  limit: PageLimitMinOneSchema,
-  cursor: z.string().optional(),
-  channel: inboxChannelFilterSchema.optional(),
-  /** The Mentions view: threads whose internal notes @-mention the requesting
-   *  teammate. A flag, never a principal id: whose mentions are listed is
-   *  resolved from auth, so no one can read who mentioned whom. */
-  mentions: z.boolean().optional(),
-})
 
 /** The unified inbox list (union of conversations + tickets, RBAC-scoped
  *  per-branch). See inbox.query.ts's `listInboxItems` for the merge contract. */
@@ -96,6 +52,12 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
       ticketType: data.ticketType,
       ticketTypeId: coerceTicketTypeId(data.ticketTypeId),
       ticketStage: data.ticketStage,
+      ticketStatusCategory: data.ticketStatusCategory,
+      tagIds: data.tagIds as ConversationTagId[] | undefined,
+      source: data.source,
+      waitingOnly: data.waitingOnly,
+      attributeFilters: data.attributeFilters,
+      ticketFieldFilters: data.ticketFieldFilters,
       linkedPairsOnly: data.linkedPairsOnly,
       priority: data.priority,
       search: data.search,
@@ -106,6 +68,7 @@ export const listInboxItemsFn = createServerFn({ method: 'GET' })
         data.companyId && isValidTypeId(data.companyId, 'company')
           ? (data.companyId as CompanyId)
           : undefined,
+      fieldSort: data.fieldSort,
       sort: data.sort,
       limit: data.limit,
       cursor: data.cursor,

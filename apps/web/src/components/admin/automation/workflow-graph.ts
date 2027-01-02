@@ -10,8 +10,11 @@
  * type-only, so every catalogue here is compile-pinned to the server's: adding
  * a field or action server-side fails the typecheck until the editor knows it.
  */
+import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
+  setFieldSchema,
+  notifyTeammatesSchema,
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
   MAX_WAIT_SECONDS,
@@ -38,6 +41,7 @@ import type {
 // Re-exported so every cap symbol flows through this module: the one
 // client-side boundary onto workflow.schemas.ts for the feature, instead of
 // individual editors reaching past it.
+export { MAX_NOTIFICATION_LENGTH } from '@/lib/server/domains/workflows/workflow.schemas'
 export {
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
@@ -66,6 +70,12 @@ import {
   type StatusTriggerType,
 } from '@/lib/shared/workflow-trigger-types'
 
+import {
+  DATE_OPERATORS,
+  isDateOperator,
+  validDateTarget,
+} from '@/lib/shared/conversation/date-rules'
+import { DATE_OPERATOR_MESSAGES, dateRuleSummary } from '../conversation/date-rule-input'
 export type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import type { ConditionOperator } from '@/lib/shared/workflows/condition.evaluator'
 import { CSAT_FACES, TICKET_STATUS_CATEGORIES } from '@/lib/shared/db-types'
@@ -305,7 +315,13 @@ export const LET_ASSISTANT_ESCALATED_KEY = 'escalated'
 /** Attribute field types collect_data supports (a subset of the full
  *  registry — mirrors workflow.schemas.ts's collect_data.fieldType enum;
  *  multi_select/checkbox have no collect_data equivalent in the v1 runtime). */
-export const COLLECT_FIELD_TYPES: readonly CollectFieldType[] = ['text', 'number', 'select', 'date']
+export const COLLECT_FIELD_TYPES: readonly CollectFieldType[] = [
+  'text',
+  'number',
+  'select',
+  'date',
+  'date_time',
+]
 
 /**
  * Mirrors condition.evaluator's ATTRIBUTE_FIELD_PREFIX. The type-only import
@@ -416,6 +432,10 @@ export const CONDITION_FIELD_MESSAGES: Record<StaticConditionField, MessageDescr
     defaultMessage: 'User locale',
   },
   'person.plan': { id: 'admin.automation.graph.field.personPlan', defaultMessage: 'User plan' },
+  'ticket.new_value': {
+    id: 'admin.automation.graph.field.ticketNewValue',
+    defaultMessage: 'New field value',
+  },
   'ticket.type': { id: 'admin.automation.graph.field.ticketType', defaultMessage: 'Ticket type' },
   office_hours: {
     id: 'admin.automation.graph.field.officeHours',
@@ -560,6 +580,7 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
   // above — resolveConditionField fills `options` in from the `ticketTypes`
   // map it's passed rather than any fixed set here.
   'ticket.type': { label: CONDITION_FIELD_LABELS['ticket.type'], kind: 'choice' },
+  'ticket.new_value': { label: CONDITION_FIELD_LABELS['ticket.new_value'], kind: 'text' },
   office_hours: { label: CONDITION_FIELD_LABELS['office_hours'], kind: 'boolean' },
   'csat.rating': { label: CONDITION_FIELD_LABELS['csat.rating'], kind: 'number' },
 }
@@ -594,6 +615,7 @@ export const STATIC_CONDITION_FIELD_GROUP: Record<StaticConditionField, string> 
   'person.locale': 'User',
   'person.plan': 'User',
   'ticket.type': 'Ticket',
+  'ticket.new_value': 'Ticket',
   office_hours: 'Availability',
 }
 
@@ -637,6 +659,7 @@ export const STATIC_CONDITION_FIELD_GROUPS: readonly {
 }))
 
 export const OPERATOR_MESSAGES: Record<ConditionOperator, MessageDescriptor> = {
+  ...DATE_OPERATOR_MESSAGES,
   eq: { id: 'admin.automation.graph.operator.eq', defaultMessage: 'is' },
   neq: { id: 'admin.automation.graph.operator.neq', defaultMessage: 'is not' },
   contains: { id: 'admin.automation.graph.operator.contains', defaultMessage: 'contains' },
@@ -712,7 +735,8 @@ export const ALL_OPERATORS = Object.keys(OPERATOR_LABELS) as ConditionOperator[]
 // ---------------------------------------------------------------------------
 
 /** Mirrors conversation_attribute_definitions.field_type. */
-export type AttributeFieldType = 'text' | 'number' | 'select' | 'multi_select' | 'checkbox' | 'date'
+export type AttributeFieldType =
+  'text' | 'number' | 'select' | 'multi_select' | 'checkbox' | 'date' | 'date_time'
 
 export interface AttributeFieldDef {
   key: string
@@ -722,9 +746,11 @@ export interface AttributeFieldDef {
   options?: readonly { id: string; label: string }[]
   /** When true, this field is AI-populated. */
   aiDetect?: boolean
+  /** A built-in condition available before its writable field exists. */
+  conditionOnly?: true
 }
 
-/** The operators offered per attribute field type (v1: date stays valueless-only). */
+/** The operators offered per attribute field type. */
 export const ATTRIBUTE_OPERATORS_BY_TYPE: Record<AttributeFieldType, readonly ConditionOperator[]> =
   {
     text: ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty'],
@@ -732,7 +758,8 @@ export const ATTRIBUTE_OPERATORS_BY_TYPE: Record<AttributeFieldType, readonly Co
     select: ['eq', 'neq', 'is_set', 'is_empty'],
     multi_select: ['includes_any', 'excludes_all', 'is_set', 'is_empty'],
     checkbox: ['eq'],
-    date: ['is_set', 'is_empty'],
+    date: ['is_set', 'is_empty', ...DATE_OPERATORS],
+    date_time: ['is_set', 'is_empty', ...DATE_OPERATORS],
   }
 
 const ATTRIBUTE_VALUE_KIND: Record<AttributeFieldType, ConditionValueKind> = {
@@ -741,8 +768,8 @@ const ATTRIBUTE_VALUE_KIND: Record<AttributeFieldType, ConditionValueKind> = {
   select: 'choice',
   multi_select: 'list',
   checkbox: 'boolean',
-  // Never actually rendered: date only ever offers valueless operators.
   date: 'text',
+  date_time: 'text',
 }
 
 /** True for `conversation.attr.<key>` (with a non-empty key). */
@@ -771,6 +798,7 @@ export function toAttributeFieldDefs(
     fieldType: AttributeFieldType
     options?: readonly { id: string; label: string }[] | null
     aiDetect?: boolean
+    conditionOnly?: true
   }[]
 ): ReadonlyMap<string, AttributeFieldDef> {
   return new Map(
@@ -782,6 +810,7 @@ export function toAttributeFieldDefs(
         fieldType: d.fieldType,
         options: d.options ?? undefined,
         aiDetect: d.aiDetect,
+        ...(d.conditionOnly && { conditionOnly: true as const }),
       },
     ])
   )
@@ -908,7 +937,7 @@ export function resolveConditionField(
       return {
         label: intl.formatMessage(UNKNOWN_ATTRIBUTE_MESSAGE, { key }),
         kind: 'text',
-        operators: ALL_OPERATORS,
+        operators: ALL_OPERATORS.filter((op) => !isDateOperator(op)),
         unresolved: true,
       }
     }
@@ -928,7 +957,7 @@ export function resolveConditionField(
       return {
         label: intl.formatMessage(UNKNOWN_ATTRIBUTE_MESSAGE, { key }),
         kind: 'text',
-        operators: ALL_OPERATORS,
+        operators: ALL_OPERATORS.filter((op) => !isDateOperator(op)),
         unresolved: true,
       }
     }
@@ -974,6 +1003,7 @@ export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
   // union and this file's other `close` cases for the pattern this follows).
   reopen: { id: 'admin.automation.graph.action.reopen', defaultMessage: 'Reopen conversation' },
   apply_sla: { id: 'admin.automation.graph.action.applySla', defaultMessage: 'Apply SLA policy' },
+  set_field: { id: 'admin.automation.graph.action.setField', defaultMessage: 'Set field' },
   set_attribute: {
     id: 'admin.automation.graph.action.setAttribute',
     defaultMessage: 'Set attribute',
@@ -994,6 +1024,10 @@ export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
   // `send_webhook` doc for the delivery + SSRF-guard policy.
   send_webhook: { id: 'admin.automation.graph.action.sendWebhook', defaultMessage: 'Send webhook' },
   // The status subject's actions (action.executor.ts's StatusWorkflowAction).
+  notify_teammates: {
+    id: 'automation.builder.status.action.notifyTeam',
+    defaultMessage: 'Notify teammates',
+  },
   notify_team: {
     id: 'automation.builder.status.action.notifyTeam',
     defaultMessage: 'Notify teammates',
@@ -1023,7 +1057,9 @@ export const ACTION_TYPES = Object.keys(ACTION_LABELS) as ActionType[]
 /** The actions a workflow on `triggerType` can hold: its subject's, and Post and
  *  Snooze only on "Monitor went down" (lib/shared/workflow-trigger-types.ts). */
 export function actionTypesForTrigger(triggerType: string): ActionType[] {
-  return ACTION_TYPES.filter((type) => actionFitsTrigger(triggerType, type))
+  return ACTION_TYPES.filter(
+    (type) => type !== 'set_attribute' && actionFitsTrigger(triggerType, type)
+  )
 }
 
 /** Labels for the ticket status CATEGORY axis — shared by
@@ -1120,6 +1156,10 @@ export const TRIGGER_MESSAGES: Record<TriggerType, MessageDescriptor> = {
     id: 'admin.automation.graph.trigger.ticketCreated',
     defaultMessage: 'Ticket created',
   },
+  'ticket.updated': {
+    id: 'admin.automation.graph.trigger.ticketUpdated',
+    defaultMessage: 'Ticket updated',
+  },
   'ticket.status_changed': {
     id: 'admin.automation.graph.trigger.ticketStatusChanged',
     defaultMessage: 'Ticket status changed',
@@ -1154,6 +1194,10 @@ export const STATUS_TRIGGER_MESSAGES: Record<StatusTriggerType, MessageDescripto
 export const AUTHORABLE_TRIGGER_MESSAGES: Record<AuthorableTriggerType, MessageDescriptor> = {
   ...TRIGGER_MESSAGES,
   ...STATUS_TRIGGER_MESSAGES,
+  'date.reached': {
+    id: 'admin.automation.graph.trigger.dateReached',
+    defaultMessage: 'Date reached',
+  },
   'page.visited': {
     id: 'admin.automation.graph.trigger.pageVisited',
     defaultMessage: 'Visitor viewed a page',
@@ -1205,16 +1249,6 @@ export const TRIGGER_DESCRIPTION_MESSAGES: Partial<Record<TriggerType, MessageDe
     id: 'admin.automation.graph.triggerHint.slaBreached',
     defaultMessage:
       'Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock passes its due date with nothing settling it.',
-  },
-  'ticket.created': {
-    id: 'admin.automation.graph.triggerHint.ticketCreated',
-    defaultMessage:
-      'Only fires for a ticket that has a linked conversation. A standalone ticket with no linked conversation never triggers this.',
-  },
-  'ticket.status_changed': {
-    id: 'admin.automation.graph.triggerHint.ticketStatusChanged',
-    defaultMessage:
-      'Only fires for a ticket that has a linked conversation. Optionally restrict it to when the ticket enters a specific status category below.',
   },
 }
 
@@ -1289,16 +1323,51 @@ export function audienceUnreachableFieldWarning(
   )
 }
 
+export const DATE_TIMING = {
+  before: { id: 'admin.automation.graph.trigger.before', defaultMessage: 'Before' },
+  on: { id: 'admin.automation.graph.trigger.onDay', defaultMessage: 'On the day' },
+  after: { id: 'admin.automation.graph.trigger.after', defaultMessage: 'After' },
+  at: { id: 'admin.automation.graph.trigger.atTime', defaultMessage: 'At the time' },
+}
+
+export function dateTiming(offset: number) {
+  return offset < 0 ? 'before' : offset > 0 ? 'after' : 'on'
+}
+
+/** Whether a field holds one moment, so that a reminder needs no hour of its own.
+ *  Undefined when the field is not among these. */
+export function isTimedField(
+  fields: readonly { id: string; fieldType: string }[],
+  id: unknown
+): boolean | undefined {
+  const field = fields.find((f) => f.id === id)
+  return field && field.fieldType === 'date_time'
+}
+
 /** A stored trigger type's label in the page language; an unknown one shows as stored. */
 export function triggerText(
   intl: IntlShape,
   triggerType: string,
-  settings?: Record<string, unknown>
+  settings?: Record<string, unknown>,
+  fields?: ReadonlyMap<string, string>,
+  timed?: boolean
 ): string {
   const message = (AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
     triggerType
   ]
   const label = message ? intl.formatMessage(message) : triggerType
+  if (settings && triggerType === 'date.reached' && typeof settings.dateField === 'string') {
+    const offset = typeof settings.dateDays === 'number' ? settings.dateDays : 0
+    const parts = [label, fields?.get(settings.dateField)]
+    // "On the day" and "at the time" are told apart by the type of the field.
+    if (offset || timed !== undefined)
+      parts.push(intl.formatMessage(DATE_TIMING[timed && !offset ? 'at' : dateTiming(offset)]))
+    if (offset)
+      parts.push(
+        intl.formatNumber(Math.abs(offset), { style: 'unit', unit: 'day', unitDisplay: 'long' })
+      )
+    return parts.filter(Boolean).join(' · ')
+  }
   if (settings && (UNRESPONSIVE_TRIGGER_TYPES as readonly string[]).includes(triggerType)) {
     const minutes =
       sanitizeInactivityMinutes(settings.inactivityMinutes) ?? DEFAULT_INACTIVITY_MINUTES
@@ -1523,6 +1592,8 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type }
     case 'apply_sla':
       return { type, policyId: '' }
+    case 'set_field':
+      return { type, field: '', value: { kind: 'fixed', value: '' } }
     case 'set_attribute':
       return { type, key: '', value: '' }
     case 'add_note':
@@ -1533,6 +1604,8 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type }
     case 'send_webhook':
       return { type, url: '' }
+    case 'notify_teammates':
+      return { type, assignee: true, message: '' }
     case 'notify_team':
       return { type, principalIds: [] }
     case 'post_to_chat':
@@ -1911,6 +1984,8 @@ function validateAction(v: unknown, where: string): string | null {
       return null
     case 'apply_sla':
       return nonEmptyString(v.policyId) ? null : `${where}: enter an SLA policy id`
+    case 'set_field':
+      return setFieldSchema.safeParse(v).success ? null : `${where}: choose a field and value`
     case 'set_attribute':
       return nonEmptyString(v.key) ? null : `${where}: enter an attribute key`
     case 'add_note':
@@ -1921,6 +1996,10 @@ function validateAction(v: unknown, where: string): string | null {
       return null
     case 'send_webhook':
       return isLikelyUrl(v.url) ? null : `${where}: enter ${WEBHOOK_URL_HINT}`
+    case 'notify_teammates':
+      return notifyTeammatesSchema.safeParse(v).success
+        ? null
+        : where + ': choose who to notify and write a message'
     case 'notify_team':
       return Array.isArray(v.principalIds) && v.principalIds.length > 0
         ? null
@@ -2571,6 +2650,10 @@ export interface ConditionRuleDraft {
   value: string
 }
 
+export function dateDraftValue(value: string) {
+  return value !== '' && Number.isFinite(Number(value)) ? Number(value) : value
+}
+
 export interface SimpleConditionDraft {
   kind: 'simple'
   mode: 'all' | 'any'
@@ -2654,6 +2737,7 @@ function encodeDynamicAttributeConditionValue(
   isBooleanValue: boolean,
   isNumberValue: boolean
 ): unknown {
+  if (isDateOperator(rule.op)) return dateDraftValue(rule.value)
   if (rule.op === 'includes_any' || rule.op === 'excludes_all') {
     return rule.value
       .split(',')
@@ -2927,6 +3011,7 @@ export function defaultRuleGroup(): RuleGroupDraft {
 
 /** Entity id -> display name lookups for card summaries. */
 export interface EntityLabels {
+  missingAssignmentIds?: ReadonlySet<string>
   members?: ReadonlyMap<string, string>
   teams?: ReadonlyMap<string, string>
   tags?: ReadonlyMap<string, string>
@@ -2939,12 +3024,14 @@ export interface EntityLabels {
    *  registry since the three attribute stores are keyed independently. */
   personAttributes?: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributes?: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
+  ticketFields?: ReadonlyMap<string, string>
   /** Ticket status id -> display name, for set_ticket_status step summaries —
    *  same role as `tags`/`slaPolicies` above. */
   ticketStatuses?: ReadonlyMap<string, string>
   /** Ticket-type id -> display name, for convert_to_ticket step summaries
    *  (convergence Phase 4). */
   ticketTypes?: ReadonlyMap<string, string>
+  defaultTicketTypeId?: string
   /** Formats an absolute instant (a legacy snooze's wake time). The builder
    *  passes `useLocalDateFormatter()`'s, so the server and the hydrating
    *  browser render the same text; without one, the first-render format. */
@@ -3100,6 +3187,12 @@ export function actionSummary(
           name: named(action.policyId, labels.slaPolicies, '…'),
         }
       )
+    case 'set_field':
+      return action.field
+        ? t(ACTION_SUMMARY.setAttribute, {
+            key: labels.ticketFields?.get(action.field) ?? action.field,
+          })
+        : t(ACTION_MESSAGES.set_field)
     case 'set_attribute':
       return action.key
         ? t(ACTION_SUMMARY.setAttribute, { key: action.key })
@@ -3122,6 +3215,16 @@ export function actionSummary(
       return action.url
         ? t(ACTION_SUMMARY.webhookTo, { url: truncate(action.url, 40) })
         : t(ACTION_SUMMARY.webhook)
+    case 'notify_teammates':
+      return (
+        [
+          action.assignee && t(M.notifyAssignee),
+          action.teamId && named(action.teamId, labels.teams, '…'),
+          ...(action.principalIds ?? []).map((id) => named(id, labels.members, '…')),
+        ]
+          .filter(Boolean)
+          .join(', ') || t(ACTION_SUMMARY.notifyTeamEmpty)
+      )
     case 'notify_team':
       return action.principalIds.length > 0
         ? t(ACTION_SUMMARY.notifyTeam, {
@@ -3163,6 +3266,8 @@ function ruleSummary(
     companyAttributes,
     ticketTypes
   )
+  if (isDateOperator(rule.op))
+    return `${meta.label} ${dateRuleSummary(intl, rule.op, dateDraftValue(rule.value))}`
   const op = intl.formatMessage(OPERATOR_MESSAGES[rule.op])
   if (VALUELESS_OPERATORS.has(rule.op)) return `${meta.label} ${op}`
   let value = rule.value
@@ -3517,12 +3622,7 @@ export function removeStepById(tree: WorkflowTree, id: string): WorkflowTree {
 // can't share one function body.
 // ---------------------------------------------------------------------------
 
-/** Sentinel ref prefix used by workflow templates for config only the workspace
- *  can supply (a team id, an SLA policy id). Sentinels keep template graphs
- *  schema-valid so they create cleanly, while reading as unset here so the list
- *  badge and the builder's issues chip demand setup before going live. */
-export const NEEDS_SETUP_PREFIX = 'needs-setup-'
-export const NEEDS_SETUP_TEAM = `${NEEDS_SETUP_PREFIX}team`
+export { NEEDS_SETUP_PREFIX, NEEDS_SETUP_TEAM } from '@/lib/shared/workflows/template-references'
 
 /** True when the ref is a template placeholder rather than a real id. */
 export function isNeedsSetupRef(v: string | undefined): boolean {
@@ -3548,7 +3648,8 @@ function attributeLabel(
       defaultMessage: 'Choose an attribute…',
     })
   }
-  return attributes.get(key)?.label ?? key
+  const field = attributes.get(key)
+  return field && !field.conditionOnly ? field.label : key
 }
 
 export function collectDataSummary(
@@ -3617,6 +3718,10 @@ const INTERRUPT_RELEVANT_KINDS = new Set<TreeStep['kind']>(['reply_buttons', 're
  *  rules: an empty message body, zero buttons, a missing attribute pick. */
 /** What a step still needs, worded for the canvas and the inspector. */
 export const STEP_ISSUE_MESSAGES = {
+  chooseFieldValue: {
+    id: 'admin.automation.graph.issue.chooseFieldValue',
+    defaultMessage: 'Choose a field and value',
+  },
   writeMessage: {
     id: 'admin.automation.graph.issue.writeMessage',
     defaultMessage: 'Write the message',
@@ -3744,6 +3849,8 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
       return isSetRef(action.tagId) ? null : STEP_ISSUE_MESSAGES.chooseTagToRemove
     case 'apply_sla':
       return isSetRef(action.policyId) ? null : STEP_ISSUE_MESSAGES.chooseSla
+    case 'set_field':
+      return setFieldSchema.safeParse(action).success ? null : STEP_ISSUE_MESSAGES.chooseFieldValue
     case 'set_attribute':
       return action.key ? null : STEP_ISSUE_MESSAGES.chooseAttribute
     case 'snooze':
@@ -3757,6 +3864,9 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
       return isSetRef(action.statusId) ? null : STEP_ISSUE_MESSAGES.chooseTicketStatus
     case 'send_webhook':
       return isLikelyUrl(action.url) ? null : STEP_ISSUE_MESSAGES.webhookUrl
+    case 'notify_teammates':
+      if (!action.message.trim()) return STEP_ISSUE_MESSAGES.writeMessage
+      return notifyTeammatesSchema.safeParse(action).success ? null : STEP_ISSUE_MESSAGES.notifyWho
     case 'notify_team':
       return action.principalIds.length > 0 ? null : STEP_ISSUE_MESSAGES.notifyWho
     case 'post_to_chat':
@@ -3778,6 +3888,7 @@ export function conditionNeedsSetup(condition: GraphCondition | undefined): bool
   if (!condition) return true
   if ('field' in condition) {
     if (!condition.field) return true
+    if (isDateOperator(condition.op)) return !validDateTarget(condition.op, condition.value)
     if (VALUELESS_OPERATORS.has(condition.op)) return false
     const value = condition.value
     if (value === undefined || value === null || value === '') return true
@@ -3858,11 +3969,16 @@ export function recipientIssue(
 function inspectSetup(
   tree: WorkflowTree,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
+  triggerSettings?: {
+    audience?: GraphCondition
+    addresses?: ReadonlySet<string>
+    missingDate?: boolean
+  }
 ) {
   let branchOptions = 0
   let incompleteBranches = 0
   const issues = new Map<string, MessageDescriptor>()
+  if (triggerSettings?.missingDate) issues.set(tree.triggerId, M.chooseDate)
   const addresses = triggerSettings?.addresses
   if (disconnected(triggerSettings?.audience, addresses)) {
     issues.set('trigger-audience', R.removed)
@@ -3952,7 +4068,11 @@ export interface DraftIssues {
 export function draftIssues(
   draft: GraphDraft,
   workflowClass: WorkflowClassValue = 'customer_facing',
-  triggerSettings?: { audience?: GraphCondition; addresses?: ReadonlySet<string> }
+  triggerSettings?: {
+    audience?: GraphCondition
+    addresses?: ReadonlySet<string>
+    missingDate?: boolean
+  }
 ): DraftIssues {
   if (draft.mode === 'json') {
     const parsed = parseWorkflowGraphText(draft.text)

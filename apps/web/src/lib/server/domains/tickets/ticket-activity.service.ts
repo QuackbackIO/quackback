@@ -25,6 +25,7 @@ export type TicketActivityType =
   | 'status.changed'
   | 'ticket.assigned'
   | 'priority.changed'
+  | 'field.changed'
   | 'ticket.reopened'
 
 export interface RecordTicketActivityOpts {

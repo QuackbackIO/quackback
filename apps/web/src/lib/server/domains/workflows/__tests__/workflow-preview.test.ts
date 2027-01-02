@@ -11,7 +11,7 @@ import { eq } from 'drizzle-orm'
 import { createId, type PrincipalId, type UserId, type ConversationId } from '@quackback/ids'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { conversations, user, principal, workflowVersions } from '@/lib/server/db'
+import { conversations, user, principal, workflows, workflowVersions } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -90,6 +90,32 @@ describe.skipIf(!fixture.available)('previewWorkflow (real DB, rolled back)', ()
     expect(result.trace.map((e) => e.nodeId)).toEqual(['t', 'g', 'a', 'w'])
     expect(result.trace.map((e) => e.outcome)).toEqual(['planned', 'planned', 'planned', 'parked'])
     expect(result.trace[1]!.summary).toMatch(/met/i)
+  })
+
+  it('can preview a draft before a team has been chosen', async () => {
+    const conversationId = await seedConversation('medium')
+    const [wf] = await testDb
+      .insert(workflows)
+      .values({
+        status: 'draft',
+        name: 'Unfinished route',
+        class: 'background',
+        triggerType: 'conversation.created',
+        graph: {
+          nodes: [
+            { id: 't', type: 'trigger' },
+            {
+              id: 'a',
+              type: 'action',
+              action: { type: 'assign_team', teamId: 'needs-setup-team' },
+            },
+          ],
+          edges: [{ from: 't', to: 'a' }],
+        },
+      })
+      .returning()
+    const result = await previewWorkflow({ workflowId: wf.id, conversationId })
+    expect(result.trace.at(-1)).toMatchObject({ nodeId: 'a', outcome: 'end' })
   })
 
   it('halts the walk when the condition does not match the real context', async () => {

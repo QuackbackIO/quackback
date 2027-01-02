@@ -25,6 +25,7 @@ import {
 } from './common'
 import { TICKET_TYPES, TICKET_PRIORITIES, TicketSchema, TicketMessageSchema } from './tickets'
 import { errorResponses, validationErrors } from './errors'
+import { ticketFieldValuesSchema } from '../support-attributes-contract'
 
 // Attachment ref accepted on a write: a stored file by id (upload it first
 // with POST /files, then attach the fileId it returns — url/name/contentType/
@@ -69,6 +70,11 @@ const CreateTicketBodySchema = createRequestBodySchema({
   requesterPrincipalId: z.string().optional().meta({ description: 'Requester principal ID' }),
   companyId: z.string().optional().meta({ description: 'Associated company ID' }),
   attachments: z.array(TicketWriteAttachmentSchema).optional(),
+  fieldValues: ticketFieldValuesSchema.optional().meta({
+    description:
+      "Answers to the ticket type's fields, by key. Needs ticketTypeId. Send an option's name for a select, YYYY-MM-DD for a date and YYYY-MM-DDTHH:mm with Z or an offset such as +02:00 for a date_time. When sent, required fields must be answered; an unknown or archived field is refused and no ticket is created.",
+    example: { severity: 'High', due: '2030-01-15' },
+  }),
 })
 
 const TicketMessageBodySchema = createRequestBodySchema({

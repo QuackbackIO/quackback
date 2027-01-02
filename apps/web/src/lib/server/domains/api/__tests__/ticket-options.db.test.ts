@@ -93,6 +93,50 @@ describe.skipIf(!fixture.available)('ticket status order', () => {
       expect((await patch({ isDefault: false }, caller)).status).toBe(403)
     }
   })
+  it('accepts explicit option renames and refuses duplicates, swaps and earlier names', async () => {
+    const ticketTypeId = createId('ticket_type')
+    const field = {
+      key: 'tree',
+      label: 'Tree',
+      type: 'select',
+      required: false,
+      visibleToCustomer: true,
+      order: 0,
+      options: ['Oak', 'Elm'],
+    } as const
+    await testDb.insert(ticketTypes).values({
+      id: ticketTypeId,
+      name: 'Request',
+      slug: 'trees_' + ticketTypeId.slice(-12),
+      category: 'customer',
+      fields: [{ ...field, options: [...field.options] }],
+    })
+    const patch = (options: string[], optionRenames?: { from: string; to: string }[]) =>
+      requestAs(ticketType, manager, {
+        method: 'PATCH',
+        path: 'ticket-types/' + ticketTypeId,
+        params: { ticketTypeId },
+        body: { fields: [{ ...field, options, optionRenames }] },
+      })
+    expect((await patch(['Oak', ' Oak '])).status).toBe(400)
+    expect(
+      (
+        await patch(
+          ['Elm', 'Oak'],
+          [
+            { from: 'Oak', to: 'Elm' },
+            { from: 'Elm', to: 'Oak' },
+          ]
+        )
+      ).status
+    ).toBe(400)
+    const changed = await patch(['Birch', 'Elm'], [{ from: 'Oak', to: 'Birch' }])
+    expect(changed.status).toBe(200)
+    expect(await changed.json()).toMatchObject({
+      data: { fields: [{ options: ['Birch', 'Elm'], optionAliases: { Oak: 'Birch' } }] },
+    })
+    expect((await patch(['Birch', 'Elm', 'Oak'])).status).toBe(400)
+  })
   it('rejects an empty status patch before looking up the status', async () => {
     const ticketStatusId = createId('ticket_status')
     const res = await requestAs(ticketStatus, manager, {

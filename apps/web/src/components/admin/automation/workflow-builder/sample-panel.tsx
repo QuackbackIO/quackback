@@ -30,8 +30,9 @@ import {
 } from '../workflow-graph'
 import { routingMessages as R } from './routing-messages'
 import { editorMessages as M } from './editor-messages'
-import { useEntityLabels } from './entities'
-import { CARD_MESSAGES } from './step-content'
+import { useEntityLabels, useWorkflowEntities } from './entities'
+import { WORKFLOW_SKIPS } from '../workflow-messages'
+import { CARD_MESSAGES, missingAssignment } from './step-content'
 import { describeSplit } from './paths'
 import {
   initialSample,
@@ -210,6 +211,12 @@ function Receipt({
         {result.trace.map((v) => {
           const entry = b.outline.find((e) => e.kind !== 'path-header' && e.id === v.nodeId)
           const step = findStepById(tree, v.nodeId)?.step
+          // A roster refresh can add or clear a warning while the receipt is open.
+          const skipReason =
+            step?.kind === 'action' &&
+            (step.action.type === 'assign_team' || step.action.type === 'assign_agent')
+              ? missingAssignment(step.action, labels)
+              : v.skipReason
           const pathIndex =
             step?.kind === 'branch' ? step.paths.findIndex((p) => p.key === v.branchKey) : -1
           const path =
@@ -220,6 +227,7 @@ function Receipt({
             <li key={v.nodeId}>
               <button type="button" onClick={() => onSelect(v.nodeId, v.branchKey)}>
                 {path ?? entry?.label}
+                {skipReason && <> · {t(WORKFLOW_SKIPS[skipReason])}</>}
                 {entry?.kind === 'trigger' && channelLabel && <> · {channelLabel}</>}
               </button>
             </li>
@@ -268,8 +276,10 @@ export function SamplePanel({
 }) {
   const intl = useIntl()
   const t = intl.formatMessage
+  const labels = useEntityLabels()
+  const { attributes } = useWorkflowEntities()
   const [sample, setSample] = useState(() =>
-    initialSample(tree, b.triggerSettings, target, b.triggerType, b.recipients)
+    initialSample(tree, b.triggerSettings, target, b.triggerType, b.recipients, b.officeTimezone)
   )
   const [cc, setCc] = useState('')
   const mail =
@@ -285,12 +295,19 @@ export function SamplePanel({
     const result = runSample(
       tree,
       b.triggerSettings,
-      sampleContext(b.triggerType, {
-        ...sample,
-        'conversation.inbound_address': address?.address ?? '',
-      }),
+      sampleContext(
+        b.triggerType,
+        {
+          ...sample,
+          'conversation.inbound_address': address?.address ?? '',
+        },
+        b.officeTimezone,
+        new Date(),
+        attributes.filter((a) => a.fieldType === 'date_time').map((a) => a.key)
+      ),
       b.stepIssues,
-      target
+      target,
+      labels
     )
     return { result, recipient: address }
   }

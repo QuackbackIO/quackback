@@ -12,6 +12,7 @@ import { ForbiddenError, ValidationError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { parseChannel } from '@/lib/shared/channels/registry'
 import type { InboxItemDTO } from '@/lib/shared/inbox/items'
+import { readFieldCursor } from '@/lib/server/messages/field-sort'
 import { listInboxItems, countInboxScopes } from '../inbox/inbox.query'
 import * as views from '../conversation-views/conversation-views.service'
 import * as posts from '../post-views/post-views.service'
@@ -44,13 +45,14 @@ const cursorState = z
   })
   .refine((value) => value.c !== null || value.t !== null)
 
-function checkCursor(cursor: string | undefined) {
+function checkCursor(cursor: string | undefined, fieldSort?: string) {
   if (!cursor) return
   try {
     const raw = Buffer.from(cursor, 'base64url')
     if (
       raw.toString('base64url') === cursor &&
-      cursorState.safeParse(JSON.parse(raw.toString('utf8'))).success
+      ((fieldSort && readFieldCursor(cursor, fieldSort)) ||
+        (cursor.length <= 1024 && cursorState.safeParse(JSON.parse(raw.toString('utf8'))).success))
     )
       return
   } catch {
@@ -63,6 +65,7 @@ function summary(item: InboxItemDTO) {
   if (item.kind === 'ticket') {
     const t = item.ticket
     return {
+      ...(item.sortField && { sortField: item.sortField }),
       kind: item.kind,
       id: t.id,
       title: t.title,
@@ -75,8 +78,14 @@ function summary(item: InboxItemDTO) {
     }
   }
   const c = item.conversation
+  let linked = null
+  if (item.linkedTicket) {
+    const { ticketTypeId: _, ...rest } = item.linkedTicket
+    linked = rest
+  }
   return {
     kind: item.kind,
+    ...(item.sortField && { sortField: item.sortField }),
     id: c.id,
     title: c.subject,
     priority: c.priority,
@@ -84,7 +93,7 @@ function summary(item: InboxItemDTO) {
     unreadCount: c.unreadCount,
     activityAt: c.lastMessageAt,
     number: null,
-    linkedTicket: item.linkedTicket,
+    linkedTicket: linked,
   }
 }
 
@@ -114,7 +123,7 @@ export async function listInbox(auth: ApiAuthContext, url: URL) {
     throw new ValidationError('VALIDATION_ERROR', 'Select filters for one type of inbox item.')
   if ((assignee === 'me' || mentions === 'true') && !auth.scopePrincipalId)
     throw new ForbiddenError('FORBIDDEN', 'My assignments and mentions require a personal key.')
-  checkCursor(filter.cursor)
+  checkCursor(filter.cursor, filter.fieldSort)
   const selected =
     kind ??
     (channel || linkedPairsOnly === 'true' ? 'conversation' : ticketFilter ? 'ticket' : undefined)
@@ -143,7 +152,9 @@ export function inboxCounts(auth: ApiAuthContext) {
   return countInboxScopes(serviceActorFromApiAuth(auth))
 }
 export function inboxViews(auth: ApiAuthContext) {
-  return views.listViewsForPrincipal(viewer(auth))
+  return views.listViewsForPrincipal(viewer(auth), [
+    ...(serviceActorFromApiAuth(auth).permissions ?? []),
+  ])
 }
 export async function newInboxView(auth: ApiAuthContext, input: z.infer<typeof createInboxView>) {
   return { id: await views.createView({ ...input, sort: input.sort ?? null }, viewer(auth)) }

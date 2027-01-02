@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { errorMessageForLog } from '@quackback/logger/errors'
 import type { PostCreatedEvent } from '../types'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
@@ -45,16 +46,14 @@ vi.mock('../registry', () => ({
   getHook: (...args: unknown[]) => mockGetHook(...args),
 }))
 
-// db mock: inline to avoid hoisting issues. Access via import for assertions.
+const statsTx = vi.hoisted(() => ({
+  update: vi.fn(() => ({ set: () => ({ where: async () => undefined }) })),
+}))
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   // Spread the real db module so tables/operators stay current; override only what this suite drives.
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn().mockResolvedValue(undefined),
-      })),
-    })),
+    transaction: (write: (tx: typeof statsTx) => unknown) => write(statsTx),
   },
   eq: vi.fn(),
   sql: vi.fn(),
@@ -150,7 +149,6 @@ import {
   removeDelayedJob,
 } from '../process'
 import { onHookJobFailure, runHookJob, type HookJobData } from '../hook-job'
-import { db } from '@/lib/server/db'
 import {
   findJobDefinition,
   isTerminalJobError,
@@ -294,6 +292,27 @@ describe('Event processing', () => {
       }
     )
 
+    it('keeps only safe retry fields when a post-merge recheck fails', async () => {
+      const fields = { name: 'APIError', status: 429, code: 'rate_limit_exceeded' }
+      const provider = Object.assign(
+        new Error('private prompt', { cause: new Error('private cause') }),
+        fields,
+        {
+          headers: { authorization: 'private key' },
+        }
+      )
+      sentinels.checkPostForMergeCandidates.mockRejectedValueOnce(provider)
+      const job = makeJob({
+        payload: { hookType: '__post_merge_recheck__', config: { postId: 'post_1' } },
+      })
+      const error = await runHookJob(job).catch((err: unknown) => err)
+      expect(error).toBeInstanceOf(Error)
+      expect(error).toMatchObject({ ...fields, message: 'AI request failed' })
+      expect(error).not.toHaveProperty('cause')
+      expect(error).not.toHaveProperty('headers')
+      expect((error as Error).stack).not.toContain('private')
+    })
+
     it('succeeds silently when hook returns success', async () => {
       const mockHook = { run: vi.fn().mockResolvedValue({ success: true }) }
       mockGetHook.mockReturnValue(mockHook)
@@ -372,6 +391,15 @@ describe('Event processing', () => {
       expect(isTerminalJobError(err)).toBe(false)
     })
 
+    it('omits bound values when wrapping a terminal failure', async () => {
+      mockGetHook.mockReturnValue({
+        run: vi.fn().mockRejectedValue(new Error('Failed query: select $1\nparams: private-9fb4')),
+      })
+      const err = await runHookJob(makeJob()).catch((error: unknown) => error)
+      expect(err).toMatchObject({ message: 'Unknown error' })
+      expect(errorMessageForLog(err)).toBe('Unknown error: Failed query: select $1')
+    })
+
     it('wraps non-retryable errors from hook.run as terminal', async () => {
       mockGetHook.mockReturnValue({
         run: vi.fn().mockRejectedValue(new TypeError('Cannot read property')),
@@ -418,26 +446,26 @@ describe('Event processing', () => {
   describe('onHookJobFailure — the webhook auto-disable side effect', () => {
     it('does not touch the failure count while attempts remain', async () => {
       await onHookJobFailure(makeJob(), new Error('timeout'), false)
-      expect(db.update).not.toHaveBeenCalled()
+      expect(statsTx.update).not.toHaveBeenCalled()
     })
 
     it('increments the failure count once the failure is permanent', async () => {
       await onHookJobFailure(makeJob(), new Error('permanent'), true)
-      expect(db.update).toHaveBeenCalled()
+      expect(statsTx.update).toHaveBeenCalled()
     })
 
     it('skips the failure count for non-webhook hooks', async () => {
       const job = makeJob()
       ;(job.payload as { hookType: string }).hookType = 'slack'
       await onHookJobFailure(job, new Error('permanent'), true)
-      expect(db.update).not.toHaveBeenCalled()
+      expect(statsTx.update).not.toHaveBeenCalled()
     })
 
     it('skips the failure count when webhookId is missing', async () => {
       const job = makeJob()
       ;(job.payload as { config: Record<string, unknown> }).config = { secret: 's' }
       await onHookJobFailure(job, new Error('permanent'), true)
-      expect(db.update).not.toHaveBeenCalled()
+      expect(statsTx.update).not.toHaveBeenCalled()
     })
   })
 })

@@ -16,16 +16,31 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { ConversationListToolbar } from '../conversation-list-toolbar'
+import type { TicketRuleType } from '../field-rule-controls'
 import { ConversationViewDialog } from '../conversation-view-dialog'
-import type { ConversationViewDTO } from '@/lib/shared/conversation/views'
+import type {
+  ConversationViewDTO,
+  ConversationViewAttributeRule,
+} from '@/lib/shared/conversation/views'
 
 const ATTRIBUTES = [
+  {
+    id: 'attr_due',
+    key: 'due',
+    label: 'Due date',
+    fieldType: 'date' as const,
+    archivedAt: null,
+    options: null,
+  },
   {
     id: 'attr_issue_type',
     key: 'issue_type',
     label: 'Issue type',
     description: null,
-    fieldType: 'select',
+    fieldType: 'select' as const,
     options: [
       { id: 'opt_billing', label: 'Billing', description: null },
       { id: 'opt_bug', label: 'Bug', description: null },
@@ -43,7 +58,7 @@ const ATTRIBUTES = [
     key: 'notes',
     label: 'Notes',
     description: null,
-    fieldType: 'text',
+    fieldType: 'text' as const,
     options: null,
     requiredToClose: false,
     sourceHint: null,
@@ -68,13 +83,7 @@ vi.mock('@/lib/server/functions/conversation-views', () => ({
 vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
   useConversationTagsWithCounts: () => ({ data: [] }),
   useInboxTeams: () => ({ data: [] }),
-  useSupportTicketsEnabled: () => false,
-}))
-
-vi.mock('@/lib/client/queries/conversation-attributes', () => ({
-  conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => ATTRIBUTES }),
-  },
+  useSupportTicketsEnabled: () => true,
 }))
 
 // Native <select>/<option> stand-in, same as condition-editor.test.tsx.
@@ -118,11 +127,17 @@ vi.mock('@/components/ui/dialog', () => ({
 
 afterEach(cleanup)
 
-function renderDialog(editing?: ConversationViewDTO | null) {
+function renderDialog(editing?: ConversationViewDTO | null, attributes = ATTRIBUTES) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <ConversationViewDialog open onOpenChange={() => {}} editing={editing} />
+      <ConversationViewDialog
+        attributes={attributes}
+        ticketTypes={types}
+        open
+        onOpenChange={() => {}}
+        editing={editing}
+      />
     </QueryClientProvider>
   )
 }
@@ -136,6 +151,21 @@ function ruleSelects(): HTMLSelectElement[] {
 }
 
 describe('ConversationViewDialog — conversation attribute rules', () => {
+  it('keeps and marks a rule whose field is archived', () => {
+    renderDialog({
+      id: 'conversation_view_1',
+      name: 'Old',
+      filters: { rules: [{ field: 'attribute', key: 'gone', operator: 'is_set' }] },
+      sort: null,
+      isShared: false,
+      isPinned: false,
+      archivedFields: [{ id: 'workspace.gone', label: 'Gone date' }],
+    } as ConversationViewDTO)
+    expect(ruleSelects()[0]!.value).toBe('attr:gone')
+    expect(screen.getByText('Gone date')).toBeInTheDocument()
+    expect(screen.getByText('Field archived: Gone date')).toBeInTheDocument()
+  })
+
   it('groups live attribute definitions under "Conversation attribute" in the field picker', async () => {
     renderDialog()
     const fieldSelect = ruleSelects()[0]
@@ -239,4 +269,167 @@ describe('ConversationViewDialog — conversation attribute rules', () => {
     expect(within(fieldSelect).getByText('retired_key')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Value')).toBeInTheDocument()
   })
+})
+
+it('edits a date relative to today and switches to a fixed day', async () => {
+  renderDialog()
+  await within(ruleSelects()[0]).findByText('Due date')
+  fireEvent.change(ruleSelects()[0], { target: { value: 'attr:due' } })
+  expect(within(ruleSelects()[1]).getByText('is before')).toBeInTheDocument()
+  fireEvent.change(ruleSelects()[1], { target: { value: 'before' } })
+  expect(ruleSelects()[2].value).toBe('today')
+  fireEvent.change(ruleSelects()[2], { target: { value: 'future' } })
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '' } })
+  expect(ruleSelects()[2].value).toBe('future')
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '7' } })
+  expect(screen.getByRole('spinbutton')).toHaveValue(7)
+  fireEvent.change(ruleSelects()[2], { target: { value: 'fixed' } })
+  expect(document.querySelector('input[type="date"]')).toBeInTheDocument()
+})
+
+it('reopens a date window without losing the number of days', async () => {
+  renderDialog({
+    id: 'view_test' as ConversationViewDTO['id'],
+    name: 'Soon',
+    filters: { rules: [{ field: 'attribute', key: 'due', operator: 'in_next_days', value: 7 }] },
+    sort: null,
+    isShared: true,
+    isPinned: false,
+  })
+  await screen.findByText('Due date')
+  expect(screen.getByRole('spinbutton')).toHaveValue(7)
+})
+
+const types: TicketRuleType[] = [
+  {
+    id: 'ticket_type_01j123456789abcdefghjkmnpq',
+    name: 'Request',
+    fields: [
+      {
+        key: 'tree',
+        label: 'Tree',
+        type: 'select',
+        options: ['Elm', 'Oak'],
+        optionAliases: { Old: 'Oak' },
+        order: 0,
+        required: false,
+        visibleToCustomer: false,
+      },
+      {
+        key: 'due',
+        label: 'Needed by',
+        type: 'date',
+        order: 1,
+        required: false,
+        visibleToCustomer: true,
+      },
+    ],
+  },
+]
+
+it('groups ticket fields under their type and keeps a saved option selected after a rename', async () => {
+  renderDialog({
+    id: 'view_3' as ConversationViewDTO['id'],
+    name: 'Trees',
+    filters: {
+      rules: [
+        {
+          field: 'ticket_field',
+          ticketTypeId: types[0].id,
+          key: 'tree',
+          operator: 'eq',
+          value: 'Old',
+        },
+      ],
+    },
+    sort: null,
+    isShared: true,
+    isPinned: false,
+  })
+  const picker = ruleSelects()[0]
+  expect(within(picker).getByText('Request')).toBeInTheDocument()
+  expect(picker.selectedOptions[0].textContent).toBe('Tree')
+  expect(ruleSelects()[2].value).toBe('Oak')
+  fireEvent.change(picker, {
+    target: { value: (within(picker).getByText('Needed by') as HTMLOptionElement).value },
+  })
+  expect(within(ruleSelects()[1]).getByText('is before')).toBeInTheDocument()
+})
+
+function Toolbar() {
+  const [rules, setRules] = useState<ConversationViewAttributeRule[]>([
+    { field: 'ticket_field', ticketTypeId: types[0].id, key: 'tree', operator: 'eq', value: 'Old' },
+  ])
+  return (
+    <ConversationListToolbar
+      searching={false}
+      showRefinements
+      facet="all"
+      onFacet={() => {}}
+      priorityFilter="all"
+      onPriorityFilter={() => {}}
+      sort="recent"
+      onSort={() => {}}
+      dateFilter={{
+        fields: [{ key: 'due', label: 'Workspace date' }],
+        ticketTypes: types,
+        rules,
+        onChange: setRules,
+      }}
+    />
+  )
+}
+
+it('shows the current ticket option and adds a ticket date from the filter menu', async () => {
+  const user = userEvent.setup()
+  render(<Toolbar />)
+  expect(screen.getByText(/Oak/)).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: /Filter/ }))
+  await user.click(await screen.findByText('Request'))
+  fireEvent.click(await screen.findByText('Needed by'))
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'before' } })
+  await user.click(screen.getByText('Apply'))
+  expect(screen.getByText(/is before today/)).toBeInTheDocument()
+})
+
+it('keeps the date comparisons when switching a workspace filter to is empty', async () => {
+  const user = userEvent.setup()
+  render(<Toolbar />)
+  await user.click(screen.getByRole('button', { name: /Filter/ }))
+  await user.click(await screen.findByText('Workspace date'))
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'is_empty' } })
+  expect(screen.getByText('is before')).toBeInTheDocument()
+})
+
+it('can pick ticket fields without conversation attributes and cannot save a blank ticket rule', async () => {
+  const user = userEvent.setup()
+  renderDialog(null, [])
+  await user.type(screen.getByRole('textbox'), 'Tree requests')
+  const picker = ruleSelects()[0]
+  expect.soft(within(picker).queryByText('Conversation attribute')).toBeNull()
+  const tree = within(picker).getByText('Tree') as HTMLOptionElement
+  fireEvent.change(picker, { target: { value: tree.value } })
+  const create = screen.getByRole('button', { name: 'Create view' })
+  expect(create).toBeEnabled()
+  fireEvent.change(ruleSelects()[2], { target: { value: '__none__' } })
+  expect(create).toBeDisabled()
+})
+
+it('opens a view with its field and direction selected', () => {
+  renderDialog({
+    id: 'view_1' as ConversationViewDTO['id'],
+    name: 'Due',
+    sort: null,
+    filters: { rules: [], fieldSort: 'desc:attribute:due' },
+    isShared: true,
+    isPinned: false,
+  })
+  expect(screen.getByRole('option', { name: 'Due date ↓', selected: true })).toBeInTheDocument()
+})
+
+it('offers ticket fields under the type name in the sort menu', async () => {
+  render(<Toolbar />)
+  fireEvent.click(screen.getByRole('button', { name: /Sort: Most recent/ }))
+  expect(await screen.findByText('Request / Needed by ↑')).toBeInTheDocument()
+  expect(screen.getByText('Request / Tree ↓')).toBeInTheDocument()
 })

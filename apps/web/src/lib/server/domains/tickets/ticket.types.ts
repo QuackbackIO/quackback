@@ -4,6 +4,7 @@
  * plain JSON (ISO strings, resolved display names) so a client can import them
  * type-only with no server dependency.
  */
+import type { FieldPage } from '@/lib/server/messages/field-sort'
 import type {
   TicketId,
   TicketStatusId,
@@ -62,6 +63,9 @@ export interface CreateTicketInput {
    *  still written by the separate link step (`linkTicketToConversation`). */
   sourceConversationId?: ConversationId | null
   customAttributes?: Record<string, unknown>
+  /** Answers to the ticket type's fields, by key, checked in the create
+   *  transaction. Sending any set also applies the type's required fields. */
+  fieldValues?: Record<string, unknown>
   /** CONVERGENCE PHASE 1b opt-in, set ONLY by the four customer-intake paths
    *  (portal `createMyTicket`, the widget fn, API v1, MCP `create_ticket`):
    *  on a CUSTOMER ticket with a requester, `createTicketCore` creates the
@@ -246,6 +250,7 @@ export interface TicketDTO {
   assignee: TicketAssigneeRef
   company: TicketCompanyRef | null
   firstResponseAt: string | null
+  /** @deprecated Nothing sets it. Kept for the API; due dates are ticket fields. */
   dueAt: string | null
   resolvedAt: string | null
   /** The active ticket SLA (TTR clock), or null when none is applied. */
@@ -257,6 +262,10 @@ export interface TicketDTO {
    *  envelopes or bare legacy values — read via readAttributeValue). The
    *  registry is shared with conversations (unified inbox §3.5). */
   customAttributes: Record<string, JsonValue>
+  /** Bare values on an unpaired ticket that do not belong to its form. */
+  legacyAttributeKeys?: string[]
+  /** Bare ticket form answers, including keys also used by a workspace attribute. */
+  fieldValues?: Record<string, JsonValue>
   /** The latest customer-visible message's preview text (same truncation as the
    *  conversation inbox's `lastMessagePreview`), falling back to the ticket
    *  title when only internal notes exist or the thread is empty. */
@@ -301,7 +310,7 @@ export interface RequesterTicketDTO {
 }
 
 /** A page of `listTickets`: the rows plus whether an older page follows. */
-export interface TicketListPage {
+export interface TicketListPage extends FieldPage {
   tickets: TicketDTO[]
   hasMore: boolean
   /** Mention order only: each row's latest mention time in epoch
@@ -321,6 +330,7 @@ export type BulkTicketAction =
   | { type: 'assign_team'; teamId: TeamId | null }
   | { type: 'priority'; priority: ConversationPriority }
   | { type: 'set_status'; statusId: TicketStatusId }
+  | { type: 'set_field'; kind?: 'field'; key: string; value: unknown }
 
 /** The result of `bulkUpdateTickets`: which tickets updated, and why any
  *  didn't — mirrors the conversation bulk fn's succeeded/failed shape. */

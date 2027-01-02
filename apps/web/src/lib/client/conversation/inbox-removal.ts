@@ -37,11 +37,13 @@ export const REMOVAL_COUNTS_DELAY_MS = 1_000
 /**
  * Handle `inbox_item_removed` frames: each item leaves the cached lists at
  * once, and the counts, which only the server knows, are refetched once per
- * burst. `cancel` drops a pending refetch, for an owner that is going away.
+ * burst. So are the lists when a ticket went: a conversation can match, sort by
+ * or show the answer of its linked ticket. `cancel` drops a pending refetch, for an owner that is going away.
  */
 export function createInboxRemovalHandler(
   queryClient: QueryClient,
-  refreshCounts: () => void
+  refreshCounts: () => void,
+  refreshLists: () => void
 ): {
   onRemoved: (evt: { itemKind: InboxItemRef['kind']; id: string }) => void
   cancel: () => void
@@ -49,12 +51,17 @@ export function createInboxRemovalHandler(
   // A fixed delay (random pinned to 1), so every removal in the window joins
   // the one refetch.
   const counts = coalescedJitter(refreshCounts, REMOVAL_COUNTS_DELAY_MS, () => 1)
+  const lists = coalescedJitter(refreshLists, REMOVAL_COUNTS_DELAY_MS, () => 1)
   return {
     onRemoved: (evt) => {
       removeInboxItemFromCaches(queryClient, { kind: evt.itemKind, id: evt.id } as InboxItemRef)
       counts.schedule()
+      if (evt.itemKind === 'ticket') lists.schedule()
     },
-    cancel: counts.cancel,
+    cancel: () => {
+      counts.cancel()
+      lists.cancel()
+    },
   }
 }
 
@@ -87,6 +94,25 @@ export function removeInboxItemFromCaches(queryClient: QueryClient, ref: InboxIt
     void queryClient.resetQueries({ queryKey: conversationKeys.agentThread(ref.id) })
     return
   }
+  // A list already on its way still carries the ticket's answers.
+  for (const queryKey of [inboxKeys.items(), conversationKeys.agentConversations()])
+    void queryClient.cancelQueries({ queryKey })
+  // A conversation row sorted by a ticket field shows that ticket's answer. The
+  // cached rows do not all say which ticket is theirs, so drop every one.
+  queryClient.setQueriesData<ItemListPage>({ queryKey: inboxKeys.items() }, (prev) =>
+    prev?.items.some((item) => item.kind === 'conversation' && item.sortField)
+      ? {
+          ...prev,
+          items: prev.items.map((item) =>
+            item.kind === 'conversation' ? { ...item, sortField: undefined } : item
+          ),
+        }
+      : prev
+  )
+  queryClient.setQueriesData<ConversationListPage>(
+    { queryKey: conversationKeys.agentConversations() },
+    (prev) => (prev?.sortFields ? { ...prev, sortFields: undefined } : prev)
+  )
   void queryClient.resetQueries({ queryKey: ticketKeys.detail(ref.id) })
   void queryClient.resetQueries({ queryKey: ticketKeys.thread(ref.id) })
 }

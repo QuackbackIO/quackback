@@ -50,7 +50,9 @@ vi.mock('@/components/conversation/thread', async (importOriginal) => {
       rows: ConversationRow[]
       renderRow: (row: ConversationRow) => React.ReactNode
     }) => {
-      const survey = rows.find((row) => row.type === 'csat')
+      const survey = rows.find(
+        (row) => row.type === 'csat' || (row.type === 'message' && row.message.block != null)
+      )
       return (
         <div data-testid="thread-viewport">
           {rows.some((row) => row.type === 'load-older') && <span>Load older</span>}
@@ -136,7 +138,7 @@ function initialThread() {
     teamName: 'Team',
     assistant: null,
     canEmailVisitor: false,
-    linkedTicket: null as { label: string } | null,
+    linkedTicket: null as { id?: string; label: string } | null,
     reopensOnReply: true,
     // Loaded while still open.
     conversation: { id: CONVERSATION_ID, status: 'open', csatRating: null },
@@ -252,6 +254,45 @@ describe('VisitorConversationThread catches up when the stream first opens', () 
     expect(screen.getByTestId('ticket-label')).toHaveTextContent('Second ticket')
     expect(rpc.getConversationLinkedTicket).not.toHaveBeenCalled()
   })
+
+  it.each(['composer', 'button'])(
+    'refreshes the paired ticket watch after a %s reply',
+    async (via) => {
+      const rpc = makeRpc(async () => ({ messages: [], hasMore: false }))
+      const client = new QueryClient()
+      const ticket = { id: 'ticket_1', label: 'Received' }
+      const key = ['ticket-watch', ticket.id]
+      client.setQueryData(key, { watching: false })
+      const prompt = {
+        ...message,
+        senderType: 'agent',
+        block: {
+          v: 1,
+          kind: 'buttons',
+          runId: 'run',
+          nodeId: 'ask',
+          waiting: true,
+          options: [{ key: 'yes', label: 'Yes please' }],
+        },
+      }
+      rpc.getMyConversation.mockResolvedValueOnce({
+        ...initialThread(),
+        linkedTicket: ticket,
+        messages: [via === 'button' ? prompt : message],
+      })
+      rpc.sendConversationMessage.mockResolvedValueOnce({
+        conversation: initialThread().conversation,
+        message: { ...message, id: 'reply', content: 'Yes please' },
+      })
+      render(thread(rpc, client, CONVERSATION_ID, 0, via === 'composer' ? 'Yes please' : undefined))
+      await screen.findByTestId('ticket-label')
+      fireEvent.click(
+        await screen.findByRole('button', { name: via === 'composer' ? 'Send' : 'Yes please' })
+      )
+      await waitFor(() => expect(rpc.sendConversationMessage).toHaveBeenCalledOnce())
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    }
+  )
 
   it('keeps the new thread connected when a send on the previous thread settles late', async () => {
     const rpc = makeRpc(async () => ({ messages: [], hasMore: false, status: 'closed' }))
@@ -492,6 +533,48 @@ describe('VisitorConversationThread catches up when the host shows the frame aga
 
 describe('A satisfaction rating during thread catch-up', () => {
   const closed: Page = { messages: [message], hasMore: false, status: 'closed', csatRating: null }
+
+  it('unlocks the editor from the rejected tap alone when both stream events were missed', async () => {
+    const rpc = makeRpc(async () => closed)
+    const initial = initialThread()
+    rpc.getMyConversation.mockResolvedValueOnce({
+      ...initial,
+      conversation: { ...initial.conversation, status: 'closed' },
+      messages: [
+        message,
+        {
+          ...message,
+          id: 'survey',
+          senderType: 'agent',
+          isAssistant: true,
+          content: 'Rate the conversation',
+          block: {
+            v: 1,
+            runId: 'r',
+            nodeId: 'q',
+            waiting: true,
+            kind: 'csat',
+            allowTypingInterrupt: false,
+            commentPrompt: 'Why?',
+          },
+        },
+      ],
+    })
+    rpc.sendConversationMessage.mockRejectedValueOnce(
+      Object.assign(new Error('Message not found'), { code: 'MESSAGE_NOT_FOUND' })
+    )
+    await renderThread(rpc)
+    const face = await screen.findByRole('button', { name: 'Great' })
+    expect(screen.queryByTestId('editor')).not.toBeInTheDocument()
+    fireEvent.click(face)
+    await screen.findByTestId('editor')
+    expect(rpc.sendConversationMessage).toHaveBeenCalledTimes(1)
+    expect(rpc.listConversationMessages).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Great' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('textbox', { name: 'Add a comment (optional)' })
+    ).not.toBeInTheDocument()
+  })
 
   async function closedThread() {
     let read!: (page: Page) => void

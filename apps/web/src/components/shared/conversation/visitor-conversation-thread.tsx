@@ -27,6 +27,7 @@ import {
   BlockButtonsRow,
   BlockCollectField,
   BlockCsatRow,
+  type CsatRateOutcome,
   type CsatSubmitOutcome,
   BlockReplyTimeCaption,
 } from './block-affordance'
@@ -75,6 +76,7 @@ import {
 import {
   applyVisitorThreadEvent,
   appendSentVisitorMessage,
+  markSurveyAnswered,
   prependOlderVisitorMessages,
   type VisitorThreadCache,
 } from '@/components/conversation/events-reducer'
@@ -92,7 +94,8 @@ import type { BlockReplyMetadata } from '@/lib/shared/db-types'
 import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
 import { getWidgetCapabilitiesFn } from '@/lib/server/functions/widget-capabilities'
 import { TicketHeaderCard } from './ticket-header-card'
-import { useLocalDateFormatter } from '@/components/ui/local-date'
+import { MOMENT_WITH_ZONE, useLocalDateFormatter } from '@/components/ui/local-date'
+import { savedMoment } from '@/lib/shared/moment'
 import type { RequesterTicketDTO } from '@/lib/server/domains/tickets'
 
 /** A message's time of day, e.g. "3:04 PM". */
@@ -847,6 +850,11 @@ export function VisitorConversationThread({
       .catch(() => setCsatCommentDone(false)) // reopen the box for a retry on failure
   }, [conversationId, csatRating, csatComment, getAuthHeaders, markReopened])
 
+  const refreshTicketWatch = useCallback(() => {
+    if (linkedTicket)
+      void queryClient.invalidateQueries({ queryKey: ['ticket-watch', linkedTicket.id] })
+  }, [linkedTicket, queryClient])
+
   // Phase C conversational block layer: a structured reply (button tap /
   // collect submit / CSAT rating) rides the SAME send path as an ordinary
   // message, plus the `blockReply` correlation (server-derived echo — this
@@ -855,7 +863,7 @@ export function VisitorConversationThread({
   // the SSE echo (or refetch) is what actually flips the block's derived
   // state to 'chosen', collapsing the affordance — no local "chosen" flag.
   const sendBlockReply = useCallback(
-    async (blockReply: BlockReplyMetadata, displayText: string): Promise<CsatSubmitOutcome> => {
+    async (blockReply: BlockReplyMetadata, displayText: string): Promise<CsatRateOutcome> => {
       if (!conversationId || submittingBlockId) return 'failed'
       setSubmittingBlockId(blockReply.inReplyToMessageId)
       try {
@@ -875,8 +883,26 @@ export function VisitorConversationThread({
           (prev: VisitorThreadCache | undefined) => appendSentVisitorMessage(prev, res)
         )
         sendThrottle.clear()
-        return 'recorded'
+        const saved = res.message.blockReply
+        if (saved?.kind !== 'csat') refreshTicketWatch()
+        return saved?.kind === 'csat' ? { rating: saved.rating } : 'recorded'
       } catch (error) {
+        // A deleted answer consumed the tap. Don't resurrect it or
+        // keep offering a retry that can never succeed.
+        if (
+          blockReply.kind === 'csat' &&
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'MESSAGE_NOT_FOUND'
+        ) {
+          streamEventCountRef.current++
+          queryClient.setQueryData(
+            conversationKeys.visitorThread(conversationId),
+            (prev: VisitorThreadCache | undefined) =>
+              markSurveyAnswered(prev, blockReply.inReplyToMessageId)
+          )
+          return 'removed'
+        }
         // Leave it tappable again for a retry.
         sendThrottle.noteFailure(error)
         return 'failed'
@@ -884,7 +910,15 @@ export function VisitorConversationThread({
         setSubmittingBlockId(null)
       }
     },
-    [conversationId, submittingBlockId, getAuthHeaders, queryClient, sendThrottle, markReopened]
+    [
+      conversationId,
+      submittingBlockId,
+      getAuthHeaders,
+      queryClient,
+      sendThrottle,
+      markReopened,
+      refreshTicketWatch,
+    ]
   )
 
   const handleButtonTap = useCallback(
@@ -1184,6 +1218,7 @@ export function VisitorConversationThread({
       })
       // Only a rating can be refused this way, and the composer never sends one.
       if ('ok' in res) throw new Error('The message was not sent')
+      refreshTicketWatch()
       // Clear the composer only on success — the resetSignal bump empties the editor.
       clearComposer()
       clearAttachments()
@@ -1239,6 +1274,7 @@ export function VisitorConversationThread({
     clearAttachments,
     getAuthHeaders,
     onConversationStarted,
+    refreshTicketWatch,
     queryClient,
     messages,
     conversationStatus,
@@ -1312,7 +1348,12 @@ export function VisitorConversationThread({
             side={isVisitor ? 'self' : 'peer'}
             authorName={isVisitor ? undefined : (m.author?.displayName ?? teamName ?? undefined)}
             isAssistant={m.isAssistant}
-            content={m.content}
+            content={
+              // An answer with a time reads on the visitor's own clock.
+              m.blockReply?.kind === 'collect' && savedMoment(m.blockReply.value)
+                ? formatDate(savedMoment(m.blockReply.value), MOMENT_WITH_ZONE)
+                : m.content
+            }
             contentJson={m.contentJson}
             viaEmail={m.viaEmail}
             attachments={m.attachments}
@@ -1381,7 +1422,7 @@ export function VisitorConversationThread({
                 }
               />
             )}
-            {block.kind === 'csat' && (
+            {block.kind === 'csat' && !m.surveyAnswered && (
               <BlockCsatRow
                 block={block}
                 state={row.blockState}

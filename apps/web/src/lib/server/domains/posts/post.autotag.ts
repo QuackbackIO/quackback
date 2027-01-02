@@ -42,6 +42,7 @@ import { getChatModel } from '@/lib/server/domains/ai/models'
 import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
 import { enforceAiTokenBudget } from '@/lib/server/domains/settings/tier-enforce'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { safeAiError } from '@/lib/server/domains/ai/safe-error'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'post-autotag' })
@@ -136,7 +137,7 @@ async function evaluatePostAgainstTags(
       ],
     })
   } catch (err) {
-    log.warn({ err, post_id: postId }, 'auto-tag completion failed')
+    log.warn({ ai_error: safeAiError(err), post_id: postId }, 'auto-tag completion failed')
     return []
   }
 

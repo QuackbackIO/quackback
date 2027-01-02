@@ -11,7 +11,7 @@
  * folded in at UNIFIED-INBOX-SPEC.md M6): cache keys are unchanged so existing
  * invalidations keep matching.
  */
-import { queryOptions } from '@tanstack/react-query'
+import { hashKey, queryOptions } from '@tanstack/react-query'
 import type { ConversationId, TicketId } from '@quackback/ids'
 import {
   listInboxItemsFn,
@@ -49,8 +49,7 @@ export function retryUnlessNotFound(failureCount: number, error: unknown): boole
   return !isNotFoundError(error) && failureCount < DEFAULT_QUERY_RETRIES
 }
 
-/** A deterministic string key for a ticket-list filter (so the query cache
- *  dedupes). Mirrors `inboxListParamsKey` for the unified list. */
+/** A deterministic string key for a ticket-list filter. */
 export function ticketListKey(filter: TicketListFilter): string {
   return [
     filter.type ?? 'all',
@@ -193,29 +192,7 @@ export const inboxKeys = {
   item: (filterKey: string) => [...inboxKeys.items(), filterKey] as const,
   /** The nav-badge counts (mine/unassigned/tickets-by-type). */
   counts: () => [...inboxKeys.all(), 'counts'] as const,
-}
-
-/** A deterministic string key for a list filter (mirrors `ticketListKey`). */
-function inboxListParamsKey(params: InboxListParams): string {
-  return [
-    params.facet,
-    (params.kinds ?? []).join(','),
-    params.ticketType ?? '',
-    params.ticketTypeId ?? '',
-    // A saved view's stage rule: editing it must refetch the list.
-    params.ticketStage ?? '',
-    params.priority ?? '',
-    params.search ?? '',
-    params.assignee ?? '',
-    params.teamId ?? '',
-    params.companyId ?? '',
-    params.sort ?? '',
-    // A custom view can produce the same kinds+ticketType with this unset —
-    // key it so the two never share a cache entry.
-    params.linkedPairsOnly ? 'pairs' : '',
-    params.channel ?? '',
-    params.mentions ? 'mentions' : '',
-  ].join('|')
+  conversationTicketLinks: () => [...inboxKeys.all(), 'conversation-ticket-link'] as const,
 }
 
 export const inboxQueries = {
@@ -224,7 +201,7 @@ export const inboxQueries = {
    *  inbox's current first-page-only behavior (see the M2 report). */
   itemList: (params: InboxListParams) =>
     queryOptions({
-      queryKey: inboxKeys.item(inboxListParamsKey(params)),
+      queryKey: inboxKeys.item(hashKey([params])),
       queryFn: () => listInboxItemsFn({ data: params }),
     }),
 
@@ -243,7 +220,7 @@ export const inboxQueries = {
    *  row, so this is the only way either surface learns about the link. */
   conversationTicketLink: (conversationId: ConversationId) =>
     queryOptions({
-      queryKey: [...inboxKeys.all(), 'conversation-ticket-link', conversationId] as const,
+      queryKey: [...inboxKeys.conversationTicketLinks(), conversationId] as const,
       queryFn: () => getConversationTicketLinkFn({ data: { conversationId } }),
       staleTime: 30_000,
     }),

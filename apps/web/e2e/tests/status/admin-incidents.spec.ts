@@ -594,7 +594,7 @@ test.describe('backfill and already-resolved', () => {
     const dialog = ui.getByRole('dialog', { name: 'Log a past incident' })
     await expect(
       dialog.getByText(
-        'Adds a resolved incident to your incident history. It does not change uptime or service status, and subscribers are not emailed.'
+        'Adds a resolved incident to your incident history. It does not change the current service status, and subscribers are not emailed.'
       )
     ).toBeVisible()
     await dialog.getByLabel('Title').fill(`${marker} last week`)

@@ -1,7 +1,10 @@
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
+import type { InboxOrder } from '@/lib/shared/conversation/field-sort'
+import { fieldSortOptions, type SortAttribute } from './field-sort-options'
 import { useState } from 'react'
 import {
   BuildingOffice2Icon,
+  CalendarDaysIcon,
   ChatBubbleOvalLeftIcon,
   FlagIcon,
   TicketIcon,
@@ -11,9 +14,10 @@ import type { Channel, ConversationPriority } from '@/lib/shared/conversation/ty
 import { listChannelDescriptors } from '@/lib/shared/channels'
 import type { InboxTriageFacet } from '@/lib/shared/inbox/items'
 import {
+  MAX_VIEW_RULES,
+  type ConversationViewAttributeRule,
   CONVERSATION_SORTS,
   TERMLESS_CONVERSATION_SORTS,
-  type ConversationSort,
 } from '@/lib/shared/conversation/views'
 import { PriorityMenuItems } from '@/components/admin/conversation/priority-control'
 import { FilterChip } from '@/components/shared/filter-chip'
@@ -28,7 +32,35 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { PRIORITY_LABELS, SORT_LABELS, STATUS_LABELS, STATUS_WORDS } from './inbox-labels'
+import {
+  PRIORITY_LABELS,
+  SORT_LABELS,
+  STATUS_LABELS,
+  STATUS_WORDS,
+  ticketAnswerLabel,
+} from './inbox-labels'
+
+import { ticketOptionName } from '@/lib/shared/tickets'
+import {
+  AttributeRuleControls,
+  defaultTicketRule,
+  FIELD_OPERATOR_MESSAGES,
+  fieldRule,
+  findTicketField,
+  type AttributeDraftRule,
+  type TicketRuleType,
+} from './field-rule-controls'
+import { dateRuleSummary } from './date-rule-input'
+import { isDateOperator, validDateTarget } from '@/lib/shared/conversation/date-rules'
+import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+
+export interface DateFilter {
+  attributes?: SortAttribute[]
+  ticketTypes?: TicketRuleType[]
+  fields: { key: string; label: string }[]
+  rules: ConversationViewAttributeRule[]
+  onChange: (rules: ConversationViewAttributeRule[]) => void
+}
 
 const TRIAGE_FACETS: readonly InboxTriageFacet[] = ['open', 'waiting', 'closed']
 
@@ -52,9 +84,10 @@ export interface ConversationListToolbarProps {
   ticketTypeOptions?: Array<{ id: string; name: string; icon: string | null; color: string }>
   channelFilter?: Channel
   onChannelFilter?: (value: Channel | undefined) => void
+  dateFilter?: DateFilter
   companyFilter?: CompanyFilter
-  sort: ConversationSort
-  onSort: (value: ConversationSort) => void
+  sort: InboxOrder
+  onSort: (value: InboxOrder) => void
 }
 
 /**
@@ -74,12 +107,33 @@ export function ConversationListToolbar({
   ticketTypeOptions,
   channelFilter,
   onChannelFilter,
+  dateFilter,
   companyFilter,
   sort,
   onSort,
 }: ConversationListToolbarProps) {
   const intl = useOptionalIntl()
   const [filterOpen, setFilterOpen] = useState(false)
+  const [fieldDraft, setFieldDraft] = useState<AttributeDraftRule>()
+  const ticketTypes = dateFilter?.ticketTypes ?? []
+  const draftRule = fieldDraft && fieldRule(fieldDraft)
+  function fieldLabel(rule: ConversationViewAttributeRule | AttributeDraftRule) {
+    if (rule.field === 'attribute')
+      return dateFilter?.fields.find((f) => f.key === rule.key)?.label ?? rule.key
+    const type = ticketTypes.find((t) => t.id === rule.ticketTypeId)
+    return type
+      ? `${type.name} / ${findTicketField(ticketTypes, rule)?.label ?? rule.key}`
+      : rule.key
+  }
+  function fieldSummary(rule: ConversationViewAttributeRule) {
+    const { operator, value } = rule
+    if (isDateOperator(operator)) return dateRuleSummary(intl, operator, value)
+    const label = intl.formatMessage(FIELD_OPERATOR_MESSAGES[operator])
+    if (operator === 'is_set' || operator === 'is_empty') return label
+    const field = findTicketField(ticketTypes, rule)
+    const answer = field && typeof value === 'string' ? ticketOptionName(field, value) : value
+    return `${label} ${ticketAnswerLabel(intl, answer)}`
+  }
   const sorts = searching ? CONVERSATION_SORTS : TERMLESS_CONVERSATION_SORTS
   const channels = listChannelDescriptors()
   const activeType = ticketTypeOptions?.find((t) => t.id === ticketTypeFilter)
@@ -87,6 +141,7 @@ export function ConversationListToolbar({
   const activeChannel = channels.find((d) => d.id === channelFilter)
 
   const activeCount =
+    (dateFilter?.rules.length ?? 0) +
     (priorityFilter !== 'all' ? 1 : 0) +
     (channelFilter ? 1 : 0) +
     (activeType ? 1 : 0) +
@@ -97,9 +152,12 @@ export function ConversationListToolbar({
       {/* Sort applies to every scope. Best match ranks a searched list by
           default and is offered only while a term is active. */}
       <SortMenu
-        options={sorts.map((s) => ({ value: s, label: intl.formatMessage(SORT_LABELS[s]) }))}
+        options={[
+          ...sorts.map((s) => ({ value: s, label: intl.formatMessage(SORT_LABELS[s]) })),
+          ...fieldSortOptions(dateFilter?.attributes ?? [], ticketTypes),
+        ]}
         value={sort}
-        onChange={(next) => onSort(next as ConversationSort)}
+        onChange={(next) => onSort(next as InboxOrder)}
         formatLabel={(label) => intl.formatMessage(STATUS_WORDS.sortBy, { label })}
       />
 
@@ -215,6 +273,43 @@ export function ConversationListToolbar({
                 </DropdownMenuSub>
               )}
 
+              {dateFilter &&
+                dateFilter.rules.length < MAX_VIEW_RULES &&
+                dateFilter.fields.map(({ key, label }) => (
+                  <DropdownMenuItem
+                    key={key}
+                    onClick={() =>
+                      setFieldDraft({ key, field: 'attribute', operator: 'before', value: 0 })
+                    }
+                  >
+                    <CalendarDaysIcon className="size-4" />
+                    {label}
+                  </DropdownMenuItem>
+                ))}
+
+              {dateFilter &&
+                dateFilter.rules.length < MAX_VIEW_RULES &&
+                ticketTypes.map(
+                  (type) =>
+                    type.fields.length > 0 && (
+                      <DropdownMenuSub key={type.id}>
+                        <DropdownMenuSubTrigger>
+                          <TicketIcon className="size-4" />
+                          {type.name}
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
+                          {type.fields.map((field) => (
+                            <DropdownMenuItem
+                              key={field.key}
+                              onClick={() => setFieldDraft(defaultTicketRule(type.id, field))}
+                            >
+                              {field.label}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    )
+                )}
               {companyFilter && (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
@@ -242,6 +337,60 @@ export function ConversationListToolbar({
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {fieldDraft && dateFilter && (
+            <Dialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setFieldDraft(undefined)
+              }}
+            >
+              <DialogContent className="sm:max-w-md">
+                <DialogTitle>{fieldLabel(fieldDraft)}</DialogTitle>
+                <div className="flex flex-wrap items-center gap-2 [&>div]:basis-48">
+                  <AttributeRuleControls
+                    rule={fieldDraft}
+                    attribute={
+                      fieldDraft.field === 'attribute'
+                        ? { fieldType: 'date', options: null }
+                        : undefined
+                    }
+                    ticketTypes={ticketTypes}
+                    onChange={setFieldDraft}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button
+                    disabled={
+                      !draftRule ||
+                      (isDateOperator(fieldDraft.operator) &&
+                        !validDateTarget(fieldDraft.operator, fieldDraft.value))
+                    }
+                    onClick={() => {
+                      if (draftRule) dateFilter.onChange([...dateFilter.rules, draftRule])
+                      setFieldDraft(undefined)
+                    }}
+                  >
+                    {intl.formatMessage({
+                      id: 'admin.shell.dateRule.apply',
+                      defaultMessage: 'Apply',
+                    })}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+          {dateFilter?.rules.map((rule, i) => (
+            <FilterChip
+              key={i}
+              icon={rule.field === 'ticket_field' ? TicketIcon : CalendarDaysIcon}
+              label={fieldLabel(rule)}
+              valueId={rule.key}
+              value={fieldSummary(rule)}
+              onRemove={() =>
+                dateFilter.onChange(dateFilter.rules.filter((_, index) => i !== index))
+              }
+            />
+          ))}
           {priorityFilter !== 'all' && (
             <FilterChip
               icon={FlagIcon}

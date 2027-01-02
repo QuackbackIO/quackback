@@ -301,8 +301,19 @@ export const UNTRUSTED_TOOL_FIELDS = {
 
   // Requesters, email intake and workflows title tickets as well as teammates.
   list_tickets: ['tickets[].title'],
-  get_ticket: ['ticket.title', ...THREAD_MESSAGES],
+  // A form answer has no recorded author, and customers fill in forms. Of the
+  // attributes, only a teammate's own value is team text.
+  get_ticket: [
+    'ticket.title',
+    {
+      each: 'ticket.fields',
+      where: (field) => typeof field.value === 'string' && field.source !== 'teammate',
+      fields: ['value'],
+    },
+    ...THREAD_MESSAGES,
+  ],
   create_ticket: NONE,
+  set_ticket_field: NONE,
   reply_to_ticket: NONE,
   add_ticket_note: NONE,
   link_ticket: NONE,

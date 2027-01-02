@@ -29,13 +29,25 @@ const item = z.object({
   activityAt: z.string(),
   number: n.nullable(),
   linkedTicket: linked.nullable(),
+  sortField: z
+    .object({
+      label: z.string(),
+      type: z.enum(['text', 'long_text', 'number', 'date', 'date_time', 'select', 'checkbox']),
+      value: z.union([z.string(), z.number(), z.boolean()]),
+      overdue: z.boolean().optional(),
+    })
+    .optional(),
 })
+
+const fieldOrder =
+  'Use fieldSort for a single value, for example asc:attribute:due or desc:<ticket type ID>:needed. Empty values come last. Missing fields use the default order.'
 
 resource('/inbox', 'Inbox', {
   get: {
     summary: 'Browse conversations and tickets in a single queue',
     description:
-      'The open queue is the default. Select facet all for all states. Each branch, linked preview and count follows its own permissions. A linked customer ticket appears once as its conversation. Use tickets list for a ticket-only inventory including linked tickets. Mentions and my assignments require a personal key.',
+      'The open queue is the default. Select facet all for all states. Each branch, linked preview and count follows its own permissions. A linked customer ticket appears once as its conversation. Use tickets list for a ticket-only inventory including linked tickets. Mentions and my assignments require a personal key. ' +
+      fieldOrder,
     query: inboxQuery,
     errors: cursorListErrors,
     data: z.array(item),
@@ -52,21 +64,39 @@ resource('/inbox/counts', 'Inbox', {
     }),
   },
 })
+const dateRules =
+  'Use ticket_field with ticketTypeId and key for a ticket answer. Select rules take option names. For ticket and workspace dates and date_time values, before, after and on take YYYY-MM-DD or a whole number of days from today (-3650 to 3650). Zero means today in the workspace office hours time zone, or UTC by default, and a date_time counts on its day in that zone. Use in_next_days with 1 to 3650 days including today. Set filters.fieldSort with sort null. ' +
+  fieldOrder
+
 resource('/inbox-views', 'Inbox', {
   get: {
     summary: 'List visible saved inbox views and pins',
-    data: z.array(view.extend({ sort: z.string().nullable(), isPinned: z.boolean() })),
+    data: z.array(
+      view.extend({
+        sort: z.string().nullable(),
+        isPinned: z.boolean(),
+        archivedFields: z
+          .array(z.object({ id: z.string(), label: z.string() }))
+          .optional()
+          .describe('Archived fields its rules use. The view matches nothing until they return.'),
+      })
+    ),
   },
   post: {
     summary: 'Save an inbox filter and sort order',
-    description: 'Set isShared explicitly to false to keep the view private.',
+    description: 'Set isShared explicitly to false to keep the view private. ' + dateRules,
     body: createInboxView,
     created: true,
     data: made,
   },
 })
 resource('/inbox-views/{inboxViewId}', 'Inbox', {
-  patch: { summary: 'Update a saved inbox view', body: updateInboxView, data: done },
+  patch: {
+    summary: 'Update a saved inbox view',
+    description: dateRules,
+    body: updateInboxView,
+    data: done,
+  },
   delete: { summary: 'Remove a visible inbox view and its pins', data: done },
 })
 resource('/inbox-views/{inboxViewId}/pin', 'Inbox', {

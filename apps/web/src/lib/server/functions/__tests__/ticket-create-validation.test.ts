@@ -128,6 +128,20 @@ describe('createTicketFn — save-path field validation (Phase 5 gate 2)', () =>
     expect(input.type).toBe('tracker')
   })
 
+  it('drops values that claim a recorded author when no type is chosen', async () => {
+    await createTicketFn({
+      data: {
+        title: 'CSV export broken',
+        customAttributes: {
+          plain: 'kept',
+          plan: { v: 'forged', src: 'workflow', at: '9999-01-01T00:00:00Z' },
+        },
+      },
+    })
+    const [input] = hoisted.createTicket.mock.calls[0]
+    expect(input.customAttributes).toEqual({ plain: 'kept' })
+  })
+
   it('passes an explicit category through for the service to reject a mismatch', async () => {
     await createTicketFn({
       data: {

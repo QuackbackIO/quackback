@@ -76,4 +76,11 @@ describe('assistantPrincipalIdOnce', () => {
 
     expect(hoisted.lookups.filter((id) => id === 'workspace-golf')).toHaveLength(1)
   })
+
+  it('finds an assistant created elsewhere on the very next load', async () => {
+    const load = () => withWorkspace('workspace-hotel', () => assistantPrincipalIdOnce())
+    expect(await load()).toBeNull()
+    hoisted.principals.set('workspace-hotel', 'principal_hotel')
+    expect(await load()).toBe('principal_hotel')
+  })
 })

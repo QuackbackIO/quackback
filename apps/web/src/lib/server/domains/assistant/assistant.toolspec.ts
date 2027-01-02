@@ -880,7 +880,7 @@ export const setAttributeTool = toolDefinition({
     value: z
       .union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string())])
       .describe(
-        'The value to store. Use an array of option ids for a multi_select attribute, null to clear the attribute, otherwise the single value.'
+        'The value to store. Use an array of option ids for a multi_select attribute, null to clear the attribute, otherwise the single value. A date_time value needs its UTC offset, like 2026-03-14T15:00+01:00.'
       ),
   }),
   outputSchema: withGateEnvelope(setAttributeOutputSchema),
@@ -1078,7 +1078,12 @@ async function executeEndConversation(
   if (row?.status === 'closed') {
     return { closed: true, note: 'Conversation was already closed.' }
   }
-  await setConversationStatus(conversationId, 'closed', ctx.actor, { assistantResolution: true })
+  await setConversationStatus(conversationId, 'closed', ctx.actor, {
+    assistantResolution: true,
+    ...(ctx.latestCustomerMessageId
+      ? { assistantConfirmationMessageId: ctx.latestCustomerMessageId }
+      : {}),
+  })
   // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1): one
   // of the "job done" moments. Flag-gated and non-blocking inside the
   // service itself; the extra catch here is defense in depth so a
