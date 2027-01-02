@@ -76,7 +76,7 @@ export function slaChipState(
 /**
  * The same urgency ladder as `slaChipState`, for a bare countdown that carries
  * no policy/target metadata to build a full `ConversationSlaDTO` from — e.g. a
- * ticket's `dueAt` (see `TicketDueChip` in inbox-detail-panel.tsx). `remainingMs`
+ * ticket's `dueAt` (see `TicketSlaChip` in inbox-detail-panel.tsx). `remainingMs`
  * negative means overdue.
  */
 export function dueCountdownTone(remainingMs: number): SlaChipTone {
