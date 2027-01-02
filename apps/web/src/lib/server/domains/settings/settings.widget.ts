@@ -1,6 +1,6 @@
 import { widgetReview } from './widget-review'
 import { randomBytes } from 'crypto'
-import { db, and, eq, lte, or, isNull, sql, settings } from '@/lib/server/db'
+import { db, and, eq, lte, or, isNull, sql, settings, type Transaction } from '@/lib/server/db'
 import {
   CURRENT_WIDGET_SDK_VERSION,
   sdkVersionFromWidgetRequest,
@@ -30,6 +30,7 @@ import { isWidgetMessengerEnabled } from '@/lib/shared/support-surfaces'
 
 import { logSettingsReadError } from './settings-log'
 import { externalWidgetOriginHostname, isLoopbackHostname } from './widget-origin'
+import { recordWidgetConfigChange } from './widget-config-audit'
 import { readStoredWidgetSecret } from './widget-secret-encryption'
 
 export { externalWidgetOriginHostname, isLoopbackHostname }
@@ -163,9 +164,13 @@ export async function getWidgetConfig(
   }
 }
 
+/** With `auditActor`, the changed values are audited in the same transaction. */
 export async function updateWidgetConfig(
   input: UpdateWidgetConfigInput,
-  options: SettingsWriteOptions & { expectedRevision?: string } = {}
+  options: SettingsWriteOptions & {
+    expectedRevision?: string
+    auditActor?: AssistantConfigAuditActor
+  } = {}
 ): Promise<WidgetConfig> {
   log.info('update widget config')
   try {
@@ -181,7 +186,8 @@ export async function updateWidgetConfig(
         const { routing: _routing, ...messenger } = incoming.messenger
         incoming.messenger = messenger
       }
-      const updated = deepMerge(parseWidgetConfig(org.widgetConfig), incoming)
+      const stored = parseWidgetConfig(org.widgetConfig)
+      const updated = deepMerge(stored, incoming)
       // The translations map replaces wholesale — deepMerge would union locale
       // keys, so a removed locale or a cleared field could never disappear.
       if (input.translations !== undefined) updated.translations = input.translations
@@ -189,6 +195,15 @@ export async function updateWidgetConfig(
         .update(settings)
         .set({ widgetConfig: JSON.stringify(updated) })
         .where(eq(settings.id, org.id))
+      if (options.auditActor) {
+        await recordWidgetConfigChange(
+          tx as Transaction,
+          org.id,
+          stored,
+          updated,
+          options.auditActor
+        )
+      }
       return updated
     })
   } catch (error) {
