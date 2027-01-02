@@ -105,6 +105,7 @@ describe('ConversationAttributesEditor', () => {
         title: 'Request',
         statusName: 'Open',
         statusCategory: 'open',
+        ticketTypeId: null,
       }
       client.setQueryData(inboxQueries.conversationTicketLink(conversationId).queryKey, link)
       for (const key of [thread, other, detail]) client.setQueryData(key, {})

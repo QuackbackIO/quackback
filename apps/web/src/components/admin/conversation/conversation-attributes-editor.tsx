@@ -135,7 +135,10 @@ function InlineValueInput({
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         if (e.key === 'Escape') setDraft(value)
       }}
-      className={cn('h-7 text-end', type === 'datetime-local' ? 'w-44 text-xs' : 'w-36 text-sm')}
+      className={cn(
+        'h-7 text-end',
+        type === 'datetime-local' ? 'w-44 px-2 text-xs md:text-xs' : 'w-36 text-sm'
+      )}
     />
   )
 }

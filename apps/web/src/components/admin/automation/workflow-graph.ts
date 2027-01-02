@@ -1334,12 +1334,14 @@ export function dateTiming(offset: number) {
   return offset < 0 ? 'before' : offset > 0 ? 'after' : 'on'
 }
 
-/** Whether a field holds one moment, so that a reminder needs no hour of its own. */
+/** Whether a field holds one moment, so that a reminder needs no hour of its own.
+ *  Undefined when the field is not among these. */
 export function isTimedField(
   fields: readonly { id: string; fieldType: string }[],
   id: unknown
-): boolean {
-  return fields.some((f) => f.id === id && f.fieldType === 'date_time')
+): boolean | undefined {
+  const field = fields.find((f) => f.id === id)
+  return field && field.fieldType === 'date_time'
 }
 
 /** A stored trigger type's label in the page language; an unknown one shows as stored. */
@@ -1348,7 +1350,7 @@ export function triggerText(
   triggerType: string,
   settings?: Record<string, unknown>,
   fields?: ReadonlyMap<string, string>,
-  timed = false
+  timed?: boolean
 ): string {
   const message = (AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
     triggerType
@@ -1356,8 +1358,10 @@ export function triggerText(
   const label = message ? intl.formatMessage(message) : triggerType
   if (settings && triggerType === 'date.reached' && typeof settings.dateField === 'string') {
     const offset = typeof settings.dateDays === 'number' ? settings.dateDays : 0
-    const timing = intl.formatMessage(DATE_TIMING[timed && !offset ? 'at' : dateTiming(offset)])
-    const parts = [label, fields?.get(settings.dateField), timing]
+    const parts = [label, fields?.get(settings.dateField)]
+    // "On the day" and "at the time" are told apart by the type of the field.
+    if (offset || timed !== undefined)
+      parts.push(intl.formatMessage(DATE_TIMING[timed && !offset ? 'at' : dateTiming(offset)]))
     if (offset)
       parts.push(
         intl.formatNumber(Math.abs(offset), { style: 'unit', unit: 'day', unitDisplay: 'long' })

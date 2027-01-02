@@ -114,7 +114,7 @@ import {
 import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
-import { itemRefId, sharedTicketTypeId } from '@/lib/client/conversation/inbox-cache'
+import { itemRefId, selectedTickets } from '@/lib/client/conversation/inbox-cache'
 import { coalescedJitter } from '@/lib/client/coalesced-jitter'
 import { createOwnSendEchoHold } from '@/components/conversation/thread-echo'
 import {
@@ -527,6 +527,7 @@ function patchTicketInInboxLists(queryClient: QueryClient, ticket: TicketDTO): v
               title: ticket.title,
               statusName: ticket.status.name,
               statusCategory: ticket.status.category,
+              ticketTypeId: ticket.ticketType?.id ?? null,
             },
           }
         }
@@ -1447,7 +1448,27 @@ function InboxPage() {
     async (change) => {
       setBulkMenu(null)
       try {
-        await runMixedBulk('Updated', null, { type: 'set_field', ...change })
+        // The list can change while the menu is open. Never skip a row silently.
+        const { ticketIds, complete } = selectedTickets(selectedIds, items)
+        if (!complete) throw new Error('a selected row has no ticket in the list')
+        const { succeeded, failed } = await bulkUpdateTicketsFn({
+          data: { ticketIds, action: { type: 'set_field', ...change } },
+        })
+        summarize('Updated', succeeded.length, failed.length)
+        refreshInbox()
+        for (const id of ticketIds)
+          void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(id) })
+        // An attribute of a linked ticket is its conversation's too.
+        for (const item of items) {
+          if (item.kind === 'conversation' && item.linkedTicket) {
+            const { conversation, linkedTicket } = item
+            if (!ticketIds.includes(linkedTicket.id)) continue
+            void queryClient.invalidateQueries({
+              queryKey: conversationKeys.agentThread(conversation.id),
+            })
+          }
+        }
+        if (failed.length === 0) clearSelection()
       } catch {
         toast.error(
           intl.formatMessage({
@@ -1457,15 +1478,14 @@ function InboxPage() {
         )
       }
     },
-    [runMixedBulk, intl]
+    [selectedIds, items, summarize, refreshInbox, queryClient, clearSelection, intl]
   )
   const canSetFields = permissions.has(PERMISSIONS.TICKET_SET_STATUS)
   const bulkField = useMemo((): BulkFieldControl | undefined => {
-    const { conversationIds, ticketIds } = splitByKind(selectedIds)
+    const { ticketIds, typeId, complete } = selectedTickets(selectedIds, items)
     if (!canSetFields || ticketIds.length === 0) return undefined
-    const typeId = sharedTicketTypeId(ticketIds, items)
     return {
-      disabled: conversationIds.length > 0,
+      disabled: !complete,
       ticketFields: registryTypes?.find((type) => type.id === typeId)?.fields ?? [],
       ticketId: canListAttributes ? undefined : ticketIds[0],
       onApply: applyField,

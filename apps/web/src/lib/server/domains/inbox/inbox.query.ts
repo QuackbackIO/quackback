@@ -427,6 +427,7 @@ export async function loadLinkedCustomerTicketSummaries(
       title: tickets.title,
       statusName: ticketStatuses.name,
       statusCategory: ticketStatuses.category,
+      ticketTypeId: tickets.ticketTypeId,
     })
     .from(ticketConversations)
     .innerJoin(tickets, eq(tickets.id, ticketConversations.ticketId))
@@ -447,6 +448,7 @@ export async function loadLinkedCustomerTicketSummaries(
       title: row.title,
       statusName: row.statusName,
       statusCategory: row.statusCategory,
+      ticketTypeId: row.ticketTypeId,
     })
   }
   return map

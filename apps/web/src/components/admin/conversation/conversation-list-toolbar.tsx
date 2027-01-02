@@ -344,7 +344,7 @@ export function ConversationListToolbar({
                 if (!open) setFieldDraft(undefined)
               }}
             >
-              <DialogContent>
+              <DialogContent className="sm:max-w-md">
                 <DialogTitle>{fieldLabel(fieldDraft)}</DialogTitle>
                 <div className="flex flex-wrap items-center gap-2 [&>div]:basis-48">
                   <AttributeRuleControls
