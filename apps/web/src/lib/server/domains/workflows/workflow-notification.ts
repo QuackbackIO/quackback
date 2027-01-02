@@ -31,9 +31,9 @@ import { teammateView } from '../notifications/recipient-scope'
 import { withoutPausedSeats } from '../plan-limits/plan-limits.seats'
 import { shouldNotify } from '../subscriptions/notification-matrix'
 import { batchGetNotificationPreferences } from '../subscriptions/subscription.service'
-import type { WorkflowContext } from './action.executor'
+import type { SubjectContext } from './action.executor'
 import { logRunEvent } from './workflow-run-events'
-import { resolveWorkflowVariables } from './workflow-variables'
+import { resolveTicketVariables, resolveWorkflowVariables } from './workflow-variables'
 import {
   MAX_NOTIFICATION_PEOPLE,
   MAX_NOTIFICATION_LENGTH,
@@ -44,7 +44,8 @@ const type = 'workflow_notification'
 const hourlyLimit = 100
 
 interface Target {
-  conversationId: ConversationId
+  /** Null for a run on a ticket with no conversation. */
+  conversationId: ConversationId | null
   ticketId?: TicketId
   workflowId: string
 }
@@ -62,14 +63,34 @@ async function linkedTicket(conversationId: ConversationId, executor: Transactio
   return row?.id
 }
 
+async function standaloneTicket(id: TicketId | undefined, tx: Transaction) {
+  if (!id) return
+  const [row] = await tx
+    .select({ id: tickets.id })
+    .from(tickets)
+    .leftJoin(
+      ticketConversations,
+      and(
+        eq(ticketConversations.ticketId, tickets.id),
+        eq(ticketConversations.ticketType, 'customer')
+      )
+    )
+    .where(and(eq(tickets.id, id), isNull(tickets.deletedAt), isNull(ticketConversations.ticketId)))
+  return row?.id
+}
+
 // A linked ticket and its conversation can move independently. Message variables
 // refer to the conversation even when a ticket date started the workflow.
 async function recipients(target: Target, ids: PrincipalId[], tx: Transaction) {
   const { conversationId, workflowId } = target
   // A ticket linked since then is checked too; one that was replaced ends it.
-  const ticketId = await linkedTicket(conversationId, tx)
+  // So does a conversation linked to a ticket that had none.
+  const ticketId = conversationId
+    ? await linkedTicket(conversationId, tx)
+    : await standaloneTicket(target.ticketId, tx)
   if (
     !ids.length ||
+    (!conversationId && !ticketId) ||
     (target.ticketId && target.ticketId !== ticketId) ||
     (await isTestEvent({ payload: target }, tx))
   )
@@ -86,11 +107,13 @@ async function recipients(target: Target, ids: PrincipalId[], tx: Transaction) {
       )
     )
     .for('share')
-  const chat = await teammateView({ kind: 'conversation', id: conversationId }, people, tx)
+  const chat = conversationId
+    ? await teammateView({ kind: 'conversation', id: conversationId }, people, tx)
+    : null
   const ticket = ticketId ? await teammateView({ kind: 'ticket', id: ticketId }, people, tx) : null
   const prefs = await batchGetNotificationPreferences(ids, tx)
   return people.flatMap(({ id, email }) => {
-    if (!chat.visible.has(id) || (ticket && !ticket.visible.has(id))) return []
+    if ((chat && !chat.visible.has(id)) || (ticket && !ticket.visible.has(id))) return []
     const preferences = prefs.get(id)!
     const allows = (channel: 'inApp' | 'email') =>
       shouldNotify(preferences, type, channel) &&
@@ -101,13 +124,13 @@ async function recipients(target: Target, ids: PrincipalId[], tx: Transaction) {
   })
 }
 
-async function audience(action: NotifyTeammatesAction, ctx: WorkflowContext, ticketId?: TicketId) {
+async function audience(action: NotifyTeammatesAction, ctx: SubjectContext, ticketId?: TicketId) {
   const ids = new Set((action.principalIds ?? []) as PrincipalId[])
   const groups = new Set<TeamId>()
   if (action.teamId) groups.add(action.teamId as TeamId)
   if (action.assignee) {
     const [owner] =
-      ctx.ticketNotification && ticketId
+      ticketId && (ctx.ticketNotification || !ctx.conversationId)
         ? await db
             .select({
               id: currentOwnerSql(tickets.assigneePrincipalId),
@@ -121,7 +144,7 @@ async function audience(action: NotifyTeammatesAction, ctx: WorkflowContext, tic
               team: conversations.assignedTeamId,
             })
             .from(conversations)
-            .where(eq(conversations.id, ctx.conversationId))
+            .where(eq(conversations.id, ctx.conversationId!))
     if (owner?.id) ids.add(owner.id)
     else if (owner?.team) groups.add(owner.team)
   }
@@ -156,14 +179,14 @@ async function audience(action: NotifyTeammatesAction, ctx: WorkflowContext, tic
 
 export async function notifyTeammates(
   action: NotifyTeammatesAction & { nodeId?: string },
-  ctx: WorkflowContext
+  ctx: SubjectContext
 ) {
   const { conversationId, runId, workflowId, workflowName, subjectPrincipalId, onNotification } =
     ctx
   if (!runId || !workflowId || !action.nodeId || !workflowName || !onNotification)
     throw new Error('Notification requires a workflow run')
   const key = 'workflow:notification:' + runId + ':' + action.nodeId
-  const ticketId = await linkedTicket(conversationId, db)
+  const ticketId = conversationId ? await linkedTicket(conversationId, db) : ctx.ticketId
   const target = { conversationId, ticketId, workflowId }
   const requested = await audience(action, ctx, ticketId)
   const oversized = requested.ids.length > MAX_NOTIFICATION_PEOPLE
@@ -171,9 +194,10 @@ export async function notifyTeammates(
     oversized || (!ticketId && ctx.ticketNotification)
       ? []
       : await withoutPausedSeats(requested.ids)
-  const message = interpolate(action.message, await resolveWorkflowVariables(conversationId))
-    .trim()
-    .slice(0, MAX_NOTIFICATION_LENGTH)
+  const variables = conversationId
+    ? await resolveWorkflowVariables(conversationId)
+    : await resolveTicketVariables(ctx.ticketId!)
+  const message = interpolate(action.message, variables).trim().slice(0, MAX_NOTIFICATION_LENGTH)
   const subject = subjectPrincipalId ?? null
   return db.transaction(async (tx) => {
     const executor = { executor: tx }
@@ -219,7 +243,8 @@ export async function notifyTeammates(
       people
         .filter((p) => p.address)
         .map(({ id }) => ({
-          queue: 'workflow-notification',
+          // An older worker would drop mail about a ticket with no conversation.
+          queue: conversationId ? 'workflow-notification' : 'workflow-ticket-notification',
           maxAttempts: 4,
           dedupeKey: key + ':' + id,
           payload: { ...target, principalId: id, workflowName, message },

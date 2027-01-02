@@ -138,16 +138,17 @@ export function WorkflowEntitiesProvider({
     const ticketStatusOptions = (ticketStatuses ?? []).map((s) => ({ id: s.id, name: s.name }))
     // convert_to_ticket files CUSTOMER tickets — the picker offers only
     // customer-category types (a back-office/tracker type would fail the
-    // executor's category guard at run time). The same restriction is right
-    // for the `ticket.type` condition: back-office and tracker tickets are
-    // never conversation-linked, so one can never be the ticket a condition
-    // resolves.
-    const allCustomerTypes = (registryTicketTypes ?? []).filter((t) => t.category === 'customer')
-    const customerTypes = allCustomerTypes.filter((t) => !t.archived)
-    const ticketTypeOptions = allCustomerTypes.map((t) => ({
+    // executor's category guard at run time). Conditions, triggers and fields
+    // offer every type, since a workflow also runs on a ticket with no
+    // conversation.
+    const allTypes = registryTicketTypes ?? []
+    const typeOption = (t: (typeof allTypes)[number]) => ({
       id: t.id,
       name: t.icon ? `${t.icon} ${t.name}` : t.name,
-    }))
+    })
+    const allCustomerTypes = allTypes.filter((t) => t.category === 'customer')
+    const customerTypes = allCustomerTypes.filter((t) => !t.archived)
+    const ticketTypeOptions = allCustomerTypes.map(typeOption)
     const ticketFields = [
       ...attributes.map((a) => ({
         id: `workspace.${a.key}`,
@@ -155,15 +156,17 @@ export function WorkflowEntitiesProvider({
         fieldType: a.fieldType,
         options: a.options,
       })),
-      ...customerTypes.flatMap((t) =>
-        (t.fields ?? []).map((f) => ({
-          id: `ticket_type.${t.id}.${f.key}`,
-          name: `${t.name} / ${f.label}`,
-          ...ticketDefinition(f),
-          visibleToCustomer: f.visibleToCustomer,
-          form: f,
-        }))
-      ),
+      ...allTypes
+        .filter((t) => !t.archived)
+        .flatMap((t) =>
+          (t.fields ?? []).map((f) => ({
+            id: `ticket_type.${t.id}.${f.key}`,
+            name: `${t.name} / ${f.label}`,
+            ...ticketDefinition(f),
+            visibleToCustomer: f.visibleToCustomer,
+            form: f,
+          }))
+        ),
     ]
     return {
       members: memberOptions,
@@ -190,7 +193,7 @@ export function WorkflowEntitiesProvider({
         companyAttributes: toPersonCompanyAttributeFieldDefs(companyAttributeDefs ?? []),
         ticketFields: toMap(ticketFields),
         ticketStatuses: ticketStatuses && toMap(ticketStatusOptions),
-        ticketTypes: registryTicketTypes && toMap(ticketTypeOptions),
+        ticketTypes: registryTicketTypes && toMap(allTypes.map(typeOption)),
         defaultTicketTypeId: (customerTypes.find((t) => t.isDefault) ?? customerTypes[0])?.id,
       },
     }

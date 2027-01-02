@@ -246,7 +246,8 @@ function failedFilter(
   settings: TriggerSettingsDraft,
   ctx: ConditionContext
 ): SampleResult['filter'] {
-  if (settings.channels.length && !settings.channels.includes(ctx.conversation.channel))
+  const { channel } = ctx.conversation
+  if (settings.channels.length && !(channel && settings.channels.includes(channel)))
     return 'channels'
   if (
     (settings.sendWindow === 'inside_office_hours' && !ctx.officeHours) ||

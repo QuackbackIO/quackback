@@ -815,6 +815,8 @@ interface EventBase<T extends EventType> {
   actor: EventActor
   /** Private child context for workflow actions, never a webhook field. */
   workflowCause?: Partial<import('./envelope').EventContext>
+  /** See EventContext.ticketRuns. Workflow jobs only. */
+  ticketRuns?: boolean
 }
 
 export interface PostCreatedEvent extends EventBase<'post.created'> {

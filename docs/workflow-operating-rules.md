@@ -22,6 +22,17 @@ In these three cases, the workflow continues even with **If an action fails** se
 
 A blocked teammate, a paused seat or missing access still causes an assignment failure. These failures and errors saving changes follow **If an action fails**, which defaults to **Stop**. If the outcome is unknown after a crash, the run stops.
 
+## What happens on a ticket with no conversation?
+
+Ticket triggers and date triggers also run on internal tasks, trackers and customer tickets that have no linked conversation. The workflow must be a background workflow for every channel. A customer-facing workflow, or one limited to certain channels, never starts there.
+
+- These steps work on the ticket: set field, set priority, assign, set ticket status, add a note, notify teammates, a ticket SLA (not on a tracker), wait, conditions and webhooks. The webhook has a `ticketId` and an empty `conversationId`.
+- Steps that need a conversation are skipped and the workflow continues. Run history says so. These are messages, forms, ratings, tags, snooze, close, reopen, a conversation SLA, handing over to the assistant and converting to a ticket. A question that waits for an answer ends the run.
+- Conditions read the ticket. Status, channel, tags, waiting time, message and rating are missing, so only **is empty** matches them. Person and company come from the requester. A ticket with no requester has none.
+- If a conversation is linked or the ticket is deleted partway, the run stops. Later events run on the conversation.
+- A reply or a close does not end a wait on such a ticket. Add a condition after the wait if the step depends on it.
+- Changes and dates from before the update that added this never start a run.
+
 ## Will a reminder still go out after Pause?
 
 If a reachable step still needs a choice, the admin screen asks you to finish setup before resuming. If you resume through the API or CLI, the workflow goes live and the response includes a warning about the missing choice.

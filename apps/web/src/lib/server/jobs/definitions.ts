@@ -1127,6 +1127,43 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
   },
   {
+    // Runs on tickets with no conversation. Only workers that know a run can be
+    // on a ticket may claim these three; an older one would drop or end them.
+    // Serial for the same reason as workflow-dispatch.
+    name: 'workflow-ticket',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-dispatch-queue').then(
+        (m) => m.runWorkflowDispatch
+      ),
+  },
+  {
+    name: 'workflow-ticket-wait',
+    concurrency: 4,
+    maxAttempts: 3,
+    retryBackoffMs: 5_000,
+    retentionMs: 7 * DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
+  },
+  {
+    name: 'workflow-ticket-notification',
+    concurrency: 4,
+    maxAttempts: 4,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-notification').then(
+        (m) => m.runWorkflowNotification
+      ),
+  },
+  {
     // Only workers that understand a score saved with a wait claim this queue.
     name: 'workflow-rating',
     maxAttempts: 3,
@@ -1290,9 +1327,11 @@ function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
       'workflow-sla-warning',
       'workflow-assistant-turn',
       'workflow-email',
-      'workflow-notification'
+      'workflow-notification',
+      'workflow-ticket',
+      'workflow-ticket-notification'
     )
-  if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
+  if (result.paused.has('workflow-wait')) extra.push('workflow-rating', 'workflow-ticket-wait')
   if (!extra.length) return result
   const paused = new Set(result.paused)
   for (const name of extra) if (known.includes(name)) paused.add(name)

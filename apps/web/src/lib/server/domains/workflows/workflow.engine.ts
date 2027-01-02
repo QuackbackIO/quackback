@@ -35,7 +35,7 @@ import {
   type Workflow,
   type WorkflowRun,
 } from '@/lib/server/db'
-import type { ConversationId, ConversationMessageId, PrincipalId } from '@quackback/ids'
+import type { ConversationId, ConversationMessageId, PrincipalId, TicketId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
@@ -71,7 +71,7 @@ import type {
   AssistantOutcome,
 } from '@/lib/shared/workflows/condition.evaluator'
 import { getWorkflow } from './workflow.service'
-import { resolveConditionContext } from './condition.context'
+import { resolveConditionContext, resolveTicketConditionContext } from './condition.context'
 import { resolveWorkflowVariables } from './workflow-variables'
 import { resolveCustomerLanguage, workflowMessagesTranslate } from './workflow-translation-language'
 import {
@@ -87,6 +87,15 @@ import type { DispatchProgress } from './workflow-dispatch-progress'
 import { logRunEvent } from './workflow-run-events'
 import { failurePolicy, handleActionFailure, interruptWithReason } from './workflow-failure'
 import {
+  applyTicketAction,
+  lockTicket,
+  ticketRunEnded,
+  TicketRunEnded,
+  ticketStepSkip,
+  TicketStepSkipped,
+} from './workflow-ticket'
+import {
+  adoptAttempt,
   beginAction,
   checkpoint,
   continuePlan,
@@ -104,6 +113,7 @@ import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assista
 import { captureArrivingRating, ratingWindow, savedRating } from './workflow-rating'
 import {
   scheduleWorkflowResume,
+  TICKET_WAIT_QUEUE,
   readCursor,
   type WaitCursor,
   type InputWaitCursor,
@@ -184,10 +194,10 @@ export function planWorkflow(
 async function prepareBlocks(
   plan: WalkResult,
   workflow: Workflow,
-  conversationId: ConversationId,
+  conversationId: ConversationId | null,
   autoTranslate: boolean
 ): Promise<ResolvedBlockDeps | undefined> {
-  if (!plan.actions.some((a) => a.type === 'send_block')) return undefined
+  if (!conversationId || !plan.actions.some((a) => a.type === 'send_block')) return undefined
   const [variables, assistant, language] = await Promise.all([
     resolveWorkflowVariables(conversationId),
     ensureAssistantPrincipal(),
@@ -245,7 +255,9 @@ export interface RunWorkflowOptions {
   assignment?: AssignmentTurn
   /** A background plan prepared from this workflow and the same context. */
   plan?: WalkResult
-  conversationId: ConversationId
+  /** Null for a run on a ticket with no conversation, which `ticketId` names. */
+  conversationId: ConversationId | null
+  ticketId?: TicketId
   /** The person the run acts on, for per-person frequency caps. */
   subjectPrincipalId?: PrincipalId | null
 }
@@ -262,7 +274,7 @@ async function startMessage(
   const subject = opts.subjectPrincipalId ?? null
   if (opts.progress && opts.fromConversationCreated)
     return { subjectPrincipalId: subject ? (visitor ?? subject) : null }
-  if (opts.visitorMessageId) {
+  if (opts.visitorMessageId && opts.conversationId) {
     const [message] = await tx
       .select({
         author: conversationMessages.principalId,
@@ -338,7 +350,8 @@ export async function runWorkflow(
   // A failed lookup has sent nothing. Leave the job free to retry, without
   // consuming a frequency-cap slot or the customer's exclusive run.
   const blocks = await prepareBlocks(plan, workflow, opts.conversationId, autoTranslate)
-  const watchFor = teamWatchSeconds(readGraph(workflow.graph), plan)
+  const { conversationId, ticketId } = opts
+  const watchFor = conversationId ? teamWatchSeconds(readGraph(workflow.graph), plan) : 0
   // A human can take the handoff before this job even starts. The first
   // agent assignment must claim an empty slot. Reuse the same guarded
   // writes after a wait or retry, including for customer-facing rules.
@@ -356,18 +369,18 @@ export async function runWorkflow(
     // (a caught unique violation would otherwise abort an enclosing one).
     run = await db.transaction(async (tx) => {
       if (!(await mayStart(tx, workflow, opts.progress?.occurredAt))) return null
-      const chat = await lockConversation(
-        tx,
-        opts.conversationId,
-        watchFor || opts.manual || opts.claimDate ? 'no key update' : 'share'
-      )
-      if (opts.silenceSinceAt !== undefined) {
-        const reason = await silenceSkipReason(
-          tx,
-          workflow,
-          opts.conversationId,
-          opts.silenceSinceAt
-        )
+      const strength = watchFor || opts.manual || opts.claimDate ? 'no key update' : 'share'
+      const chat = conversationId ? await lockConversation(tx, conversationId, strength) : undefined
+      if (!conversationId) {
+        if (!ticketId) throw new Error('A workflow run needs a conversation or a ticket')
+        await lockTicket(tx, ticketId, strength)
+        const ended = await ticketRunEnded(tx, ticketId)
+        // Try again: the next attempt finds the conversation and runs there.
+        if (ended === 'interrupted:conversation_linked') throw new TicketRunEnded(ended)
+        if (ended) return null
+      }
+      if (conversationId && opts.silenceSinceAt !== undefined) {
+        const reason = await silenceSkipReason(tx, workflow, conversationId, opts.silenceSinceAt)
         if (reason) {
           await opts.progress?.skipTarget(tx, workflow.id, reason)
           log.info({ workflowId: workflow.id, reason }, 'Skipped silence trigger')
@@ -397,7 +410,8 @@ export async function runWorkflow(
         .insert(workflowRuns)
         .values({
           workflowId: workflow.id,
-          conversationId: opts.conversationId,
+          conversationId,
+          ticketId: conversationId ? null : ticketId,
           subjectPrincipalId,
           state: 'running',
           customerFacing: workflow.class === 'customer_facing',
@@ -406,19 +420,19 @@ export async function runWorkflow(
             ...(autoTranslate ? { autoTranslate: true } : {}),
             ...messageFacts,
             ...(opts.progress?.cause ? { workflowCause: opts.progress.cause } : {}),
-            ...(opts.silenceSinceAt !== undefined
+            ...(conversationId && opts.silenceSinceAt !== undefined
               ? {
-                  silenceReplies: await publicReplyCount(tx, opts.conversationId),
+                  silenceReplies: await publicReplyCount(tx, conversationId),
                   silenceReplyVersion: 2,
                 }
               : plan.status === 'waiting' || plan.status === 'refresh'
                 ? { reminderReview: 'unnecessary' }
                 : {}),
-            ...(opts.manual ? await manualStartCursor(tx, opts.conversationId) : {}),
+            ...(opts.manual && conversationId ? await manualStartCursor(tx, conversationId) : {}),
             ...failurePolicy(workflow.triggerSettings),
             ...(owners ? { owners } : {}),
-            ...(watchFor
-              ? { teamVersion: await watchTeam(tx, opts.conversationId, watchFor) }
+            ...(watchFor && conversationId
+              ? { teamVersion: await watchTeam(tx, conversationId, watchFor) }
               : {}),
             ...(ctx.conversation.inboundAddress
               ? { initialTeamAssignment: routesIncomingEmail(workflow) }
@@ -450,7 +464,7 @@ export async function runWorkflow(
   } catch (err) {
     if (!isUniqueViolation(err)) throw err
     log.debug(
-      { workflowId: workflow.id, conversationId: opts.conversationId },
+      { workflowId: workflow.id, conversationId },
       'customer_facing lock lost to a concurrent run, skipping'
     )
     return null
@@ -462,7 +476,7 @@ export async function runWorkflow(
     run,
     workflow,
     plan,
-    opts.conversationId,
+    conversationId,
     run.subjectPrincipalId,
     ctx,
     {
@@ -521,7 +535,7 @@ function applyPlanAndSettle(
   run: WorkflowRun,
   workflow: Workflow,
   plan: WalkResult,
-  conversationId: ConversationId,
+  conversationId: ConversationId | null,
   subjectPrincipalId: PrincipalId | null,
   ctx: ConditionContext,
   effects: EffectState,
@@ -600,11 +614,11 @@ async function teammateRepliesThrough(
 // with public replies, then release the chat before executing any fallback.
 async function continueAfterDecline(
   run: WorkflowRun,
-  chat: ConversationId,
+  chat: ConversationId | null,
   next: WalkResult,
   followUp: ReturnType<typeof ratingFollowUpOf>
 ) {
-  if (!run.customerFacing) return continuePlan(run, next, followUp)
+  if (!run.customerFacing || !chat) return continuePlan(run, next, followUp)
   const prior = readCursor(run)
   const { visitorTurnAt } = run.cursor
   const turn =
@@ -695,8 +709,9 @@ function parkRun(
     if (!waiting && deferAssistant) throw new Error('Lost workflow claim before recording AI wait')
     if (!waiting) return null
     await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'waiting', tx)
-    if (cursor.waitKind === 'timer') {
-      await scheduleWorkflowResume(run.id, cursor.waitSeconds, cursor.waitSeq, tx)
+    if (cursor.waitKind === 'timer' || cursor.waitKind === 'ticket') {
+      const queue: [string?] = cursor.waitKind === 'ticket' ? [TICKET_WAIT_QUEUE] : []
+      await scheduleWorkflowResume(run.id, cursor.waitSeconds, cursor.waitSeq, tx, ...queue)
     } else if (readCursor(waiting).watchesRating && waiting.conversationId) {
       const picked = await captureArrivingRating(tx, waiting, waiting.conversationId, 'park')
       if (typeof picked !== 'string') return picked
@@ -802,17 +817,28 @@ function ratingMatches(
   )
 }
 
+// A field or a notification error can quote what a customer wrote.
+function logActionFailure(action: WalkResult['actions'][number], workflow: Workflow, err: unknown) {
+  const quotes = action.type === 'set_field' || action.type === 'notify_teammates'
+  log.error(
+    { err: quotes ? undefined : err, action: action.type, workflowId: workflow.id },
+    'workflow action failed'
+  )
+}
+
 async function runPlanAndSettle(
   run: WorkflowRun,
   workflow: Workflow,
   plan: WalkResult,
-  conversationId: ConversationId,
+  conversationId: ConversationId | null,
   subjectPrincipalId: PrincipalId | null,
   ctx: ConditionContext,
   effects: EffectState,
   blocks?: ResolvedBlockDeps,
   ratingFollowUp = ratingFollowUpOf(run)
 ): Promise<WorkflowRun | null> {
+  const { ticketId } = run
+  if (!conversationId && !ticketId) return interruptRunning(run)
   const actor = workflowActor()
   // Set only when a send_block action posts a message — the one block kind
   // that also parks (status 'waiting', waitKind 'input') stamps it onto the
@@ -836,7 +862,7 @@ async function runPlanAndSettle(
       ? undefined
       : (prior.waitStartedAt ?? run.startedAt.toISOString())
   const requireSilence =
-    silenceReplies === undefined
+    silenceReplies === undefined || !conversationId
       ? undefined
       : async (tx: Transaction) => {
           if ((await publicReplyCount(tx, conversationId, personalSince)) !== silenceReplies)
@@ -883,7 +909,7 @@ async function runPlanAndSettle(
       // Later actions can deliberately change the state of this chat.
       const rating = prior.ratingOnFile
       let beforeWrite: WorkflowContext['beforeWrite']
-      if (rating != null && index <= firstFollowUp) {
+      if (conversationId && rating != null && index <= firstFollowUp) {
         const [current] = await db
           .select({
             status: conversations.status,
@@ -938,6 +964,7 @@ async function runPlanAndSettle(
       // A reply can still win after this read, so check again under
       // the conversation lock before committing a notice or close.
       if (
+        conversationId &&
         silenceReplies !== undefined &&
         (await publicReplyCount(db, conversationId, personalSince)) !== silenceReplies
       ) {
@@ -946,6 +973,7 @@ async function runPlanAndSettle(
       // An AI turn reserved by this visitor's dispatch has no side
       // effect until the wait commits. It is safe to retry up to then.
       const deferAssistant =
+        !!conversationId &&
         action.type === 'let_assistant_answer' &&
         plan.waitKind === 'assistant' &&
         !!saved &&
@@ -962,8 +990,12 @@ async function runPlanAndSettle(
           : null
       // A crash during a target lookup or a skip has no unknown write to recover.
       const checkTarget = field !== null || needsTicket(action)
+      // On a ticket every step but a request saves its progress with its write.
+      const savesReceipt = !conversationId && action.type !== 'send_webhook'
       if (
-        !(await (deferAssistant || sla || checkTarget ? holdsClaim(run) : beginAction(run, action)))
+        !(await (deferAssistant || sla || checkTarget || savesReceipt
+          ? holdsClaim(run)
+          : beginAction(run, action)))
       )
         return currentRun(run.id)
       if (field && owners) {
@@ -975,6 +1007,51 @@ async function runPlanAndSettle(
           continue
         }
       }
+      if (ticketId && !conversationId) {
+        const release = () => {
+          if (effects.assignment?.last === index) effects.assignment.release()
+        }
+        const ended = await ticketRunEnded(db, ticketId)
+        if (ended) return interruptWithReason(run, ended)
+        const unavailable = ticketStepSkip(action)
+        if (unavailable) {
+          // Nobody can answer, so take the path of a declined or unasked step.
+          if (action.type === 'let_assistant_answer') assistantDeclined = true
+          if (interactive) parkedBlockSkipped = true
+          if (!(await finishSkipped(index, unavailable))) return currentRun(run.id)
+          continue
+        }
+        const attempt = { ...run }
+        if (action.type === 'send_webhook') effects.started = true
+        try {
+          await applyTicketAction(action, {
+            run: attempt,
+            workflow,
+            ticketId,
+            index,
+            outcome: { assistantDeclined, parkedBlockSkipped },
+            effectsStarted: effects.started,
+            ...(owners ? { owners } : {}),
+            order: effects.order,
+          })
+          run.cursor = attempt.cursor
+          effects.started = true
+        } catch (err) {
+          if (err instanceof TicketRunEnded) return interruptWithReason(run, err.reason)
+          if (err instanceof TicketStepSkipped) {
+            if (!(await finishSkipped(index, err.reason))) return currentRun(run.id)
+          } else if (!(await adoptAttempt(run, attempt))) {
+            logActionFailure(action, workflow, err)
+            const failure = await handleActionFailure(run, action.type, index, err, {
+              effectsStarted: effects.started,
+            })
+            if (failure !== 'continue') return failure ?? currentRun(run.id)
+          }
+        }
+        release()
+        continue
+      }
+      if (!conversationId) return interruptRunning(run)
       // Keep provisional progress off the live cursor until the write commits.
       const staged =
         checkTarget ||
@@ -1254,25 +1331,11 @@ async function runPlanAndSettle(
         // A response can fail after commit. Only adopt this attempt's
         // token, and only move on if the step itself finished.
         const attempted = staged ?? sla
-        if (attempted && attempted.cursor !== run.cursor) {
-          const current = await currentRun(run.id)
-          if (current && checkpoint(current)?.token === checkpoint(attempted)?.token) {
-            run.cursor = current.cursor
-            if (!checkpoint(current)?.inFlight) {
-              if (effects.assignment?.last === index) effects.assignment.release()
-              continue
-            }
-          }
+        if (attempted && (await adoptAttempt(run, attempted))) {
+          if (effects.assignment?.last === index) effects.assignment.release()
+          continue
         }
-        log.error(
-          {
-            err:
-              action.type === 'set_field' || action.type === 'notify_teammates' ? undefined : err,
-            action: action.type,
-            workflowId: workflow.id,
-          },
-          'workflow action failed'
-        )
+        logActionFailure(action, workflow, err)
         const failure = await handleActionFailure(run, action.type, index, err, {
           requiresAnswer: interactive,
           effectsStarted: effects.started,
@@ -1307,7 +1370,7 @@ async function runPlanAndSettle(
     // The write has succeeded and its checkpoint is durable. Read the
     // normalized attribute, consume the answer only once and save the
     // chosen path before attempting any action on it.
-    const updated = await resolveConditionContext(conversationId)
+    const updated = await runContext(run)
     if (!updated) return interruptRunning(run)
     const next = walkPinned(run, updated, plan)
     if (!(await continuePlan(run, next))) return currentRun(run.id)
@@ -1365,6 +1428,7 @@ async function runPlanAndSettle(
   // asked for, and a park would hold the customer-facing lock until it expired.
   let watchesRating = false
   if (parkedBlockSkipped) {
+    if (!conversationId) return completeRunning(run)
     const rating = plan.blockKind === 'csat' ? await readRatingOnFile(conversationId) : null
     if (rating?.closed && rating.answer) {
       return continueWithRating(
@@ -1403,7 +1467,7 @@ async function runPlanAndSettle(
     // its own durable-timer job id instead of colliding with an earlier one.
     const waitSeq = nextWaitSeq(run)
     const cursor: WaitCursor = {
-      waitKind: 'timer',
+      waitKind: conversationId ? 'timer' : 'ticket',
       resumeNodeId: plan.resumeNodeId ?? null,
       visitedNodeIds: plan.visitedNodeIds,
       waitSeconds,
@@ -1566,6 +1630,15 @@ async function restoreTimerHandoff(
     cursor.resumedHandoff = { waitStartedAt: run.startedAt.toISOString() }
 }
 
+/** Read what the run is on again, for a step after a wait, a retry or a write. */
+async function runContext(
+  run: WorkflowRun,
+  opts?: { blockAnswer?: BlockAnswer; assistantOutcome?: AssistantOutcome }
+) {
+  if (run.conversationId) return resolveConditionContext(run.conversationId, opts)
+  return run.ticketId ? resolveTicketConditionContext(run.ticketId) : null
+}
+
 /** The job already claimed this run. Finish the original plan without
  * entering the dispatcher again, spending the cap or selecting a new branch. */
 export async function recoverConversationRun(
@@ -1574,9 +1647,13 @@ export async function recoverConversationRun(
   progress?: DispatchProgress
 ) {
   const saved = checkpoint(run)
-  if (!saved?.plan || !run.conversationId) return interruptRunning(run)
+  if (!saved?.plan || !(run.conversationId || run.ticketId)) return interruptRunning(run)
   if (readCursor(run).waitKind === 'timer') await restoreTimerHandoff(db, run, run.cursor)
-  const ctx = await resolveConditionContext(run.conversationId)
+  if (run.ticketId) {
+    const ended = await ticketRunEnded(db, run.ticketId)
+    if (ended) return interruptWithReason(run, ended)
+  }
+  const ctx = await runContext(run)
   if (!ctx) return interruptRunning(run)
   return applyPlanAndSettle(
     run,
@@ -1602,7 +1679,8 @@ async function prepareResume(
 ) {
   const cursor = readCursor(run)
   if (!cursor.resumeNodeId) return 'done' as const
-  if (!run.conversationId) return 'interrupted' as const
+  if (!run.conversationId && !run.ticketId) return 'interrupted' as const
+  if (run.ticketId && (await ticketRunEnded(db, run.ticketId))) return 'interrupted' as const
   const workflow = await getWorkflow(run.workflowId)
   if (workflow?.status !== 'live' || (await isFeaturePaused('workflows'))) {
     return 'interrupted' as const
@@ -1611,7 +1689,7 @@ async function prepareResume(
     if (await supersededDuringPause(run, workflow)) return 'interrupted' as const
   }
 
-  const ctx = await resolveConditionContext(run.conversationId, {
+  const ctx = await runContext(run, {
     blockAnswer: opts?.blockAnswer,
     assistantOutcome: opts?.assistantOutcome,
   })
@@ -1657,6 +1735,8 @@ export async function resumeWorkflowRun(
     ratingReplyCreatedAt?: string
     progress?: DispatchProgress
     timerJob?: Pick<ClaimedJob, 'id' | 'leaseToken'>
+    /** The timer of a run on a ticket with no conversation. */
+    ticketTimer?: boolean
     /** Record the cause of the resume in the same transaction as the claim. */
     claimEvent?: 'block_engaged' | 'swept_assistant_expired'
   }
@@ -1665,7 +1745,9 @@ export async function resumeWorkflowRun(
     ? 'input'
     : opts?.assistantOutcome
       ? 'assistant'
-      : 'timer'
+      : opts?.ticketTimer
+        ? 'ticket'
+        : 'timer'
   const claimFilters = [
     eq(workflowRuns.id, runId),
     eq(workflowRuns.state, 'waiting'),
@@ -1721,7 +1803,7 @@ export async function resumeWorkflowRun(
   }
   const prepared = await prepareResume(waiting, opts)
   const watchFor =
-    typeof prepared === 'string' || previous.teamVersion
+    typeof prepared === 'string' || !prepared.conversationId || previous.teamVersion
       ? 0
       : teamWatchSeconds(readGraph(waiting.graph ?? prepared.workflow.graph), previous)
 
@@ -1837,7 +1919,7 @@ export async function resumeWorkflowRun(
                 },
               }
             : {}),
-          ...(watchFor && typeof prepared !== 'string'
+          ...(watchFor && typeof prepared !== 'string' && prepared.conversationId
             ? {
                 teamVersion: await watchTeam(
                   executor,
@@ -1866,6 +1948,10 @@ export async function resumeWorkflowRun(
     }
     if (prepared === 'done') {
       await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, 'completed', executor)
+    }
+    if (prepared === 'interrupted' && run.ticketId) {
+      const ended = await ticketRunEnded(executor, run.ticketId)
+      if (ended) await logRunEvent(run.id, run.workflowId, run.subjectPrincipalId, ended, executor)
     }
     if (typeof prepared === 'string') return [run]
 

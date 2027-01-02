@@ -1241,20 +1241,6 @@ export const TRIGGER_DESCRIPTION_MESSAGES: Partial<Record<TriggerType, MessageDe
     defaultMessage:
       'Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock passes its due date with nothing settling it.',
   },
-  'ticket.created': {
-    id: 'admin.automation.graph.triggerHint.ticketCreated',
-    defaultMessage:
-      'Only fires for a ticket that has a linked conversation. A standalone ticket with no linked conversation never triggers this.',
-  },
-  'ticket.updated': {
-    id: 'admin.automation.graph.triggerHint.ticketUpdated',
-    defaultMessage: 'Linked conversations only.',
-  },
-  'ticket.status_changed': {
-    id: 'admin.automation.graph.triggerHint.ticketStatusChanged',
-    defaultMessage:
-      'Only fires for a ticket that has a linked conversation. Optionally restrict it to when the ticket enters a specific status category below.',
-  },
 }
 
 /** The status subject's triggers, in English (the trigger editor words them

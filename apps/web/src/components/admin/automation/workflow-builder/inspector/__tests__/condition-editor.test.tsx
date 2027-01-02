@@ -302,7 +302,7 @@ describe('ConditionEditor — ticket.type field', () => {
     expect(within(fieldSelect()).getByText('Ticket type')).toBeInTheDocument()
   })
 
-  it('offers a live ticket-type picker for the value, customer-category types only', async () => {
+  it('offers a live ticket-type picker for the value, with internal types', async () => {
     renderEditor({ field: 'ticket.type', op: 'eq', value: 'ticket_type_bug' })
 
     const opLabels = within(operatorSelect())
@@ -313,9 +313,8 @@ describe('ConditionEditor — ticket.type field', () => {
     const valueSelect = document.querySelectorAll('select')[2] as HTMLSelectElement
     await within(valueSelect).findByText('🐞 Bug')
     expect(valueSelect.value).toBe('ticket_type_bug')
-    // A back-office type can never be the ticket paired with a conversation,
-    // so it is not offered.
-    expect(within(valueSelect).queryByText('Internal task')).not.toBeInTheDocument()
+    // A workflow also runs on a back-office ticket with no conversation.
+    expect(within(valueSelect).getByText('Internal task')).toBeInTheDocument()
   })
 
   it('hides the value input for is_empty ("no ticket type")', async () => {

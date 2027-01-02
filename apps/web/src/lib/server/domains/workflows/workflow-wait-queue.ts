@@ -32,14 +32,18 @@ const log = logger.child({ component: 'workflow-wait-queue' })
 
 /** The logical queue name. Matches the definition in `jobs/definitions.ts`. */
 export const WORKFLOW_WAIT_QUEUE = 'workflow-wait'
+/** Timers of runs on a ticket with no conversation. An older worker would end
+ *  such a run at its wait, so it must not claim or repair one. */
+export const TICKET_WAIT_QUEUE = 'workflow-ticket-wait'
 
-/** The three kinds of wait a run can park at — a plain timer, an interactive
+/** The kinds of wait a run can park at — a plain timer ('ticket' for a run on
+ *  a ticket with no conversation, see TICKET_WAIT_QUEUE), an interactive
  *  block awaiting a structured reply (input), or a `let_assistant_answer` park
  *  (assistant). Exported so call sites that need to name a kind (e.g.
  *  interruptWaitingRuns's excludeWaitKind) stay future-proof against a new
  *  kind being added here, instead of hand-rolling their own narrower literal
  *  union that would silently fail to accept it. */
-export type WaitKind = 'timer' | 'input' | 'assistant'
+export type WaitKind = 'timer' | 'ticket' | 'input' | 'assistant'
 
 /** The run cursor's shape while parked at a wait: the node to resume from, how
  *  long it waited, a monotonic per-run sequence number that gives each wait in
@@ -190,12 +194,13 @@ export async function scheduleWorkflowResume(
   runId: string,
   waitSeconds: number,
   waitSeq: number,
-  executor?: JobSqlExecutor
+  executor?: JobSqlExecutor,
+  queue: string = WORKFLOW_WAIT_QUEUE
 ): Promise<void> {
   const delayMs = Math.max(0, waitSeconds) * 1000
   await enqueueJob({
     executor,
-    queue: WORKFLOW_WAIT_QUEUE,
+    queue,
     payload: { runId, waitSeq },
     dedupeKey: workflowWaitJobId(runId, waitSeq),
     runAt: new Date(Date.now() + delayMs),
@@ -213,8 +218,11 @@ export interface WorkflowWaitJobState {
 }
 
 /** Look up a scheduled wait by its dedupe key. */
-export async function getWorkflowWaitJob(dedupeKey: string): Promise<WorkflowWaitJobState | null> {
-  const found = await findJobByDedupeKey(WORKFLOW_WAIT_QUEUE, dedupeKey)
+export async function getWorkflowWaitJob(
+  dedupeKey: string,
+  queue: string = WORKFLOW_WAIT_QUEUE
+): Promise<WorkflowWaitJobState | null> {
+  const found = await findJobByDedupeKey(queue, dedupeKey)
   if (!found) return null
   return {
     status: found.status,
@@ -225,9 +233,10 @@ export async function getWorkflowWaitJob(dedupeKey: string): Promise<WorkflowWai
 /** Free a dedupe key held by a terminal wait job, so a fresh one can be written. */
 export async function removeWorkflowWaitJob(
   dedupeKey: string,
-  executor: JobSqlExecutor
+  executor: JobSqlExecutor,
+  queue: string = WORKFLOW_WAIT_QUEUE
 ): Promise<void> {
-  await cancelJob(WORKFLOW_WAIT_QUEUE, dedupeKey, { executor, terminalOnly: true })
+  await cancelJob(queue, dedupeKey, { executor, terminalOnly: true })
 }
 
 /** Resume one parked run. */
@@ -250,6 +259,7 @@ export async function runWorkflowWait(job: ClaimedJob): Promise<void> {
   const rating = parked ? readCursor(parked).ratingOnFile : undefined
   await resumeWorkflowRun(id, {
     timerJob: job,
+    ...(job.queue === TICKET_WAIT_QUEUE ? { ticketTimer: true } : {}),
     // A pre-sequence job can only belong to a pre-sequence cursor.
     expectedWaitSeq: waitSeq ?? null,
     ...(rating != null ? { blockAnswer: { kind: 'csat' as const, rating } } : {}),

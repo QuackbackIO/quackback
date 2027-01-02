@@ -33,6 +33,9 @@ export interface EventContext {
   /** Private attribution at submission. Never include a name, ID or message. */
   surveyLastResponder?: 'assistant' | 'teammate' | 'none'
   slaPolicyId?: string
+  /** Set by a server that runs workflows on tickets with no conversation. An
+   *  event saved before that update never starts one. */
+  ticketRuns?: boolean
   teammateOpening?: boolean
   /** Customer-facing run at AI transfer. Null records a vacant slot. */
   handoffRunId?: string | null

@@ -297,7 +297,7 @@ it.each(['workspace.due', form])(
   }
 )
 
-it('only reads a live linked customer form and follows the field key', async () => {
+it('runs on the ticket until a conversation is linked, and follows the field key', async () => {
   const r = await reminder(0, form)
   await r.publish()
   await testDb.delete(ticketConversations).where(eq(ticketConversations.ticketId, r.ticketId))
@@ -305,17 +305,17 @@ it('only reads a live linked customer form and follows the field key', async () 
     testDb.update(tickets).set({ customAttributes: { day } }).where(eq(tickets.id, r.ticketId))
   await change('2030-02-01')
   await tick('2030-02-01T09:00Z')
-  expect(await r.runs()).toHaveLength(0)
+  expect(await r.runs()).toMatchObject([{ ticketId: r.ticketId, conversationId: null }])
   await testDb
     .insert(ticketConversations)
     .values({ ticketId: r.ticketId, conversationId: r.conversationId, ticketType: 'customer' })
   await change('2030-02-02T23:00:00-08:00')
   await tick('2030-02-02T09:00Z')
-  expect(await r.runs()).toHaveLength(1)
+  expect(await r.runs()).toHaveLength(2)
   await change('2030-02-03')
   await testDb.update(ticketTypes).set({ fields: [] }).where(eq(ticketTypes.id, typeId))
   await tick('2030-02-03T09:00Z')
-  expect(await r.runs()).toHaveLength(1)
+  expect(await r.runs()).toHaveLength(2)
 })
 
 it('uses the actual ticket edit time for a service write inside the window', async () => {

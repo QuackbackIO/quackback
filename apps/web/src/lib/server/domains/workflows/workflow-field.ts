@@ -5,8 +5,10 @@ import {
   tickets,
   ticketTypes,
   eq,
+  type Ticket,
   type Transaction,
 } from '@/lib/server/db'
+import type { TicketId } from '@quackback/ids'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { attributeHasValue, readAttributeValue } from '@/lib/shared/conversation/attribute-values'
@@ -23,10 +25,14 @@ import {
   setConversationAttribute,
   validateAttributeValue,
 } from '../conversation-attributes/set-attribute.service'
-import { pairedTicketIdentity, pendingPairValue } from '../tickets/pair-attributes'
+import {
+  pairedTicketIdentity,
+  pendingPairValue,
+  type ticketIdentity,
+} from '../tickets/pair-attributes'
 import { setTicketFieldValue } from '../tickets/ticket-field.service'
 import { publishTicketUpdated } from '../tickets/ticket-intake.service'
-import type { WorkflowAction, WorkflowContext } from './action.executor'
+import type { SubjectContext, WorkflowAction } from './action.executor'
 import { setFieldSchema } from './workflow.schemas'
 
 type Action = Extract<WorkflowAction, { type: 'set_field' }>
@@ -65,26 +71,45 @@ async function definition(tx: Transaction, id: string, fields: TicketFormField[]
   }
 }
 
-export async function setWorkflowField(action: Action, ctx: WorkflowContext) {
+/** Tell open inboxes about a value the ticket holds itself. */
+export async function publishTicket(id: TicketId) {
+  const [row] = await db.select().from(tickets).where(eq(tickets.id, id))
+  if (row) await publishTicketUpdated(row)
+}
+
+export async function setWorkflowField(action: Action, ctx: SubjectContext) {
   const { conversationId, workflowId, onFieldDecision, actor } = ctx
   if (!workflowId || actor.principalType !== 'service') invalid()
   const { today, ...input } = action
   if (!setFieldSchema.safeParse(input).success) invalid()
   const result = await db.transaction(async (tx) => {
-    // Linkers and other pair writes take the conversation first. Check both
-    // definitions under lock so a visibility change cannot expose a private answer.
-    const [chat] = await tx
-      .select()
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .for('no key update')
-    if (!chat) invalid()
-    await ctx.lockFieldRun?.(tx)
-    ctx.beforeWrite?.(chat)
     const typeIds = fieldTicketTypes(action)
-    const ticket = typeIds.length
-      ? (await pairedTicketIdentity(tx, conversationId).for('no key update', { of: tickets }))[0]
-      : undefined
+    let shared: Record<string, unknown>
+    let ticket: Pick<Ticket, keyof ReturnType<typeof ticketIdentity>> | undefined
+    if (conversationId) {
+      // Linkers and other pair writes take the conversation first. Check both
+      // definitions under lock so a visibility change cannot expose a private answer.
+      const [chat] = await tx
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .for('no key update')
+      if (!chat) invalid()
+      await ctx.lockFieldRun?.(tx)
+      ctx.beforeWrite?.(chat)
+      shared = chat.customAttributes
+      if (typeIds.length)
+        [ticket] = await pairedTicketIdentity(tx, conversationId).for('no key update', {
+          of: tickets,
+        })
+    } else {
+      // With no conversation, the ticket holds its own workspace fields too.
+      await ctx.lockFieldRun?.(tx)
+      const [own] = await tx.select().from(tickets).where(eq(tickets.id, ctx.ticketId))
+      if (!own) invalid()
+      shared = own.customAttributes
+      ticket = own
+    }
     if (typeIds.some((id) => ticket?.ticketTypeId !== id)) {
       await onFieldDecision?.(tx, ticket ? 'wrong_type' : 'no_ticket')
       return null
@@ -124,10 +149,11 @@ export async function setWorkflowField(action: Action, ctx: WorkflowContext) {
                   .from(tickets)
                   .where(eq(tickets.id, ticket.id))
               )[0]!.attrs
-            : chat.customAttributes
-        const pending = source.form
-          ? undefined
-          : await pendingPairValue(tx, conversationId, source.key)
+            : shared
+        const pending =
+          source.form || !conversationId
+            ? undefined
+            : await pendingPairValue(tx, conversationId, source.key)
         const raw = pending ?? (Object.hasOwn(values, source.key) ? values[source.key] : undefined)
         const read = readAttributeValue(raw)
         if (source.form && read?.src) invalid()
@@ -160,7 +186,7 @@ export async function setWorkflowField(action: Action, ctx: WorkflowContext) {
       changed = await setTicketFieldValue(ticket.id, target.key, normalized, writer, write)
     } else {
       await setConversationAttribute(
-        { conversationId },
+        conversationId ? { conversationId } : { ticketId: ctx.ticketId },
         target.key,
         normalized,
         'workflow',
@@ -172,5 +198,6 @@ export async function setWorkflowField(action: Action, ctx: WorkflowContext) {
     return { changed }
   })
   if (result?.changed) await publishTicketUpdated(result.changed)
+  else if (result && !conversationId) await publishTicket(ctx.ticketId)
   return { label: result ? 'field updated' : null }
 }

@@ -3,18 +3,15 @@
  * a dispatched conversation/message event to a WorkflowTrigger and hands it to the
  * dispatcher. Non-conversation events (posts, comments, ...) map to null.
  *
- * Ticket triggers are conversation-linked
- * tickets ONLY — a ticket event's own payload never carries a conversationId (see
- * ticket.webhooks.ts's EventTicketRef/EventTicketData), and the dispatcher is
- * conversation-keyed (WorkflowTrigger.conversationId is required), so these
- * event types need an extra async step: dispatchWorkflowsForEvent's own ticket
+ * A ticket event's own payload never carries a conversationId (see
+ * ticket.webhooks.ts's EventTicketRef/EventTicketData), so these event types need an extra async step: dispatchWorkflowsForEvent's own ticket
  * branch below resolves the ticket's linked CUSTOMER conversation (one indexed
  * lookup — ticket_conversations' real primary key leads with ticket_id, wrapped
  * as resolveTicketConversationIdForDispatch — see its own doc for why
  * ticket.created ALSO bounded-retries this lookup a few times before giving up)
  * BEFORE calling eventToWorkflowTrigger, and passes the answer as
- * `resolvedConversationId`. No linked conversation -> the event maps to null (no
- * dispatch). Since eventToWorkflowTrigger itself stays synchronous
+ * `resolvedConversationId`. With no linked conversation the run is on the
+ * ticket itself (dispatchForStandaloneTicket). Since eventToWorkflowTrigger itself stays synchronous
  * (events/process.ts's own cheap pre-filter calls it with no resolution info,
  * purely to ask "could this event type ever become a trigger" before enqueuing
  * onto the durable dispatch queue — see the ticket cases below for how that
@@ -25,7 +22,7 @@
  * skip those steps but still deliver to any remaining background workflows.
  */
 import { isTypeId } from '@quackback/ids'
-import type { DispatchProgress } from './workflow-dispatch-progress'
+import { TICKET_DISPATCH_QUEUE, type DispatchProgress } from './workflow-dispatch-progress'
 import type { EventData, EventTicketRef, MessageCreatedEvent } from '@/lib/server/events/types'
 import type {
   ConversationId,
@@ -36,7 +33,7 @@ import type {
   WorkflowRunId,
 } from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
-import type { BlockReplyMetadata, WorkflowRun } from '@/lib/server/db'
+import { db, type BlockReplyMetadata, type WorkflowRun } from '@/lib/server/db'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
 import type { BlockAnswer, AssistantOutcome } from '@/lib/shared/workflows/condition.evaluator'
 import { resolvePairConversationId } from '@/lib/server/domains/tickets/pair-thread.service'
@@ -54,6 +51,7 @@ import {
 import { isAssistantWaitEvent } from './workflow-assistant-wait'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
+import { listLiveWorkflowsForTrigger } from './workflow.service'
 import { statusEventToWorkflowTrigger } from './status-trigger'
 import { dispatchStatusWorkflows } from './status-dispatcher'
 
@@ -119,6 +117,42 @@ async function resolveTicketConversationIdForDispatch(
   return conversationId
 }
 
+/**
+ * A ticket event with no conversation. Hand it to the ticket queue first, so
+ * only a worker that knows these runs can start one or take it over. That job
+ * looks for a conversation again and uses it if one was linked meanwhile.
+ */
+async function dispatchForStandaloneTicket(
+  event: Extract<
+    EventData,
+    { type: 'ticket.created' | 'ticket.updated' | 'ticket.status_changed' }
+  >,
+  progress?: DispatchProgress
+) {
+  // Without the mark, an older server saved the event before the update.
+  if (!progress || !event.ticketRuns) return
+  const trigger = eventToWorkflowTrigger(event)
+  if (!trigger) return
+  if (progress.queue === TICKET_DISPATCH_QUEUE) {
+    await dispatchWorkflowTrigger(
+      { ...trigger, conversationId: null, ticketId: event.data.ticket.id as TicketId },
+      { progress }
+    )
+    return
+  }
+  if (trigger.actorType === 'service' && !trigger.allowServiceActor) return
+  const live = await listLiveWorkflowsForTrigger(trigger.triggerType)
+  if (!live.some((workflow) => workflow.class === 'background')) return
+  await db.transaction((tx) =>
+    progress.deferWarning(tx, {
+      queue: TICKET_DISPATCH_QUEUE,
+      payload: { event: event as unknown as Record<string, unknown> },
+      dedupeKey: `${TICKET_DISPATCH_QUEUE}:${event.id}`,
+      maxAttempts: 3,
+    })
+  )
+}
+
 /** Map an event to a workflow trigger, or null when it isn't conversation-scoped.
  *  The event's trigger_type is its event type verbatim, so a workflow subscribes
  *  by the same name the bus dispatches. The switch below is the source of truth
@@ -133,7 +167,7 @@ export function eventToWorkflowTrigger(
    *  here); omitted = not resolved at all (the coarse pre-filter / sync-test
    *  callers), which must NOT be read as "definitely unlinked". */
   resolvedConversationId?: ConversationId | null
-): WorkflowTrigger | null {
+): (WorkflowTrigger & { conversationId: ConversationId }) | null {
   // An automated (service) actor is carried through; the dispatcher gates it out.
   const actorType: PrincipalType = event.actor?.type === 'service' ? 'service' : 'user'
 
@@ -639,8 +673,9 @@ export async function dispatchWorkflowsForEvent(
   // ticket's linked customer conversation FIRST (the async step
   // eventToWorkflowTrigger itself can't do — see its doc), then hand the
   // resolved id to eventToWorkflowTrigger to build the real trigger. No
-  // linked conversation -> no dispatch (ticket.created bounded-retries this
-  // lookup first — see resolveTicketConversationIdForDispatch's doc for why).
+  // linked conversation -> the ticket itself is the subject, see below
+  // (ticket.created bounded-retries this lookup first — see
+  // resolveTicketConversationIdForDispatch's doc for why).
   // Ticket events never interrupt/resume anything (that machinery is keyed
   // off message/close activity on the conversation side, not a ticket
   // lifecycle event), so — like the unresponsive pair above — this
@@ -651,11 +686,12 @@ export async function dispatchWorkflowsForEvent(
     event.type === 'ticket.updated' ||
     event.type === 'ticket.status_changed'
   ) {
-    const conversationId = await resolveTicketConversationIdForDispatch(
-      event.type,
-      event.data.ticket
-    )
-    if (!conversationId) return
+    // The ticket queue's job comes after that wait, so one more look is enough.
+    const conversationId =
+      progress?.queue === TICKET_DISPATCH_QUEUE
+        ? await resolvePairConversationId(event.data.ticket.id as TicketId)
+        : await resolveTicketConversationIdForDispatch(event.type, event.data.ticket)
+    if (!conversationId) return dispatchForStandaloneTicket(event, progress)
     const trigger = eventToWorkflowTrigger(event, conversationId)
     if (!trigger) return
     if (progress) await dispatchWorkflowTrigger(trigger, { progress })

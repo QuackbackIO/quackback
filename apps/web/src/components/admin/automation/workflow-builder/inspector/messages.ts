@@ -72,8 +72,7 @@ export const TRIGGER_EDITOR_MESSAGES = {
   },
   statusFilterHint: {
     id: 'admin.automation.builder.trigger.statusFilterHint',
-    defaultMessage:
-      'Fires only when the ticket enters this status category. Only fires for a ticket with a linked conversation.',
+    defaultMessage: 'Fires only when the ticket enters this status category.',
   },
   channels: { id: 'admin.automation.builder.trigger.channels', defaultMessage: 'Channels' },
   channelsHint: {

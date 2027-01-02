@@ -50,6 +50,14 @@ const RUN_STATE_META: Record<string, { label: MessageDescriptor; dotClass: strin
 
 const EVENT_KIND_LABELS: Record<string, MessageDescriptor> = {
   ...WORKFLOW_SKIPS,
+  'interrupted:conversation_linked': {
+    id: 'admin.automation.runs.event.conversationLinked',
+    defaultMessage: 'Stopped because a conversation was linked to the ticket',
+  },
+  'interrupted:ticket_deleted': {
+    id: 'admin.automation.runs.event.ticketDeleted',
+    defaultMessage: 'Stopped because the ticket was deleted',
+  },
   'status_skipped:already_notified': {
     id: 'admin.automation.runs.event.alreadyNotified',
     defaultMessage: 'Skipped duplicate notifications',
@@ -349,6 +357,7 @@ function Timeline({ run }: { run: WorkflowRunRow }) {
   const intl = useIntl()
   const { data: events, isLoading, isError, refetch } = useQuery(workflowRunTimelineQuery(run))
   const day = intl.formatDate(run.startedAt)
+  const subject = run.conversationId ?? run.ticketId
   const mayHaveSent = run.conversationId && events?.some((e) => e.kind === 'block_sent')
   return (
     <div className="min-w-0 px-4 pb-4 sm:px-5 sm:pb-5">
@@ -356,19 +365,26 @@ function Timeline({ run }: { run: WorkflowRunRow }) {
         <h3 className="text-sm font-semibold">
           <FormattedMessage id="admin.automation.runs.timeline" defaultMessage="Timeline" />
         </h3>
-        {run.conversationId && (
+        {subject && (
           <Link
             to="/admin/inbox"
-            search={{ i: run.conversationId }}
+            search={{ i: subject }}
             className={cn(
               buttonVariants({ variant: 'outline', size: 'sm' }),
               'min-w-0 max-w-full h-auto py-1.5 text-xs whitespace-normal'
             )}
           >
-            <FormattedMessage
-              id="admin.automation.runs.openConversation"
-              defaultMessage="Open conversation"
-            />
+            {run.conversationId ? (
+              <FormattedMessage
+                id="admin.automation.runs.openConversation"
+                defaultMessage="Open conversation"
+              />
+            ) : (
+              <FormattedMessage
+                id="admin.automation.runs.openTicket"
+                defaultMessage="Open ticket"
+              />
+            )}
             <ArrowTopRightOnSquareIcon className="size-3.5" aria-hidden />
           </Link>
         )}

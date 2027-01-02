@@ -33,6 +33,7 @@ import {
   conversationAttributeDefinitions,
   and,
   eq,
+  isNull,
   conversations,
   principal,
   user,
@@ -40,10 +41,11 @@ import {
   tickets,
   ticketConversations,
 } from '@/lib/server/db'
-import type { ConversationId, PrincipalId } from '@quackback/ids'
+import type { ConversationId, PrincipalId, TicketId } from '@quackback/ids'
 import { listTagsForConversation } from '@/lib/server/domains/conversation/conversation-tag.service'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
+import { attributeKeys, sharedValues } from '@/lib/server/domains/tickets/pair-attributes'
 import { workspaceDay } from '@/lib/shared/office-hours'
 import { isWithinOfficeHours } from '@/lib/shared/office-hours'
 import { parseUserAttributes } from '@/lib/server/domains/users/user.attributes'
@@ -167,6 +169,69 @@ async function resolveTicketContext(
   // A ticket predating the type registry has no ticketTypeId; `ticket.type`
   // reads unresolved either way, so the two cases need no distinction.
   return row ? { typeId: row.ticketTypeId } : null
+}
+
+/**
+ * The snapshot of a ticket that has no conversation. Its own facts fill the
+ * fields a conversation shares with a ticket; the rest are missing, so every
+ * condition on them fails except "is empty". Null once the ticket is deleted.
+ */
+export async function resolveTicketConditionContext(
+  ticketId: TicketId,
+  opts: { resolvePersonCompany?: boolean } = {}
+): Promise<ConditionContext | null> {
+  const at = new Date()
+  const [ticket] = await db
+    .select({
+      priority: tickets.priority,
+      requesterPrincipalId: tickets.requesterPrincipalId,
+      ticketTypeId: tickets.ticketTypeId,
+      customAttributes: tickets.customAttributes,
+      dateAttributeKeys: sql<string[]>`ARRAY(
+        SELECT key FROM ${conversationAttributeDefinitions}
+        WHERE field_type = 'date' AND ${tickets.customAttributes} ? key
+      )`,
+      assignedTeamId: tickets.assigneeTeamId,
+      assignedAgentPrincipalId: tickets.assigneePrincipalId,
+    })
+    .from(tickets)
+    .where(and(eq(tickets.id, ticketId), isNull(tickets.deletedAt)))
+    .limit(1)
+  if (!ticket) return null
+  const requester = ticket.requesterPrincipalId
+  const [segmentIds, schedule, personCompany, keys] = await Promise.all([
+    requester ? segmentIdsForPrincipal(requester) : null,
+    getOfficeHoursSchedule(),
+    requester && (opts.resolvePersonCompany ?? true)
+      ? resolvePersonCompanyContext(requester, { trustContactEmail: true })
+      : UNRESOLVED_PERSON_COMPANY,
+    attributeKeys(db),
+  ])
+  return {
+    conversation: {
+      status: null,
+      channel: null,
+      inboundAddress: null,
+      priority: ticket.priority,
+      waitingMinutes: null,
+      tagIds: null,
+      assignedTeamId: ticket.assignedTeamId,
+      assignedAgentPrincipalId: ticket.assignedAgentPrincipalId,
+      // The ticket's own form answers are not workspace fields.
+      attributes: sharedValues(ticket.customAttributes, keys),
+      visitorPrincipalId: requester,
+    },
+    message: null,
+    person: segmentIds ? { segmentIds: [...segmentIds], ...personCompany.person } : null,
+    company: personCompany.company,
+    ticket: { typeId: ticket.ticketTypeId },
+    officeHours: isWithinOfficeHours(schedule, at),
+    today: workspaceDay(schedule.timezone, at),
+    dateAttributeKeys: ticket.dateAttributeKeys,
+    csatRating: null,
+    blockAnswer: null,
+    assistantOutcome: null,
+  }
 }
 
 /**

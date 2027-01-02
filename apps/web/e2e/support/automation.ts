@@ -597,7 +597,7 @@ export async function waitJobsOf(runUuid: string): Promise<
 > {
   const runId = fromUuid('workflow_run', runUuid)
   const rows = await supportDb()`SELECT queue, dedupe_key, status, run_at, payload FROM job_queue
-    WHERE queue IN ('workflow-wait', 'workflow-rating') AND payload ->> 'runId' = ${runId} ORDER BY created_at`
+    WHERE queue IN ('workflow-wait', 'workflow-ticket-wait', 'workflow-rating') AND payload ->> 'runId' = ${runId} ORDER BY created_at`
   return rows as never
 }
 
@@ -605,7 +605,7 @@ export async function waitJobsOf(runUuid: string): Promise<
 export async function fireWaitJobsNow(runUuid: string): Promise<number> {
   const runId = fromUuid('workflow_run', runUuid)
   const rows = await supportDb()`UPDATE job_queue SET run_at = now()
-    WHERE queue = 'workflow-wait' AND status = 'pending' AND payload ->> 'runId' = ${runId}
+    WHERE queue IN ('workflow-wait', 'workflow-ticket-wait') AND status = 'pending' AND payload ->> 'runId' = ${runId}
     RETURNING job_id`
   return rows.length
 }
