@@ -664,6 +664,8 @@ function WidgetPage() {
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
   const [selectedChangelogId, setSelectedChangelogId] = useState<string | null>(null)
   const [selectedHelpSlug, setSelectedHelpSlug] = useState<string | null>(null)
+  // Articles left through a link inside an article; back returns through them.
+  const [helpTrail, setHelpTrail] = useState<string[]>([])
   // Help search lives here (not in the view) so it survives the article
   // round-trip: back from a result lands on the same results, not the
   // collection list.
@@ -788,6 +790,7 @@ function WidgetPage() {
           // and slugs both resolve server-side; no client hop.
           setSelectedCategory(null)
           setHelpSearch('')
+          setHelpTrail([])
           setSelectedHelpSlug(command.articleId)
           setActiveTab('help')
           setView('help-detail')
@@ -803,6 +806,7 @@ function WidgetPage() {
           }
           break
         case 'help':
+          setHelpTrail([])
           setSelectedHelpSlug(null)
           setSelectedCategory(null)
           setHelpSearch(command.query ?? '')
@@ -872,6 +876,11 @@ function WidgetPage() {
       return
     }
     if (view === 'help-detail') {
+      if (helpTrail.length > 0) {
+        setSelectedHelpSlug(helpTrail[helpTrail.length - 1])
+        setHelpTrail(helpTrail.slice(0, -1))
+        return
+      }
       setSelectedHelpSlug(null)
       if (selectedCategory) {
         setView('help-category')
@@ -921,7 +930,7 @@ function WidgetPage() {
     }
     setSelectedPostId(null)
     setView('feedback')
-  }, [view, selectedCategory, selectedHelpSlug, backTarget, activeTab])
+  }, [view, selectedCategory, selectedHelpSlug, helpTrail, backTarget, activeTab])
 
   const navigateToTab = useCallback((tab: WidgetTab) => {
     setActiveTab(tab)
@@ -941,6 +950,7 @@ function WidgetPage() {
     } else {
       // 'help' — the knowledge-base articles surface. A tab landing is a
       // fresh start; only back navigations keep the query.
+      setHelpTrail([])
       setSelectedHelpSlug(null)
       setSelectedCategory(null)
       setHelpSearch('')
@@ -978,9 +988,20 @@ function WidgetPage() {
 
   const handleHelpArticleSelect = useCallback((articleSlug: string) => {
     lastNavRef.current = 'move'
+    setHelpTrail([])
     setSelectedHelpSlug(articleSlug)
     setView('help-detail')
   }, [])
+
+  const handleHelpArticleLink = useCallback(
+    (articleSlug: string) => {
+      if (!selectedHelpSlug || articleSlug === selectedHelpSlug) return
+      lastNavRef.current = 'move'
+      setHelpTrail((trail) => [...trail, selectedHelpSlug])
+      setSelectedHelpSlug(articleSlug)
+    },
+    [selectedHelpSlug]
+  )
 
   const handleHelpCategorySelect = useCallback(
     (categoryId: string, categoryName: string, categoryIcon: string | null) => {
@@ -1007,6 +1028,7 @@ function WidgetPage() {
 
   const handleHelpCategoryArticleSelect = useCallback((articleSlug: string) => {
     lastNavRef.current = 'move'
+    setHelpTrail([])
     setSelectedHelpSlug(articleSlug)
     setView('help-detail')
   }, [])
@@ -1265,6 +1287,7 @@ function WidgetPage() {
           <WidgetHelpDetail
             articleRef={selectedHelpSlug}
             onCategorySelect={(id, name) => handleHelpCategorySelect(id, name, null)}
+            onArticleLink={handleHelpArticleLink}
             onAskQuestion={
               messengerEnabled
                 ? () => {

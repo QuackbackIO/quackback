@@ -27,6 +27,7 @@ vi.mock('@/lib/client/widget-auth', () => ({
   generateOneTimeToken: async () => null,
 }))
 vi.mock('@/lib/client/widget-bridge', () => ({ sendToHost: vi.fn() }))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ useSectionLinks: () => null }))
 
 const auth = vi.hoisted(() => ({ context: null as Context<unknown> | null }))
 vi.mock('../widget-auth-provider', async () => {
