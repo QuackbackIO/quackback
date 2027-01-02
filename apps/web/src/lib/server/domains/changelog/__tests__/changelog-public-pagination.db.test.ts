@@ -15,7 +15,11 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import { listPublicChangelogs } from '../changelog.public'
 
+/** Every statement the code under test sends. */
+const statements: string[] = []
+
 const fixture = await createDbTestFixture({
+  logger: { logQuery: (query) => void statements.push(query) },
   probe: async (db) => {
     await db
       .select({ id: changelogEntries.id, displayDate: changelogEntries.displayDate })
@@ -68,6 +72,16 @@ describe.skipIf(!fixture.available)(
       expect(await walk(2)).toEqual([...[...ids].reverse(), backdated])
       const { items } = await listPublicChangelogs({ limit: 10 })
       expect(items.filter((row) => row.dateOnly).map((row) => row.id)).toEqual([backdated])
+    })
+
+    it('reads only the columns a reader gets, never the embedding', async () => {
+      const id = await insertPublished(minutes(0))
+      statements.length = 0
+      const { items } = await listPublicChangelogs({ limit: 10 })
+      expect(items.map((e) => e.id)).toEqual([id])
+      const reads = statements.filter((query) => query.includes('from "changelog_entries"'))
+      expect(reads.length).toBeGreaterThan(0)
+      expect(reads.filter((query) => query.includes('"embedding"'))).toEqual([])
     })
 
     it('keeps paging when the cursor entry was soft-deleted', async () => {

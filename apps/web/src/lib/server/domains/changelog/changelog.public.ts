@@ -283,9 +283,20 @@ export async function listPublicChangelogs(
     }
   }
 
-  // Fetch entries
+  // Fetch entries. Only the columns a reader gets: the embedding is large, and
+  // every open widget reads this list on a timer.
   const entries = await db
-    .select()
+    .select({
+      id: changelogEntries.id,
+      title: changelogEntries.title,
+      content: changelogEntries.content,
+      contentJson: changelogEntries.contentJson,
+      locale: changelogEntries.locale,
+      publishedAt: changelogEntries.publishedAt,
+      displayDate: changelogEntries.displayDate,
+      announceOnLauncher: changelogEntries.announceOnLauncher,
+      featuredImageUrl: changelogEntries.featuredImageUrl,
+    })
     .from(changelogEntries)
     .where(and(...conditions))
     .orderBy(desc(effectiveDisplayDate), desc(changelogEntries.id))

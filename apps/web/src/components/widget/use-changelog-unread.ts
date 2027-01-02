@@ -16,6 +16,10 @@ import {
 import { seenScope } from './seen-scope'
 import type { WhatsNewEntry as UnreadEntry } from './whats-new'
 
+/** How often an open widget looks for a new entry. The answer is the whole
+ *  first page with its text, and a new entry can wait some minutes. */
+const CHANGELOG_POLL_MS = 10 * 60_000
+
 /**
  * Unread changelog count for the visitor and the newest unread entry, plus
  * the mark-seen action the changelog surface calls once entries are on screen. Pass `enabled=false`
@@ -44,7 +48,7 @@ export function useChangelogUnread(enabled: boolean): {
   const { data, hasNextPage } = useInfiniteQuery({
     ...widgetChangelogListQuery(sessionVersion, locale),
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: CHANGELOG_POLL_MS,
   })
 
   // Re-read the marker whenever the changelog surface advances it (same-tab
