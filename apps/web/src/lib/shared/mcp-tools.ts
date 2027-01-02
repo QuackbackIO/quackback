@@ -43,6 +43,7 @@ export const MCP_TOOL_NAMES = [
   'list_tickets',
   'get_ticket',
   'create_ticket',
+  'set_ticket_field',
   'reply_to_ticket',
   'add_ticket_note',
   'link_ticket',

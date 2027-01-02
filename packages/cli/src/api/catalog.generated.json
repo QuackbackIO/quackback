@@ -3558,6 +3558,36 @@
               }
             }
           }
+        },
+        "fieldValues": {
+          "description": "Answers to the ticket type's fields, by key. Needs ticketTypeId. Send an option's name for a select and YYYY-MM-DD for a date. When sent, required fields must be answered; an unknown or archived field is refused and no ticket is created.",
+          "example": {
+            "severity": "High",
+            "due": "2030-01-15"
+          },
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         }
       },
       "required": [
@@ -32230,7 +32260,7 @@
   },
   "POST /tickets/bulk": {
     "summary": "Apply one action to up to 200 tickets with per-record results",
-    "description": "Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority or status change.",
+    "description": "Each ID is processed once. Check failed IDs before retrying. The action must include one assignment, priority, status or field change. For set_field, send kind \"field\" for a ticket type answer or omit it for a workspace attribute, with the values that PATCH /tickets/{ticketId}/attributes accepts. Send null to clear. A ticket that already has the value counts as succeeded.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -32323,6 +32353,55 @@
               "required": [
                 "type",
                 "statusId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "set_field"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "field"
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 64000
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 128
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "key",
+                "value"
               ],
               "additionalProperties": false
             }

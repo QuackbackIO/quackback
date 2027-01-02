@@ -19,3 +19,15 @@ export type ConversationListPage = {
 export function itemRefId(item: InboxItemDTO): string {
   return item.kind === 'conversation' ? item.conversation.id : item.ticket.id
 }
+
+/** The one type all of these tickets have, or undefined when they differ, have
+ *  none, or one of them is no longer in the list. */
+export function sharedTicketTypeId(ticketIds: string[], items: InboxItemDTO[]) {
+  const typeIds = new Set(
+    ticketIds.map((id) => {
+      const row = items.find((item) => itemRefId(item) === id)
+      return row?.kind === 'ticket' ? row.ticket.ticketType?.id : undefined
+    })
+  )
+  return typeIds.size === 1 ? [...typeIds][0] : undefined
+}

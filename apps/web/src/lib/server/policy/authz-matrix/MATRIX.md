@@ -1649,7 +1649,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-69 tools. "Team" = requires an admin/member role in addition to the scope.
+70 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1704,6 +1704,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | set_email_switch | write:settings | ✓ |
 | set_person_language | write:feedback | ✓ |
 | set_posts_status | write:feedback | ✓ |
+| set_ticket_field | write:chat | ✓ |
 | share_post | write:chat | ✓ |
 | snooze_status_incident | write:feedback | ✓ |
 | suggest_post | write:chat | ✓ |

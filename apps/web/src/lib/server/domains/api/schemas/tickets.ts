@@ -111,6 +111,11 @@ export const TicketSchema = z.object({
   reopenedCount: z
     .number()
     .meta({ description: 'How many times the ticket has reopened', example: 0 }),
+  fieldValues: z.record(z.string(), z.unknown()).meta({
+    description:
+      "Answers to the ticket type's fields, by key. Workspace attributes are on /tickets/{ticketId}/attributes.",
+    example: { severity: 'High' },
+  }),
 })
 
 // A single image/file attachment ref on a ticket message.

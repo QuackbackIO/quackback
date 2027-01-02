@@ -1,4 +1,4 @@
-import type { TicketId } from '@quackback/ids'
+import type { TicketId, TicketTypeId } from '@quackback/ids'
 import {
   and,
   db,
@@ -18,7 +18,12 @@ import type { Actor } from '@/lib/server/policy/types'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { isPlainRecord } from '@/lib/shared/record'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { ticketOptionName, validateTicketIntakeValues } from '@/lib/shared/tickets'
+import {
+  liveTicketFields,
+  ticketOptionName,
+  validateTicketIntakeValues,
+} from '@/lib/shared/tickets'
+import { setTicketAttribute } from '../conversation-attributes/set-attribute.service'
 import { ticketRowToDTO } from './ticket.dto'
 import { publishTicketUpdated } from './ticket-intake.service'
 
@@ -149,4 +154,55 @@ export async function setTicketFieldValue(
   }
   const result = await db.transaction(save)
   return result.changed ? publishTicketUpdated(result.row) : ticketRowToDTO(result.row)
+}
+
+/**
+ * Set a ticket's own field (kind 'field') or a workspace attribute as a
+ * teammate. A ticket that already holds the value is left alone.
+ */
+export async function setTicketField(
+  id: TicketId,
+  { kind, key, value }: { kind?: 'field'; key: string; value: unknown },
+  actor: Actor
+): Promise<void> {
+  if (kind === 'field') {
+    await setTicketFieldValue(id, key, value, actor)
+    return
+  }
+  if (!can(actor, PERMISSIONS.TICKET_SET_STATUS)) {
+    throw new ForbiddenError('FORBIDDEN', 'You cannot edit ticket attributes')
+  }
+  await setTicketAttribute(id, key, value, actor)
+}
+
+/** Check a new ticket's answers in its create transaction, before any write. */
+export async function newTicketFieldValues(
+  tx: Transaction,
+  ticketTypeId: TicketTypeId | null,
+  values: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (!ticketTypeId) {
+    throw new ValidationError('VALIDATION_ERROR', 'fieldValues needs a ticketTypeId')
+  }
+  const [type] = await tx
+    .select({ fields: ticketTypes.fields })
+    .from(ticketTypes)
+    .where(eq(ticketTypes.id, ticketTypeId))
+    .for('share')
+  const fields = type?.fields ?? []
+  for (const key of Object.keys(values)) {
+    const field = fields.find((f) => f.key === key)
+    if (!field) throw new ValidationError('VALIDATION_ERROR', `Unknown ticket field '${key}'`)
+    if (field.archivedAt) {
+      throw new ValidationError('VALIDATION_ERROR', `Ticket field '${key}' is archived`)
+    }
+  }
+  const result = validateTicketIntakeValues(liveTicketFields(fields), values, {
+    includeInternal: true,
+    edit: true,
+  })
+  if (!result.ok) {
+    throw new ValidationError('VALIDATION_ERROR', result.errors.map((e) => e.message).join('; '))
+  }
+  return result.values
 }

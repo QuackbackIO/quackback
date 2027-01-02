@@ -230,6 +230,14 @@ export async function createTicketCore(
       { ticketTypeId: input.ticketTypeId, category: input.type },
       tx
     )
+    let customAttributes = input.customAttributes ?? {}
+    if (input.fieldValues) {
+      const { newTicketFieldValues } = await import('./ticket-field.service')
+      customAttributes = {
+        ...customAttributes,
+        ...(await newTicketFieldValues(tx, resolvedType.ticketTypeId, input.fieldValues)),
+      }
+    }
     // CONVERGENCE PHASE 1b (see the doc header for the full contract + gating
     // table): only the flagged customer-intake paths, and only a CUSTOMER ticket
     // WITH a requester, gain a backing conversation. Everything else (agent
@@ -290,7 +298,7 @@ export async function createTicketCore(
         requesterPrincipalId,
         assigneePrincipalId: input.assigneePrincipalId ?? null,
         companyId: input.companyId ?? null,
-        customAttributes: input.customAttributes ?? {},
+        customAttributes,
       })
       .returning()
 

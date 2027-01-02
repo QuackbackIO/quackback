@@ -94,5 +94,16 @@ export const MESSAGES = {
     id: 'admin.inbox.bulkActionBar.untilTheyReply',
     defaultMessage: 'Until they reply',
   },
+  field: { id: 'admin.inbox.bulkActionBar.field', defaultMessage: 'Field' },
+  chooseField: {
+    id: 'admin.inbox.bulkActionBar.chooseField',
+    defaultMessage: 'Choose a field',
+  },
+  clear: { id: 'admin.inbox.bulkActionBar.clear', defaultMessage: 'Clear' },
+  apply: { id: 'admin.inbox.bulkActionBar.apply', defaultMessage: 'Apply' },
+  onlyForTickets: {
+    id: 'admin.inbox.bulkActionBar.onlyForTickets',
+    defaultMessage: 'Only available for tickets',
+  },
   close: { id: 'admin.inbox.bulkActionBar.close', defaultMessage: 'Close' },
 } as const

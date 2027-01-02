@@ -29,6 +29,8 @@ export function serializeTicket(dto: TicketDTO) {
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
     reopenedCount: dto.reopenedCount,
+    // Answers to the ticket type's fields. Attributes are on /attributes.
+    fieldValues: dto.fieldValues ?? {},
   }
 }
 
