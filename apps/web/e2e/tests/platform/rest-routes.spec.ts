@@ -303,6 +303,7 @@ DELETE conversations/$conversationId/sla conversation.set_status
 POST conversations/$conversationId/snooze conversation.set_status
 POST conversations/$conversationId/suggest-post conversation.note
 POST conversations/$conversationId/unread conversation.set_status
+POST conversations/$conversationId/visitor-messages conversation.send_on_behalf
 POST conversations/bulk
 POST inbox-views conversation.manage_views
 PATCH inbox-views/$inboxViewId conversation.manage_views
@@ -341,6 +342,7 @@ DELETE tickets/$ticketId/issues/$issueLinkId ticket.assign
 POST tickets/$ticketId/links ticket.assign
 DELETE tickets/$ticketId/links ticket.assign
 POST tickets/$ticketId/read ticket.set_status
+POST tickets/$ticketId/requester-messages conversation.send_on_behalf
 POST tickets/$ticketId/unread ticket.set_status
 POST tickets/$ticketId/watchers ticket.assign
 POST tickets/$ticketId/watchers/remove ticket.assign

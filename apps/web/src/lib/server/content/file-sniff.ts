@@ -279,6 +279,20 @@ export function sniffFile(input: Uint8Array, name: string): SniffedFile {
   return result('application/octet-stream', 'other')
 }
 
+const REFUSED_CONTENT_TYPES: ReadonlySet<string> = new Set([
+  'application/x-msdownload',
+  'application/x-executable',
+  'application/x-mach-binary',
+  'application/x-msi',
+  'application/java-archive',
+  'application/vnd.android.package-archive',
+])
+
+/** The native executables `sniffFile` names, for a file already stored. */
+export function isRefusedContentType(contentType: string): boolean {
+  return REFUSED_CONTENT_TYPES.has(contentType)
+}
+
 /**
  * Whether a customer (a widget visitor, a portal user, an inbound email) is
  * refused this file. Every blocked type is refused on its name, so a script

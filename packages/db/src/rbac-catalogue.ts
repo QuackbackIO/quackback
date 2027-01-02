@@ -95,6 +95,7 @@ export const PERMISSIONS = {
   CONVERSATION_VIEW: 'conversation.view', // your teams' inboxes (scoped by team membership)
   CONVERSATION_VIEW_ALL: 'conversation.view_all', // cross-team supervisor scope override
   CONVERSATION_REPLY: 'conversation.reply',
+  CONVERSATION_SEND_ON_BEHALF: 'conversation.send_on_behalf',
   CONVERSATION_NOTE: 'conversation.note', // internal note
   CONVERSATION_ASSIGN: 'conversation.assign',
   CONVERSATION_MANAGE: 'conversation.manage', // delete, canned replies, capture email (status/tags split out in Phase 3)
@@ -454,6 +455,11 @@ export const PERMISSION_CATALOGUE: ReadonlyArray<{
     description: 'Reply to conversations',
   },
   {
+    key: PERMISSIONS.CONVERSATION_SEND_ON_BEHALF,
+    category: 'conversation',
+    description: "Add a customer's message to their conversation or ticket on their behalf",
+  },
+  {
     key: PERMISSIONS.CONVERSATION_NOTE,
     category: 'conversation',
     description: 'Add internal notes to conversations',
@@ -645,6 +651,8 @@ export const WORKSPACE_ADMIN_PERMISSIONS: readonly PermissionKey[] = [
   // AI infrastructure config (admin-only)
   PERMISSIONS.AI_CUSTOMER_MANAGE,
   PERMISSIONS.AI_TEAMMATE_MANAGE,
+  // Writing in a customer's name is granted on purpose, never by a lower preset.
+  PERMISSIONS.CONVERSATION_SEND_ON_BEHALF,
   // Status page structure (components/groups/settings/templates) is
   // admin-only; publishing incidents is a broader operator action (below).
   PERMISSIONS.STATUS_PAGE_MANAGE,
