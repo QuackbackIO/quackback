@@ -258,6 +258,7 @@ GET help-center/articles/performance help_center.manage
 GET help-center/articles/search-terms help_center.manage
 POST help-center/categories/$categoryId/restore help_center.manage
 GET help-center/categories/$categoryId/translations help_center.manage
+POST help-center/reembed help_center.manage
 POST languages/help-center help_center.manage
 `,
   'write:billing': `
