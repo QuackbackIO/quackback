@@ -1448,7 +1448,7 @@ function InboxPage() {
     async (change) => {
       setBulkMenu(null)
       try {
-        // The list can change while the menu is open. Set all of them or none.
+        // The list can change while the menu is open. Never skip a row silently.
         const { ticketIds, complete } = selectedTickets(selectedIds, items)
         if (!complete) throw new Error('a selected row has no ticket in the list')
         const { succeeded, failed } = await bulkUpdateTicketsFn({
@@ -1456,6 +1456,8 @@ function InboxPage() {
         })
         summarize('Updated', succeeded.length, failed.length)
         refreshInbox()
+        for (const id of ticketIds)
+          void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(id) })
         // An attribute of a linked ticket is its conversation's too.
         for (const item of items) {
           if (item.kind === 'conversation' && item.linkedTicket) {
