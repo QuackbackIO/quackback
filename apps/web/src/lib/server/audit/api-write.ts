@@ -300,6 +300,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'proxy',
   'read',
   'receipts',
+  'reembed',
   'reject',
   'releases',
   'reply',
