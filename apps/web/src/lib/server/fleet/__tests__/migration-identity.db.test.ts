@@ -87,10 +87,13 @@ async function stamp(sql: postgres.Sql, own: OwnDatabase) {
             VALUES (${fingerprint.expectedSelfReportedWorkspaceId}, 'Test', 'test', now(), ${workspaceKey}, ${canary})`
 }
 
+// Every migration from here on is unapplied at the start of each test.
+const firstUnapplied = BUNDLED_MIGRATIONS.findIndex((e) => e.tag === '0377_team_invite_sends')
+
 async function behind(sql: postgres.Sql) {
   await sql`DROP TABLE IF EXISTS team_invite_sends`
-  const migration = BUNDLED_MIGRATIONS.find((e) => e.tag === '0377_team_invite_sends')!
-  await sql`DELETE FROM drizzle.__drizzle_migrations WHERE created_at = ${migration.when}`
+  const { when } = BUNDLED_MIGRATIONS[firstUnapplied]!
+  await sql`DELETE FROM drizzle.__drizzle_migrations WHERE created_at >= ${when}`
 }
 
 async function snapshot(sql: postgres.Sql) {
@@ -177,7 +180,7 @@ it('checks the migration session before truncating a gap or taking the lock', as
   await b`CREATE SCHEMA alternate`
   await b`CREATE TABLE alternate.settings AS TABLE settings`
   await b`UPDATE alternate.settings SET cloud_workspace_key = ${first.name}`
-  await b`DELETE FROM drizzle.__drizzle_migrations WHERE created_at = ${BUNDLED_MIGRATIONS.at(-3)!.when}`
+  await b`DELETE FROM drizzle.__drizzle_migrations WHERE created_at = ${BUNDLED_MIGRATIONS[firstUnapplied - 2]!.when}`
   const url = new URL(second.url)
   url.searchParams.set('search_path', 'alternate,public')
   const before = await snapshot(b)
