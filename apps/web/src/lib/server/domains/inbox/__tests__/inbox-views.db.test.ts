@@ -385,10 +385,10 @@ describe('saved views through the unified list', () => {
     ).toEqual([])
   })
 
-  it('matches ticket attributes with the conversation operators, including absent and archived keys', async () => {
+  it('matches ticket attributes with the conversation operators, including absent keys', async () => {
     await testDb
       .insert(conversationAttributeDefinitions)
-      .values({ key: 'plan', label: 'Plan', fieldType: 'text', archivedAt: new Date() })
+      .values({ key: 'plan', label: 'Plan', fieldType: 'text' })
     const a = await officeTicket({ plan: { v: 'Gold' }, size: 5, topics: ['one'], active: false })
     const b = await officeTicket({ plan: 'Silver', size: { v: 2 }, topics: ['two'] })
     const cases: Array<[ConversationAttributeFilterParam, string[]]> = [
@@ -413,6 +413,23 @@ describe('saved views through the unified list', () => {
         (await view([office, { field: 'attribute', ...filter }])).ids,
         filter.operator
       ).toEqual(expected)
+    }
+  })
+
+  it('matches nothing for an archived attribute, whatever the rule', async () => {
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key: 'plan', label: 'Plan', fieldType: 'text', archivedAt: new Date() })
+    await officeTicket({ plan: 'Gold' })
+    await officeTicket()
+    await seedConversation({})
+    for (const rule of [
+      { key: 'plan', operator: 'eq', value: 'Gold' },
+      { key: 'plan', operator: 'neq', value: 'Gold' },
+      { key: 'plan', operator: 'is_empty' },
+      { key: 'plan', operator: 'eq' },
+    ] as ConversationAttributeFilterParam[]) {
+      expect((await view([{ field: 'attribute', ...rule }])).ids).toEqual([])
     }
   })
 

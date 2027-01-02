@@ -5,6 +5,7 @@ import { nameInitial } from '@/lib/shared/utils/initial'
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { hasConversationsFn } from '@/lib/server/functions/onboarding-progress'
+import { plainList } from '@/lib/shared/i18n'
 import { conversationInboxQueries } from '@/lib/client/queries/conversation-inbox'
 import { inboxQueries } from '@/lib/client/queries/inbox'
 import type {
@@ -19,6 +20,7 @@ import {
 } from '@/lib/shared/inbox/items'
 import { TicketIcon, BuildingOffice2Icon, RectangleStackIcon } from '@heroicons/react/24/outline'
 import type { InboxOrder, SortField } from '@/lib/shared/conversation/field-sort'
+import type { ConversationViewDTO } from '@/lib/shared/conversation/views'
 import type { TicketType } from '@/lib/shared/db-types'
 import { NewConversationDialog } from '@/components/admin/conversation/new-conversation-dialog'
 import { SearchSnippet } from '@/components/admin/conversation/search-snippet'
@@ -121,6 +123,8 @@ interface ConversationListColumnProps {
   nav: InboxNavItem
   onSelectNav: (item: InboxNavItem) => void
   scopeLabel: string
+  /** Archived fields the open view filters by, which leave it empty. */
+  archivedFields?: ConversationViewDTO['archivedFields']
   /** Optional content rendered directly under the header (e.g. the company
    *  filter), above the search + refinement chips. */
   headerSlot?: ReactNode
@@ -168,6 +172,7 @@ export function ConversationListColumn({
   nav,
   onSelectNav,
   scopeLabel,
+  archivedFields,
   headerSlot,
   showRefinements,
   searchInput,
@@ -289,6 +294,7 @@ export function ConversationListColumn({
             nav={nav}
             facet={facet}
             scopeLabel={scopeLabel}
+            archivedFields={archivedFields}
             searchInput={searchInput}
             priorityFilter={priorityFilter}
             dateFilter={dateFilter}
@@ -438,13 +444,21 @@ function EmptyList({
   nav,
   facet,
   scopeLabel,
+  archivedFields,
   searchInput,
   priorityFilter,
   channelFilter,
   dateFilter,
 }: Pick<
   ConversationListColumnProps,
-  'nav' | 'facet' | 'scopeLabel' | 'searchInput' | 'priorityFilter' | 'channelFilter' | 'dateFilter'
+  | 'nav'
+  | 'facet'
+  | 'scopeLabel'
+  | 'archivedFields'
+  | 'searchInput'
+  | 'priorityFilter'
+  | 'channelFilter'
+  | 'dateFilter'
 >) {
   const intl = useOptionalIntl()
   const activationAction = useActivationAction('conversation_empty')
@@ -472,22 +486,32 @@ function EmptyList({
   const firstRun = isMainConversationQueue && !isFiltered && history?.hasConversations === false
   const isAllClear =
     isMainConversationQueue && facet === 'open' && !isFiltered && !activationAction && !firstRun
-  const emptyMsg = isFiltered
-    ? intl.formatMessage({
-        id: 'inbox.empty.filtered.title',
-        defaultMessage: 'No conversations match these filters',
-      })
-    : (activationAction || firstRun) && isMainConversationQueue
+  const emptyMsg = archivedFields
+    ? intl.formatMessage(
+        { id: 'admin.inbox.fieldArchived', defaultMessage: 'Field archived: {fields}' },
+        {
+          fields: plainList(
+            intl,
+            archivedFields.map((field) => field.label)
+          ),
+        }
+      )
+    : isFiltered
       ? intl.formatMessage({
-          id: 'inbox.empty.firstRun.title',
-          defaultMessage: 'No conversations yet',
+          id: 'inbox.empty.filtered.title',
+          defaultMessage: 'No conversations match these filters',
         })
-      : isAllClear
+      : (activationAction || firstRun) && isMainConversationQueue
         ? intl.formatMessage({
-            id: 'inbox.empty.allClear.title',
-            defaultMessage: 'Nothing to review',
+            id: 'inbox.empty.firstRun.title',
+            defaultMessage: 'No conversations yet',
           })
-        : emptyStateMessage(intl, nav, facet, scopeLabel)
+        : isAllClear
+          ? intl.formatMessage({
+              id: 'inbox.empty.allClear.title',
+              defaultMessage: 'Nothing to review',
+            })
+          : emptyStateMessage(intl, nav, facet, scopeLabel)
   // First-run CTA on the unfiltered main queues (not tickets/labels).
   const showMessengerCta = isMainConversationQueue && !isFiltered && !isAllClear
   return (

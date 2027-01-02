@@ -91,7 +91,12 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
     setSubmitting(true)
     setError(null)
     try {
-      const ordered = fields.map((f, i) => ({ ...f, order: i }))
+      const wasArchived = new Set(type?.archivedFields?.map((f) => f.key))
+      const ordered = fields.map((f, i) => ({
+        ...f,
+        order: i,
+        ...(wasArchived.has(f.key) ? { restore: true as const } : {}),
+      }))
       if (editing) {
         await updateTicketTypeFn({
           data: {
@@ -337,7 +342,8 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
           </SettingRows>
 
           <FieldsEditor
-            originalFields={type?.fields ?? []}
+            typeId={type?.id}
+            originalFields={[...(type?.fields ?? []), ...(type?.archivedFields ?? [])]}
             category={category}
             fields={fields}
             onChange={setFields}

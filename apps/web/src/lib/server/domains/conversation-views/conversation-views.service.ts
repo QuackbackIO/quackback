@@ -20,12 +20,14 @@ import {
   ne,
 } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
+import type { PermissionKey } from '@/lib/shared/permissions'
 import type { ConversationViewId, PrincipalId } from '@quackback/ids'
 import type {
   ConversationViewDTO,
   ConversationViewFilters,
   TermlessConversationSort,
 } from '@/lib/shared/conversation/views'
+import { archivedFieldsOf, viewRuleFields } from '../workflows/workflow-field-usage'
 
 function toDTO(row: {
   id: ConversationViewId
@@ -51,7 +53,8 @@ function toDTO(row: {
  * viewer's pins resolves `isPinned` in one query.
  */
 export async function listViewsForPrincipal(
-  principalId: PrincipalId
+  principalId: PrincipalId,
+  permissions?: readonly PermissionKey[]
 ): Promise<ConversationViewDTO[]> {
   const rows = await db
     .select({
@@ -80,10 +83,14 @@ export async function listViewsForPrincipal(
       )
     )
     .orderBy(asc(conversationViews.name))
+  const archived = await archivedFieldsOf(
+    rows.map((r) => viewRuleFields(r.filters)),
+    permissions
+  )
 
   return rows
-    .map((r) =>
-      toDTO({
+    .map((r, i) => ({
+      ...toDTO({
         id: r.id,
         name: r.name,
         // Stored JSON is validated on write (zod), so trust it into the app shape.
@@ -91,8 +98,9 @@ export async function listViewsForPrincipal(
         sort: r.sort,
         isShared: r.isShared,
         isPinned: r.pinnedAt != null,
-      })
-    )
+      }),
+      ...archived[i],
+    }))
     .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || a.name.localeCompare(b.name))
 }
 

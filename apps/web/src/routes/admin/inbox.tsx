@@ -1849,6 +1849,7 @@ function InboxPage() {
           nav={nav}
           onSelectNav={setNav}
           scopeLabel={scopeLabel}
+          archivedFields={activeView?.archivedFields}
           showRefinements={showRefinements}
           headerSlot={listHeaderSlot}
           onMove={hasSelection ? undefined : moveSelection}

@@ -34,7 +34,11 @@ import {
   TICKET_STAGES,
   CONVERSATION_PRIORITIES,
 } from '@/lib/shared/db-types'
-import { validateTicketIntakeValues, coerceTicketTypeId } from '@/lib/shared/tickets'
+import {
+  liveTicketFields,
+  validateTicketIntakeValues,
+  coerceTicketTypeId,
+} from '@/lib/shared/tickets'
 import type {
   AssignTicketInput,
   TicketListFilter,
@@ -199,9 +203,13 @@ export const createTicketFn = createServerFn({ method: 'POST' })
       // Check the same category for an existing conversation link and again
       // at insert time. A concurrent move must not change the kind of link.
       category = data.type ?? type.category
-      const result = validateTicketIntakeValues(type.fields, customAttributes ?? {}, {
-        includeInternal: true,
-      })
+      const result = validateTicketIntakeValues(
+        liveTicketFields(type.fields),
+        customAttributes ?? {},
+        {
+          includeInternal: true,
+        }
+      )
       if (!result.ok) {
         throw new ValidationError(
           'INVALID_TICKET_FIELDS',

@@ -99,6 +99,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.workflowOptionRequired',
     defaultMessage: 'Choose an option for {field} or use “is empty”.',
   },
+  WORKFLOW_FIELD_ARCHIVED: {
+    id: 'admin.shell.errorNotice.code.workflowFieldArchived',
+    defaultMessage: 'The field {field} is archived. Restore it or choose another.',
+  },
   WORKFLOW_SETUP_REQUIRED: {
     id: 'admin.shell.errorNotice.code.workflowSetupRequired',
     defaultMessage: 'A step is missing a required selection.',

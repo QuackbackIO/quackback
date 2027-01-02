@@ -13416,7 +13416,7 @@
   },
   "PATCH /ticket-types/{ticketTypeId}": {
     "summary": "Change the name, category or form of a ticket type",
-    "description": "Send the updated options and optional optionRenames on each changed select field. Each rename gives the previous name in from and the new name in to. Without a rename, missing options are removed. Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.",
+    "description": "Send the updated options and optional optionRenames on each changed select field. Each rename gives the previous name in from and the new name in to. Without a rename, missing options are removed. A field you leave out is archived: its answers are kept and live workflows that use it are paused. To bring it back, send it again with restore set to true. Paused workflows stay paused. Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.",
     "parameters": [
       {
         "name": "ticketTypeId",
@@ -13530,6 +13530,10 @@
                     "to"
                   ]
                 }
+              },
+              "restore": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [
@@ -24854,7 +24858,7 @@
   },
   "POST /conversation-attributes/{supportAttributeId}/archive": {
     "summary": "Archive a definition while reserving its key",
-    "description": "",
+    "description": "Saved values are kept. Live workflows that use the attribute are paused, and views that filter by it match nothing until it is restored.",
     "parameters": [
       {
         "name": "supportAttributeId",
@@ -24875,7 +24879,7 @@
   },
   "POST /conversation-attributes/{supportAttributeId}/restore": {
     "summary": "Restore an archived definition",
-    "description": "",
+    "description": "Workflows paused by the archive stay paused.",
     "parameters": [
       {
         "name": "supportAttributeId",

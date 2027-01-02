@@ -50,7 +50,7 @@ export const listConversationViewsFn = createServerFn({ method: 'GET' }).handler
   const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_VIEW })
   const { listViewsForPrincipal } =
     await import('@/lib/server/domains/conversation-views/conversation-views.service')
-  return await listViewsForPrincipal(ctx.principal.id)
+  return await listViewsForPrincipal(ctx.principal.id, ctx.permissions)
 })
 
 export const createConversationViewFn = createServerFn({ method: 'POST' })

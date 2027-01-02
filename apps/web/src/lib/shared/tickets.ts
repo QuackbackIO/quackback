@@ -115,6 +115,13 @@ export interface TicketFormField {
   order: number
   options?: string[]
   optionAliases?: Record<string, string>
+  /** Set by the server. The key stays reserved and saved answers are kept. */
+  archivedAt?: string
+}
+
+/** The fields a ticket type still asks for, filters by and lets people edit. */
+export function liveTicketFields(fields: TicketFormField[]): TicketFormField[] {
+  return fields.filter((field) => !field.archivedAt)
 }
 
 export function ticketDefinition(field: TicketFormField) {
@@ -152,6 +159,10 @@ export interface TicketTypeDTO {
   icon: string | null
   color: string
   fields: TicketFormField[]
+  /** Fields that can be restored. Absent when there are none. */
+  archivedFields?: TicketFormField[]
+  /** On a write: live workflows it paused, or paused ones that use a restored field. */
+  pausedWorkflowIds?: string[]
   isDefault: boolean
   position: number
   /** Whether the type appears in the customer-category intake picker

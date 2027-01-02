@@ -55,7 +55,7 @@ async function activeDate(tx: Transaction, { typeId, key }: Rule) {
       type &&
       !type.deletedAt &&
       type.category === 'customer' &&
-      type.fields.some((f) => f.key === key && f.type === 'date')
+      type.fields.some((f) => f.key === key && f.type === 'date' && !f.archivedAt)
     )
   }
   const [def] = await tx

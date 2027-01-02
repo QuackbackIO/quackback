@@ -24,6 +24,8 @@ import type { TicketTypeDTO } from '@/lib/shared/tickets'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
 import { archiveTicketTypeFn, restoreTicketTypeFn } from '@/lib/server/functions/ticket-types'
 import { ticketKeys } from '@/lib/client/queries/inbox'
+import { conversationKeys } from '@/lib/client/queries/conversation-keys'
+import { workflowKeys } from '@/lib/client/queries/workflows'
 import { ticketTypesQuery } from './queries'
 import { TypeEditorDialog } from './ticket-type-editor-dialog'
 import { TYPE_CATEGORY_NOTES } from './ticket-words'
@@ -52,6 +54,9 @@ export function TicketTypesManager({
     await Promise.all([
       qc.invalidateQueries({ queryKey: ticketKeys.types() }),
       qc.invalidateQueries({ queryKey: ticketTypesQuery.queryKey }),
+      // Archiving or restoring a field changes the views and workflows that use it.
+      qc.invalidateQueries({ queryKey: workflowKeys.all() }),
+      qc.invalidateQueries({ queryKey: conversationKeys.agentViews() }),
     ])
   }
 

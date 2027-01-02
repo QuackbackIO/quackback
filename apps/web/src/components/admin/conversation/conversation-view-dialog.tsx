@@ -223,6 +223,15 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
   const [isShared, setIsShared] = useState(true)
 
   // Seed from the edited view on open (or reset for a create).
+  const archivedLabel = (rule: DraftRule) => {
+    if (!('operator' in rule)) return
+    const id =
+      rule.field === 'attribute'
+        ? `workspace.${rule.key}`
+        : `ticket_type.${rule.ticketTypeId}.${rule.key}`
+    return editing?.archivedFields?.find((field) => field.id === id)?.label
+  }
+
   useEffect(() => {
     if (!open) return
     if (editing) {
@@ -399,7 +408,8 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                     'flex items-center gap-2',
                     'operator' in rule &&
                       isDateOperator(rule.operator) &&
-                      'flex-wrap [&>div]:basis-48'
+                      'flex-wrap [&>div]:basis-48',
+                    archivedLabel(rule) && 'flex-wrap'
                   )}
                 >
                   <Select
@@ -454,7 +464,9 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                         (rule.field === 'attribute'
                           ? !attributes.some((d) => d.key === rule.key)
                           : !findTicketField(ticketTypes, rule)) && (
-                          <SelectItem value={fieldValue(rule)}>{rule.key}</SelectItem>
+                          <SelectItem value={fieldValue(rule)}>
+                            {archivedLabel(rule) ?? rule.key}
+                          </SelectItem>
                         )}
                     </SelectContent>
                   </Select>
@@ -488,6 +500,17 @@ export const ConversationViewDialog = memo(function ConversationViewDialog({
                   >
                     <TrashIcon className="size-4" />
                   </button>
+                  {archivedLabel(rule) && (
+                    <p className="basis-full text-xs text-warning">
+                      {intl.formatMessage(
+                        {
+                          id: 'admin.inbox.fieldArchived',
+                          defaultMessage: 'Field archived: {fields}',
+                        },
+                        { fields: archivedLabel(rule) }
+                      )}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>

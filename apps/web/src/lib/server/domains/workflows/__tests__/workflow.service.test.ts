@@ -227,7 +227,9 @@ describe.skipIf(!fixture.available)('workflow.service (real DB, rolled back)', (
         .set({ archivedAt: new Date() })
         .where(eq(conversationAttributeDefinitions.key, key))
       const fresh = await savedStep({ ...step, attributeKey: key })
-      await expect(setWorkflowStatus(fresh, 'live')).resolves.toMatchObject({ status: 'live' })
+      await expect(setWorkflowStatus(fresh, 'live')).rejects.toMatchObject({
+        code: 'WORKFLOW_FIELD_ARCHIVED',
+      })
     }
   )
 

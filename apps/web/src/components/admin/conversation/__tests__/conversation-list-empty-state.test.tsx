@@ -96,11 +96,14 @@ const PROPS: ComponentProps<typeof ConversationListColumn> = {
   onSelect: noop,
 }
 
-function renderColumn(items: InboxItemDTO[]) {
+function renderColumn(
+  items: InboxItemDTO[],
+  props: Partial<ComponentProps<typeof ConversationListColumn>> = {}
+) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en">
-        <ConversationListColumn {...PROPS} items={items} />
+        <ConversationListColumn {...PROPS} {...props} items={items} />
       </IntlProvider>
     </QueryClientProvider>
   )
@@ -158,4 +161,12 @@ describe('first-run empty inbox', () => {
     renderColumn([])
     expect(await screen.findByText('Nothing to review')).toBeTruthy()
   })
+})
+
+it('says why a view that uses an archived field is empty', () => {
+  renderColumn([], {
+    nav: { kind: 'custom', viewId: 'conversation_view_1' } as never,
+    archivedFields: [{ id: 'workspace.due', label: 'Due date' }],
+  })
+  expect(screen.getByText('Field archived: Due date')).toBeTruthy()
 })

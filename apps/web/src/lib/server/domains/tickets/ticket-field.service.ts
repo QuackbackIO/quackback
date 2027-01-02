@@ -69,6 +69,9 @@ export async function setTicketFieldValue(
     }
     const field = type.fields.find((f) => f.key === key)
     if (!field) throw new ValidationError('VALIDATION_ERROR', 'Unknown ticket field')
+    if (field.archivedAt) {
+      throw new ValidationError('ATTRIBUTE_ARCHIVED', `Ticket field '${key}' is archived`)
+    }
 
     const answer = validateTicketIntakeValues(
       [field],

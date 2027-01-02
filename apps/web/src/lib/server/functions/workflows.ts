@@ -44,8 +44,8 @@ export type {
 export { toRunnableWorkflows } from '@/lib/shared/workflow-picker'
 
 export const listWorkflowsFn = createServerFn({ method: 'GET' }).handler(async () => {
-  await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
-  return workflows.listWorkflowsAction()
+  const ctx = await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
+  return workflows.listWorkflowsAction(ctx.permissions)
 })
 
 export const getWorkflowFn = createServerFn({ method: 'GET' })

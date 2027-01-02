@@ -5,7 +5,7 @@
  * options can be renamed or appended but never removed (values store option
  * ids), lifecycle is archive/restore only.
  */
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import { defineMessages, FormattedMessage, useIntl } from 'react-intl'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { PlusIcon, XMarkIcon, SparklesIcon } from '@heroicons/react/24/solid'
@@ -29,7 +29,6 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
-import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { AttributeList, type AttributeListItem } from '@/components/admin/settings/attribute-list'
 import { Badge } from '@/components/ui/badge'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
@@ -37,6 +36,7 @@ import {
   createConversationAttributeFn,
   updateConversationAttributeFn,
   archiveConversationAttributeFn,
+  conversationAttributeUsageFn,
   restoreConversationAttributeFn,
   previewAttributeDetectionFn,
   draftAttributeDescriptionsFn,
@@ -45,7 +45,13 @@ import {
   conversationAttributeQueries,
   type ConversationAttributeItem,
 } from '@/lib/client/queries/conversation-attributes'
+import { conversationKeys } from '@/lib/client/queries/conversation-keys'
+import { workflowKeys } from '@/lib/client/queries/workflows'
 import { toastError } from '@/lib/client/error-notice'
+
+const ArchiveFieldDialog = lazy(
+  () => import('@/components/admin/settings/fields/archive-field-dialog')
+)
 
 const WORDS = defineMessages({
   typeText: { id: 'admin.settings.dataFields.scalar.typeText', defaultMessage: 'Text' },
@@ -882,9 +888,16 @@ export function ConversationAttributesList() {
         })
       ),
   })
+  // The views and workflows that use the field change with it.
+  const invalidateUsers = () =>
+    Promise.all([
+      invalidate(),
+      queryClient.invalidateQueries({ queryKey: workflowKeys.all() }),
+      queryClient.invalidateQueries({ queryKey: conversationKeys.agentViews() }),
+    ])
   const archiveAttr = useMutation({
     mutationFn: (id: ConversationAttributeId) => archiveConversationAttributeFn({ data: { id } }),
-    onSuccess: invalidate,
+    onSuccess: invalidateUsers,
     onError: (e) =>
       toastError(
         e,
@@ -896,7 +909,7 @@ export function ConversationAttributesList() {
   })
   const restoreAttr = useMutation({
     mutationFn: (id: ConversationAttributeId) => restoreConversationAttributeFn({ data: { id } }),
-    onSuccess: invalidate,
+    onSuccess: invalidateUsers,
     onError: (e) =>
       toastError(
         e,
@@ -1113,28 +1126,33 @@ export function ConversationAttributesList() {
         isPending={updateAttr.isPending}
       />
 
-      <ConfirmDialog
-        open={!!archiveTarget}
-        onOpenChange={(open) => !open && setArchiveTarget(null)}
-        title={intl.formatMessage(
-          {
-            id: 'admin.settings.dataFields.conversation.archiveTitle',
-            defaultMessage: 'Archive "{label}"?',
-          },
-          { label: archiveTarget?.label ?? '' }
-        )}
-        description={intl.formatMessage({
-          id: 'admin.settings.dataFields.conversation.archiveDescription',
-          defaultMessage:
-            'Archived attributes disappear from pickers and the inbox editor. Stored values are kept and the key stays reserved. You can restore it at any time.',
-        })}
-        confirmLabel={intl.formatMessage({
-          id: 'admin.settings.dataFields.conversation.archiveConfirm',
-          defaultMessage: 'Archive attribute',
-        })}
-        isPending={archiveAttr.isPending}
-        onConfirm={handleArchive}
-      />
+      {archiveTarget && (
+        <Suspense fallback={null}>
+          <ArchiveFieldDialog
+            field={archiveTarget.id}
+            loadUsage={() => conversationAttributeUsageFn({ data: { key: archiveTarget.key } })}
+            onClose={() => setArchiveTarget(null)}
+            title={intl.formatMessage(
+              {
+                id: 'admin.settings.dataFields.conversation.archiveTitle',
+                defaultMessage: 'Archive "{label}"?',
+              },
+              { label: archiveTarget.label }
+            )}
+            description={intl.formatMessage({
+              id: 'admin.settings.dataFields.conversation.archiveDescription',
+              defaultMessage:
+                'Archived attributes disappear from pickers and the inbox editor. Stored values are kept and the key stays reserved. You can restore it at any time.',
+            })}
+            confirmLabel={intl.formatMessage({
+              id: 'admin.settings.dataFields.conversation.archiveConfirm',
+              defaultMessage: 'Archive attribute',
+            })}
+            isPending={archiveAttr.isPending}
+            onConfirm={handleArchive}
+          />
+        </Suspense>
+      )}
     </AttributeList>
   )
 }

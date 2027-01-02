@@ -144,6 +144,13 @@ export const VALUELESS_ATTRIBUTE_OPERATORS: ReadonlySet<ConversationAttributeOpe
   'is_empty',
 ])
 
+/** A field a saved view or workflow uses that is archived: `workspace.<key>` or
+ *  `ticket_type.<typeId>.<key>`. */
+export interface ArchivedField {
+  id: string
+  label: string
+}
+
 /** A saved view as the inbox nav + dialog consume it (per-viewer `isPinned`). */
 export interface ConversationViewDTO {
   id: ConversationViewId
@@ -152,6 +159,8 @@ export interface ConversationViewDTO {
   sort: TermlessConversationSort | null
   isShared: boolean
   isPinned: boolean
+  /** Archived fields its rules use. The view matches nothing until they return. */
+  archivedFields?: ArchivedField[]
 }
 
 // ── Translation ──────────────────────────────────────────────────────────────

@@ -35,6 +35,9 @@ const fieldPatch = ticketFormFieldSchema.safeExtend({
   optionRenames: z
     .array(z.object({ from: z.string().trim().min(1), to: z.string().trim().min(1) }))
     .optional(),
+  /** An archived field comes back only when asked: a form opened before the
+   *  archive still lists it. */
+  restore: z.literal(true).optional(),
 })
 export type TicketFormFieldPatch = z.infer<typeof fieldPatch>
 
@@ -42,7 +45,7 @@ export type TicketFormFieldPatch = z.infer<typeof fieldPatch>
 // those of removed choices, so saved filters still find their old answers.
 export function applyTicketOptionRenames(
   previous: TicketFormField | undefined,
-  { optionRenames = [], ...field }: TicketFormFieldPatch
+  { optionRenames = [], restore: _, ...field }: TicketFormFieldPatch
 ): TicketFormField | null {
   const aliases = new Map(Object.entries(previous?.optionAliases ?? {}))
   const current = new Set(aliases.values())

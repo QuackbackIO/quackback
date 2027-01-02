@@ -22,6 +22,7 @@ import { requireAuth, assertPermission, policyActorFromAuth } from './auth-helpe
 import { requireVisibleConversation } from './conversation-access'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { ValidationError } from '@/lib/shared/errors'
+import { attributeFieldId } from '@/lib/shared/workflows/fields'
 import {
   listConversationAttributes,
   createConversationAttribute,
@@ -109,6 +110,18 @@ export const updateConversationAttributeFn = createServerFn({ method: 'POST' })
     await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE })
     const { id, ...input } = data
     return updateConversationAttribute(id as ConversationAttributeId, input)
+  })
+
+/** What uses an attribute, read before archiving it. */
+export const conversationAttributeUsageFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ key: z.string().min(1).max(100) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.CONVERSATION_MANAGE })
+    const { fieldUsage } = await import('@/lib/server/domains/workflows/workflow-field-usage')
+    return fieldUsage([attributeFieldId(data.key)], {
+      principalId: ctx.principal.id,
+      permissions: ctx.permissions,
+    })
   })
 
 export const archiveConversationAttributeFn = createServerFn({ method: 'POST' })
