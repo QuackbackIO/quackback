@@ -6,7 +6,7 @@ import type { TicketFormField } from '@/lib/shared/tickets'
  * shared `ticketFormFieldSchema` (re-exported here for the editor and its tests);
  * these helpers derive and de-duplicate storage keys purely in the UI.
  */
-export { ticketFormFieldSchema } from '@/lib/shared/tickets'
+export { ticketFormFieldSchema } from '@/lib/shared/ticket-form'
 
 /** Reject a form whose fields collide on `key` before it reaches the server. */
 export function findDuplicateKey(fields: Pick<TicketFormField, 'key'>[]): string | null {

@@ -1,28 +1,27 @@
 /**
- * Custom saved inbox views (support platform §4.6): the client-safe rule model,
- * its zod validation, and the rules→list-filter translation.
+ * Custom saved inbox views (support platform §4.6): the client-safe rule model
+ * and the rules→list-filter translation. The inbox route loads this on every
+ * admin page, so validation lives apart in `view-rules.ts`.
  *
  * A view is a saved filter SET, not a server-side query: running it means
  * translating its rules into the ordinary conversation-list params on the
  * client and reusing the same query factory. This module is the single source
  * of truth for the shape — the widget/portal/admin bundles and the server
  * domain all import it (the server can import shared; the client can't import
- * @quackback/db). Zod caps a view at 15 rules per the spec.
+ * @quackback/db). A view holds at most 15 rules per the spec.
  */
-import { z } from 'zod'
+import type {
+  ConversationAttributeOperator,
+  ConversationViewRule,
+  ConversationViewFilters,
+  TicketFieldFilter,
+} from './view-rules'
 import type { ConversationViewId } from '@quackback/ids'
 import type { ConversationStatus, ConversationPriority } from './types'
-import {
-  TICKET_TYPES,
-  TICKET_STATUS_CATEGORIES,
-  TICKET_STAGES,
-  type TicketType,
-  type TicketStage,
-} from '@/lib/shared/db-types'
+import { type TicketType, type TicketStage, type TicketStatusCategory } from '@/lib/shared/db-types'
 import {
   INBOX_TRIAGE_FACETS,
   facetToConversationStatus,
-  facetToTicketStatusCategory,
   type InboxTriageFacet,
 } from '@/lib/shared/inbox/items'
 
@@ -99,6 +98,14 @@ export const CONVERSATION_SORT_LABELS: Record<ConversationSort, string> = {
 
 // ── Rules ────────────────────────────────────────────────────────────────────
 
+export type {
+  ConversationAttributeOperator,
+  ConversationViewAttributeRule,
+  ConversationViewFilters,
+  ConversationViewRule,
+  TicketFieldFilter,
+} from './view-rules'
+
 export const MAX_VIEW_RULES = 15
 
 /** The rule fields a saved view can filter on (the ones the list query honors).
@@ -131,89 +138,18 @@ export const TICKET_VIEW_RULE_FIELDS = [
   'ticket_stage',
 ] as const satisfies readonly ConversationViewRuleField[]
 
-// ── Attribute rules (C2.7 / AI-ATTRIBUTES-PARITY-SPEC.md Phase 4) ──────────
-//
-// A `conversation.attr.<key>` filter dimension over `custom_attributes`,
-// mirroring the workflow condition editor's per-field-type operator set
-// (components/admin/automation/workflow-graph.ts's ATTRIBUTE_OPERATORS_BY_TYPE,
-// re-declared here rather than imported — that module lives in the component
-// tree and pulls in workflow-schema types this shared module has no business
-// depending on):
-//   select:       eq | neq | is_set | is_empty     (value = an option id)
-//   multi_select: includes_any | excludes_all | is_set | is_empty (value = option ids)
-//   text:         contains | not_contains | eq | neq | is_set | is_empty
-//   number:       eq | neq | gt | gte | lt | lte | is_set | is_empty
-//   checkbox:     eq                                (value = 'true' | 'false')
-//   date:         is_set | is_empty
-// The schema below doesn't know field types (that lives in the live attribute
-// registry), so it accepts the full operator vocabulary for any key — the UI
-// constrains which operator is offered per type, and an operator/type mismatch
-// just never matches anything server-side rather than 500ing.
-export const CONVERSATION_ATTRIBUTE_OPERATORS = [
-  'eq',
-  'neq',
-  'contains',
-  'not_contains',
-  'gt',
-  'gte',
-  'lt',
-  'lte',
-  'includes_any',
-  'excludes_all',
-  'is_set',
-  'is_empty',
-] as const
-export type ConversationAttributeOperator = (typeof CONVERSATION_ATTRIBUTE_OPERATORS)[number]
-
 /** Operators that take no value — mirrors VALUELESS_OPERATORS in workflow-graph.ts. */
 export const VALUELESS_ATTRIBUTE_OPERATORS: ReadonlySet<ConversationAttributeOperator> = new Set([
   'is_set',
   'is_empty',
 ])
 
-// A discriminated union keeps each rule's value shape honest. `assignee` is
-// 'me' | 'unassigned' | a teammate principal id; `team`/`tag` carry an id;
-// `waiting` is a presence flag (only "waiting" makes sense as a saved rule).
-// `kind`/`ticket_type`/`ticket_status_category`/`ticket_stage` (§2.8) scope a
-// view to conversations, tickets, or a ticket subset — the request routes
-// through the unified inbox endpoint whenever any of these four are present.
-// `attribute` (§C2.7) is the dynamic `conversation.attr.<key>` dimension —
-// unlike the other fields its key isn't a fixed literal, so it carries its own
-// `key`/`operator` alongside `value` instead of living in
-// CONVERSATION_VIEW_RULE_FIELDS.
-export const conversationViewRuleSchema = z.discriminatedUnion('field', [
-  z.object({ field: z.literal('status'), value: z.enum(['open', 'snoozed', 'closed']) }),
-  z.object({
-    field: z.literal('priority'),
-    value: z.enum(['none', 'low', 'medium', 'high', 'urgent']),
-  }),
-  z.object({ field: z.literal('assignee'), value: z.string().min(1).max(64) }),
-  z.object({ field: z.literal('team'), value: z.string().min(1).max(64) }),
-  z.object({ field: z.literal('tag'), value: z.string().min(1).max(64) }),
-  z.object({ field: z.literal('source'), value: z.string().min(1).max(32) }),
-  z.object({ field: z.literal('waiting'), value: z.literal(true) }),
-  z.object({ field: z.literal('kind'), value: z.enum(['conversation', 'ticket']) }),
-  z.object({ field: z.literal('ticket_type'), value: z.enum(TICKET_TYPES) }),
-  z.object({ field: z.literal('ticket_status_category'), value: z.enum(TICKET_STATUS_CATEGORIES) }),
-  z.object({ field: z.literal('ticket_stage'), value: z.enum(TICKET_STAGES) }),
-  z.object({
-    field: z.literal('attribute'),
-    key: z.string().trim().min(1).max(100),
-    operator: z.enum(CONVERSATION_ATTRIBUTE_OPERATORS),
-    // Absent for is_set/is_empty; a bare string for text/select/checkbox/date,
-    // a number for number, string[] for multi_select includes_any/excludes_all.
-    value: z
-      .union([z.string().max(500), z.number(), z.boolean(), z.array(z.string().max(200)).max(50)])
-      .optional(),
-  }),
-])
-export type ConversationViewRule = z.infer<typeof conversationViewRuleSchema>
-export type ConversationViewAttributeRule = Extract<ConversationViewRule, { field: 'attribute' }>
-
-export const conversationViewFiltersSchema = z.object({
-  rules: z.array(conversationViewRuleSchema).max(MAX_VIEW_RULES),
-})
-export type ConversationViewFilters = z.infer<typeof conversationViewFiltersSchema>
+/** A field a saved view or workflow uses that is archived: `workspace.<key>` or
+ *  `ticket_type.<typeId>.<key>`. */
+export interface ArchivedField {
+  id: string
+  label: string
+}
 
 /** A saved view as the inbox nav + dialog consume it (per-viewer `isPinned`). */
 export interface ConversationViewDTO {
@@ -223,6 +159,8 @@ export interface ConversationViewDTO {
   sort: TermlessConversationSort | null
   isShared: boolean
   isPinned: boolean
+  /** Archived fields its rules use. The view matches nothing until they return. */
+  archivedFields?: ArchivedField[]
 }
 
 // ── Translation ──────────────────────────────────────────────────────────────
@@ -234,11 +172,10 @@ export interface ConversationViewDTO {
  */
 /** One `conversation.attr.<key>` predicate the list query ANDs in. Mirrors
  *  `ConversationViewAttributeRule` minus the `field` discriminant. */
-export interface ConversationAttributeFilterParam {
-  key: string
-  operator: ConversationAttributeOperator
-  value?: string | number | boolean | string[]
-}
+export type ConversationAttributeFilterParam = Omit<
+  Extract<ConversationViewRule, { field: 'attribute' }>,
+  'field'
+>
 
 export interface ConversationViewListParams {
   status?: ConversationStatus
@@ -254,6 +191,7 @@ export interface ConversationViewListParams {
    *  the same key AND together — two constraints on one attribute (e.g. "is
    *  set" and "contains") is a deliberate narrowing, not a repeated choice. */
   attributeFilters?: ConversationAttributeFilterParam[]
+  ticketFieldFilters?: TicketFieldFilter[]
 }
 
 /**
@@ -266,9 +204,17 @@ export interface ConversationViewListParams {
 export function viewFiltersToListParams(
   filters: ConversationViewFilters
 ): ConversationViewListParams {
+  return sharedViewParams(filters, 'mine')
+}
+
+function sharedViewParams(
+  filters: ConversationViewFilters,
+  self: 'mine' | 'me'
+): ConversationViewListParams {
   const params: ConversationViewListParams = {}
   const tagIds: string[] = []
   const attributeFilters: ConversationAttributeFilterParam[] = []
+  const ticketFieldFilters: TicketFieldFilter[] = []
   for (const rule of filters.rules) {
     switch (rule.field) {
       case 'status':
@@ -278,11 +224,8 @@ export function viewFiltersToListParams(
         params.priority = rule.value
         break
       case 'assignee':
-        // The dialog emits 'me' for the current viewer; the server list fn
-        // resolves 'mine'. Normalize so an "Assignee = Me" view scopes to self
-        // rather than matching every conversation. 'unassigned' and any
-        // teammate principal id pass through unchanged.
-        params.assignee = rule.value === 'me' ? 'mine' : rule.value
+        // The legacy list resolves 'mine', the unified list resolves 'me'.
+        params.assignee = rule.value === 'me' ? self : rule.value
         break
       case 'team':
         params.teamId = rule.value
@@ -296,6 +239,14 @@ export function viewFiltersToListParams(
       case 'waiting':
         params.waitingOnly = true
         break
+      case 'ticket_field':
+        ticketFieldFilters.push({
+          ticketTypeId: rule.ticketTypeId,
+          key: rule.key,
+          operator: rule.operator,
+          value: rule.value,
+        })
+        break
       case 'attribute':
         attributeFilters.push({ key: rule.key, operator: rule.operator, value: rule.value })
         break
@@ -303,48 +254,33 @@ export function viewFiltersToListParams(
   }
   if (tagIds.length > 0) params.tagIds = tagIds
   if (attributeFilters.length > 0) params.attributeFilters = attributeFilters
+  if (ticketFieldFilters.length > 0) params.ticketFieldFilters = ticketFieldFilters
   return params
 }
 
 // ── Ticket rules → unified inbox params (unified inbox §2.8) ───────────────
 
 /** Whether any of `filters`' rules only make sense against tickets (`kind`,
- *  `ticket_type`, `ticket_status_category`, `ticket_stage`). A view carrying
+ *  `ticket_type`, `ticket_status_category`, `ticket_stage`, `ticket_field`). A view carrying
  *  one of these routes through the unified `inboxQueries.itemList` endpoint
  *  instead of the legacy conversation-only list — see
  *  `viewFiltersToInboxParams` for the translated params. */
 export function viewHasTicketRules(filters: ConversationViewFilters): boolean {
-  return filters.rules.some((r) => (TICKET_VIEW_RULE_FIELDS as readonly string[]).includes(r.field))
+  return filters.rules.some(
+    (r) =>
+      r.field === 'ticket_field' || (TICKET_VIEW_RULE_FIELDS as readonly string[]).includes(r.field)
+  )
 }
 
-/** The subset of the unified inbox list filter a view's rules can drive, once
- *  it's routed through the unified endpoint (`viewHasTicketRules` is true).
- *  Mirrors `lib/client/conversation/inbox-scope.ts`'s `InboxListParams` shape
- *  (that module can't import this one's zod-adjacent types without a cycle,
- *  so the route composes the two by hand — see `buildInboxListParams`).
- *  `tag`/`source`/`waiting`/`attribute` rules have no unified-endpoint
- *  equivalent yet (the endpoint carries no tagIds/segmentIds/attributeFilters
- *  support — see inbox-scope.ts's module note) and are silently dropped here,
- *  same as they would 400 if forwarded. A ticket-routed view with an attribute
- *  rule still saves and runs, just without that constraint applied — deferred
- *  alongside the pre-existing tag/source/waiting gap (see AI-ATTRIBUTES-PARITY-SPEC.md
- *  Phase 4 report for the scoping call). */
-export interface TicketViewRuleParams {
-  /** Defaults to `['ticket']` once any ticket-only field is present, or the
-   *  literal `kind` rule's value when that's the only ticket-only rule set. */
+export interface TicketViewRuleParams extends Omit<ConversationViewListParams, 'status'> {
   kinds: Array<'conversation' | 'ticket'>
+  /** Only list conversations that represent a customer ticket. */
+  linkedPairsOnly?: boolean
   ticketType?: TicketType
-  /** From a `ticket_status_category` or conversation `status` rule, mapped
-   *  onto the unified endpoint's triage facet vocabulary. 'all' (no rule)
-   *  when the view doesn't constrain either. A `ticket_status_category` rule
-   *  wins when both are somehow present (unusual, but deterministic). */
-  facet: 'open' | 'waiting' | 'closed' | 'all'
+  facet: InboxTriageFacet
+  /** A paired ticket's category is independent of the conversation facet. */
+  ticketStatusCategory?: TicketStatusCategory
   ticketStage?: TicketStage
-  priority?: ConversationPriority
-  /** 'me' | 'unassigned' | a teammate principal id — the unified endpoint's
-   *  OWN assignee vocabulary (unlike `viewFiltersToListParams`'s 'mine'). */
-  assignee?: string
-  teamId?: string
 }
 
 /** Build a facet's inverse map by running the forward mapper (items.ts) over
@@ -362,29 +298,34 @@ function invertFacetMap<V extends string>(
   return out
 }
 
-const CATEGORY_TO_FACET = invertFacetMap(facetToTicketStatusCategory)
-
 const CONVERSATION_STATUS_TO_FACET = invertFacetMap(facetToConversationStatus)
+
+/** Saved and built-in ticket lists show customer pairs as conversation rows.
+ *  The ticket branch excludes those pairs and supplies the remaining tickets. */
+export function ticketListScope(
+  ticketType?: TicketType
+): Pick<TicketViewRuleParams, 'kinds' | 'linkedPairsOnly' | 'ticketType'> {
+  const includePairs = !ticketType || ticketType === 'customer'
+  return {
+    kinds: includePairs ? ['conversation', 'ticket'] : ['ticket'],
+    linkedPairsOnly: includePairs || undefined,
+    ticketType,
+  }
+}
 
 /**
  * Translate a view's rules into unified-endpoint params. Only called once
  * `viewHasTicketRules` is true; a conversation-only view never reaches this
  * (it stays on `viewFiltersToListParams` + the legacy endpoint). Later rules
- * win for single-valued fields, matching `viewFiltersToListParams`. A bare
- * `kind` rule with no other ticket field sets the requested kind(s) directly;
- * any of `ticket_type`/`ticket_status_category`/`ticket_stage` implies
- * tickets-only unless overridden by a later `kind` rule.
+ * win for single-valued fields, matching `viewFiltersToListParams`. Ticket rules
+ * imply a ticket list unless the view explicitly selects conversations.
  */
 export function viewFiltersToInboxParams(filters: ConversationViewFilters): TicketViewRuleParams {
+  const { status, ...shared } = sharedViewParams(filters, 'me')
   let kind: 'conversation' | 'ticket' | undefined
   let ticketType: TicketType | undefined
-  let facet: 'open' | 'waiting' | 'closed' | 'all' = 'all'
+  let category: TicketStatusCategory | undefined
   let ticketStage: TicketStage | undefined
-  let priority: ConversationPriority | undefined
-  let assignee: string | undefined
-  let teamId: string | undefined
-  let hasTicketField = false
-
   for (const rule of filters.rules) {
     switch (rule.field) {
       case 'kind':
@@ -392,31 +333,20 @@ export function viewFiltersToInboxParams(filters: ConversationViewFilters): Tick
         break
       case 'ticket_type':
         ticketType = rule.value
-        hasTicketField = true
         break
       case 'ticket_status_category':
-        facet = CATEGORY_TO_FACET[rule.value]
-        hasTicketField = true
+        category = rule.value
         break
       case 'ticket_stage':
         ticketStage = rule.value
-        hasTicketField = true
-        break
-      case 'status':
-        facet = CONVERSATION_STATUS_TO_FACET[rule.value]
-        break
-      case 'priority':
-        priority = rule.value
-        break
-      case 'assignee':
-        assignee = rule.value
-        break
-      case 'team':
-        teamId = rule.value
         break
     }
   }
 
-  const kinds: Array<'conversation' | 'ticket'> = kind ? [kind] : hasTicketField ? ['ticket'] : []
-  return { kinds, ticketType, facet, ticketStage, priority, assignee, teamId }
+  const facet: InboxTriageFacet = status ? CONVERSATION_STATUS_TO_FACET[status] : 'all'
+  const params = { ...shared, facet, ticketStage, ticketStatusCategory: category }
+  if (kind === 'conversation') return { ...params, kinds: ['conversation'], ticketType }
+  if (!kind && !ticketType && !category && !ticketStage && !shared.ticketFieldFilters)
+    return { ...params, kinds: [] }
+  return { ...params, ...ticketListScope(ticketType) }
 }

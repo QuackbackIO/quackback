@@ -15,14 +15,11 @@
  *    sla_events row, atomically in one transaction — see its own doc.
  *  - sweepApproachingSlaBreaches / sweepSlaBreachTriggers ride
  *    workflow-sweep.ts's 5-minute sweepSlaTimerTriggers (the workflow-TRIGGER
- *    axis): they scan candidates WITHOUT claiming, and the fire-once marker
- *    is claimed by the caller only AFTER the candidate's dispatch was
- *    successfully enqueued (claim-after-enqueue — see
- *    claimSlaTimerTriggerMarker's doc for why the order is enqueue-then-claim
- *    and not the reverse).
+ *    axis). They return unclaimed clocks. The workflow sweep saves the
+ *    conversation warning with its marker in the same transaction.
  */
 import { db, and, inArray, isNotNull, sql, conversations } from '@/lib/server/db'
-import { SLA_CLOCKS } from './sla-clock-fields'
+import { SLA_CLOCKS, warningAppliedAt } from './sla-clock-fields'
 import { notTestConversation } from '@/lib/server/test-data'
 import type { ConversationId, SlaPolicyId } from '@quackback/ids'
 import type { EventConversationRef } from '@/lib/server/events/types'
@@ -56,6 +53,20 @@ function conversationRefFromRow(row: SlaSweepRow): EventConversationRef {
     priority: row.priority as EventConversationRef['priority'],
     assignedTeamId: row.assignedTeamId,
   }
+}
+
+/** Keep the conversations_sla_unsettled_idx predicate explicit for both the scan and the wake probe. */
+function slaClockConditions() {
+  return and(
+    isNotNull(conversations.slaApplied),
+    notTestConversation(conversations.id),
+    sql`(${conversations.slaApplied} ->> 'pausedAt') IS NULL`,
+    // A next response is unsettled only when a new cycle has a deadline.
+    sql`((${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
+      OR (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
+      OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') IS NOT NULL
+        AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL))`
+  )
 }
 
 /**
@@ -110,27 +121,8 @@ async function scanSlaClockCandidates(
     .from(conversations)
     .where(
       and(
-        isNotNull(conversations.slaApplied),
-        notTestConversation(conversations.id),
+        slaClockConditions(),
         conversationIds ? inArray(conversations.id, conversationIds) : undefined,
-        sql`(${conversations.slaApplied} ->> 'pausedAt') IS NULL`,
-        // Redundant given buildWindowSql's own OR'd window below (every
-        // candidate row already satisfies one arm, since each OR branch
-        // requires its own clock's due set + settledField IS NULL) — repeated
-        // here VERBATIM as its own top-level AND clause, matching
-        // conversations_sla_unsettled_idx's predicate (migration 0187, widened
-        // by 0213 for the next-response arm / schema/conversation.ts), so the
-        // planner can prove the partial index applies via a literal clause
-        // match instead of having to reason through the OR structure itself.
-        // The next-response arm is `dueAt set AND unsettled` (not just
-        // `nextResponseAt IS NULL`, which — unlike the other two outcomes —
-        // is absent-until-settled and would otherwise be true for nearly
-        // every stamp, gutting the partial index back to 0186's
-        // `IS NOT NULL` selectivity): the only rows it adds beyond the other
-        // two arms are an ARMED next-response cycle on a conversation whose
-        // first-response AND resolution clocks both already settled (e.g. a
-        // customer re-pinging a reopened, resolved thread).
-        sql`((${conversations.slaApplied} ->> 'firstResponseAt') IS NULL OR (${conversations.slaApplied} ->> 'resolvedAt') IS NULL OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') IS NOT NULL AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL))`,
         buildWindowSql(nowIso)
       )
     )
@@ -174,7 +166,8 @@ async function claimSlaClockMarker(
   markerField: keyof SlaApplied,
   dueAt: string,
   at: Date,
-  executor: StampExecutor = db
+  executor: StampExecutor = db,
+  identity: Partial<Record<keyof SlaApplied, string | null>> = {}
 ): Promise<boolean> {
   return commitStamp(
     conversationId,
@@ -183,7 +176,7 @@ async function claimSlaClockMarker(
     { appliedAt, pausedAt: null },
     {
       unsetFields: [markerField, clock.settledField],
-      pinnedFields: { [clock.dueField]: dueAt },
+      pinnedFields: { [clock.dueField]: dueAt, ...identity },
     },
     executor
   )
@@ -241,7 +234,14 @@ export async function sweepOverdueSlaBreaches(
           clock.breachedField,
           dueAt,
           at,
-          tx
+          tx,
+          {
+            policyId: applied.policyId,
+            // Two questions outside office hours can have the same due date.
+            ...(clock.dueField === 'nextResponseDueAt'
+              ? { nextResponseCycleAt: applied.nextResponseCycleAt ?? null }
+              : {}),
+          }
         )
         if (!landed) return // settled, paused, re-applied, or claimed meanwhile
         // A next-response breach names its cycle, so the cycle's outcome is
@@ -286,13 +286,10 @@ export function isRecentBreach(dueAt: string, at: Date, notBefore?: Date): boole
   return at.getTime() > dueMs && dueMs >= breachTriggerFloor(at, notBefore).getTime()
 }
 
-/** One (conversation, clock) pair a timer-trigger scan found eligible and
- *  which workflow-sweep.ts turns into a dispatchSlaApproachingBreach /
- *  dispatchSlaBreached call. The candidate is scanned WITHOUT its fire-once
- *  marker claimed (claim-after-enqueue — see claimSlaTimerTriggerMarker), so
- *  it carries everything the post-enqueue claim's CAS re-verifies:
- *  `appliedAt` pins the stamp identity and `dueAt` pins the deadline it
- *  computed from. */
+/**
+ * The scan leaves the clock unclaimed. The claim checks the policy
+ * application and the deadline again before recording a marker.
+ */
 export interface SlaTimerTriggerCandidate {
   conversationId: ConversationId
   conversation: EventConversationRef
@@ -300,29 +297,20 @@ export interface SlaTimerTriggerCandidate {
   clock: 'first_response' | 'next_response' | 'resolution'
   dueAt: string
   appliedAt: string
+  // Only the warning uses the original start. Claims use appliedAt.
+  warning?: { origin: string; cycle: string | null }
 }
 
 /**
- * Claim the fire-once marker for a scanned timer-trigger candidate — called
- * by workflow-sweep.ts ONLY after the candidate's dispatch enqueue succeeded
- * (claim-after-enqueue). The ordering is the whole point: under the old
- * claim-then-dispatch order a dispatch failure (queue down, transient error)
- * lost the trigger forever, because the claimed marker suppressed every later
- * retry. Scanning unclaimed + enqueueing first means an enqueue failure
- * leaves the marker unset, so the next tick re-scans and retries; and a
- * successful enqueue followed by a missed claim only ever means a sibling
- * tick claimed first (its enqueue hit the same deterministic BullMQ jobId and
- * was deduped — one job, one marker, no double dispatch).
- *
- * The claim's CAS re-checks the clock's `settledField` (see
- * claimSlaClockMarker): a settle landing between scan and claim keeps the
- * marker unstamped — the stamp then truthfully records that this trigger
- * never fired for the settled cycle, and a later re-arm/apply starts clean.
+ * A competing claim, settlement, pause or reapplication can win after the
+ * scan. Claim in the same transaction as the outbox event so a failed
+ * event write leaves the timer eligible for the next scan.
  */
 export async function claimSlaTimerTriggerMarker(
-  candidate: Pick<SlaTimerTriggerCandidate, 'conversationId' | 'clock' | 'dueAt' | 'appliedAt'>,
+  candidate: Omit<SlaTimerTriggerCandidate, 'conversation'>,
   marker: 'warning' | 'breach',
-  at: Date
+  at: Date,
+  executor: StampExecutor = db
 ): Promise<boolean> {
   const clock = SLA_CLOCKS.find((c) => c.clock === candidate.clock)
   if (!clock) return false
@@ -332,19 +320,40 @@ export async function claimSlaTimerTriggerMarker(
     clock,
     marker === 'warning' ? clock.warningMarkerField : clock.breachMarkerField,
     candidate.dueAt,
-    at
+    at,
+    executor,
+    marker === 'warning'
+      ? {
+          policyId: candidate.policyId,
+          // Two questions outside office hours can have the same due date.
+          ...(candidate.clock === 'next_response'
+            ? { nextResponseCycleAt: candidate.warning?.cycle ?? null }
+            : {}),
+        }
+      : {}
   )
+}
+
+// The earliest clock still eligible for a warning. The sweep adds its horizon,
+// while the parking probe needs the instant even when it is days away.
+function slaWarningDueAt(nowIso: string) {
+  const stamp = conversations.slaApplied
+  const clocks = SLA_CLOCKS.map(
+    (clock) => sql`
+    CASE WHEN (${stamp} ->> ${clock.dueField}) > ${nowIso}
+          AND (${stamp} ->> ${clock.settledField}) IS NULL
+          AND (${stamp} ->> ${clock.breachedField}) IS NULL
+          AND (${stamp} ->> ${clock.warningMarkerField}) IS NULL
+         THEN ${stamp} ->> ${clock.dueField} END`
+  )
+  return sql`LEAST(${sql.join(clocks, sql`, `)})`
 }
 
 /**
  * Scan for conversations whose unsettled clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
- * unclaimed candidate (claim-after-enqueue — see claimSlaTimerTriggerMarker;
- * the `*WarningFiredAt` marker itself is claimed by the caller post-enqueue).
- * Pause-aware the same way sweepOverdueSlaBreaches is: a currently-paused
- * clock never approaches (excluded in SQL and re-checked in JS). Already-due
- * clocks are excluded too — those are sla.breached's job below, not a warning.
- * Returns the candidates for the caller (workflow-sweep.ts) to dispatch.
+ * unclaimed candidate. Skip paused clocks and leave overdue clocks to
+ * the breach scan. The caller rechecks the clock at the time of the write.
  */
 export async function sweepApproachingSlaBreaches(
   leadMinutes: number,
@@ -354,23 +363,7 @@ export async function sweepApproachingSlaBreaches(
   const candidates: SlaTimerTriggerCandidate[] = []
   await scanSlaClockCandidates(
     at,
-    (nowIso) => sql`(
-          ((${conversations.slaApplied} ->> 'firstResponseDueAt') > ${nowIso}
-            AND (${conversations.slaApplied} ->> 'firstResponseDueAt') <= ${horizon}
-            AND (${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'firstResponseBreachedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'firstResponseWarningFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') > ${nowIso}
-            AND (${conversations.slaApplied} ->> 'nextResponseDueAt') <= ${horizon}
-            AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'nextResponseBreachedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'nextResponseWarningFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'timeToCloseDueAt') > ${nowIso}
-            AND (${conversations.slaApplied} ->> 'timeToCloseDueAt') <= ${horizon}
-            AND (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'resolutionBreachedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL)
-        )`,
+    (nowIso) => sql`${slaWarningDueAt(nowIso)} <= ${horizon}`,
     (clock, applied, dueAt) => {
       if (applied[clock.settledField] || applied[clock.breachedField]) return false
       if (applied[clock.warningMarkerField]) return false
@@ -384,6 +377,10 @@ export async function sweepApproachingSlaBreaches(
         policyId: applied.policyId,
         clock: clock.clock,
         dueAt,
+        warning: {
+          origin: warningAppliedAt(clock.clock, applied),
+          cycle: clock.clock === 'next_response' ? (applied.nextResponseCycleAt ?? null) : null,
+        },
         appliedAt: applied.appliedAt,
       })
     }
@@ -391,11 +388,35 @@ export async function sweepApproachingSlaBreaches(
   return candidates
 }
 
+function slaBreachWindow(nowIso: string, floorIso: string | ReturnType<typeof sql>) {
+  return sql`(
+    ((${conversations.slaApplied} ->> 'firstResponseDueAt') < ${nowIso}
+      AND (${conversations.slaApplied} ->> 'firstResponseDueAt') >= ${floorIso}
+      AND (${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
+      AND (${conversations.slaApplied} ->> 'firstResponseBreachTriggerFiredAt') IS NULL)
+    OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') < ${nowIso}
+      AND (${conversations.slaApplied} ->> 'nextResponseDueAt') >= ${floorIso}
+      AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL
+      AND (${conversations.slaApplied} ->> 'nextResponseBreachTriggerFiredAt') IS NULL)
+    OR ((${conversations.slaApplied} ->> 'timeToCloseDueAt') < ${nowIso}
+      AND (${conversations.slaApplied} ->> 'timeToCloseDueAt') >= ${floorIso}
+      AND (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
+      AND (${conversations.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL)
+  )`
+}
+
+export function nextSlaTriggerClock(nowIso: string, floorIso: ReturnType<typeof sql>) {
+  return sql`(
+    SELECT min(CASE WHEN ${slaBreachWindow(nowIso, floorIso)} THEN ${nowIso}
+                    ELSE ${slaWarningDueAt(nowIso)} END)
+    FROM ${conversations} WHERE ${slaClockConditions()}
+  )`
+}
+
 /**
  * Scan for conversations whose unsettled clock has passed its due date and
- * return each as an unclaimed candidate (claim-after-enqueue — see
- * claimSlaTimerTriggerMarker; the `*BreachTriggerFiredAt` marker is claimed
- * by the caller post-enqueue). The breach-trigger marker is independent of
+ * return each as an unclaimed candidate. The caller commits the marker
+ * and event together. The breach-trigger marker is independent of
  * (and in addition to) sweepOverdueSlaBreaches's own `*BreachedAt` claim
  * above: different marker field, so whichever of the per-minute reporting
  * sweep or this 5-minute trigger sweep runs first never blocks the other. No
@@ -412,20 +433,7 @@ export async function sweepSlaBreachTriggers(
   const floorIso = breachTriggerFloor(at, notBefore).toISOString()
   await scanSlaClockCandidates(
     at,
-    (nowIso) => sql`(
-          ((${conversations.slaApplied} ->> 'firstResponseDueAt') < ${nowIso}
-            AND (${conversations.slaApplied} ->> 'firstResponseDueAt') >= ${floorIso}
-            AND (${conversations.slaApplied} ->> 'firstResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'firstResponseBreachTriggerFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'nextResponseDueAt') < ${nowIso}
-            AND (${conversations.slaApplied} ->> 'nextResponseDueAt') >= ${floorIso}
-            AND (${conversations.slaApplied} ->> 'nextResponseAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'nextResponseBreachTriggerFiredAt') IS NULL)
-          OR ((${conversations.slaApplied} ->> 'timeToCloseDueAt') < ${nowIso}
-            AND (${conversations.slaApplied} ->> 'timeToCloseDueAt') >= ${floorIso}
-            AND (${conversations.slaApplied} ->> 'resolvedAt') IS NULL
-            AND (${conversations.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL)
-        )`,
+    (nowIso) => slaBreachWindow(nowIso, floorIso),
     (clock, applied, dueAt) => {
       if (applied[clock.settledField]) return false
       if (applied[clock.breachMarkerField]) return false

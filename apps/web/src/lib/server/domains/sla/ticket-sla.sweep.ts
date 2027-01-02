@@ -20,11 +20,9 @@
  *    marker and appends the sla_events row, atomically in one transaction;
  *  - sweepApproachingTicketSlaBreaches / sweepTicketSlaBreachTriggers ride
  *    workflow-sweep.ts's 5-minute sweepSlaTimerTriggers (the workflow-TRIGGER
- *    axis): they scan candidates WITHOUT claiming, and the fire-once marker
- *    is claimed by the caller only AFTER the candidate's dispatch was
- *    successfully enqueued (claim-after-enqueue — see
- *    claimTicketSlaTimerTriggerMarker's doc). Dispatch needs the ticket's
- *    linked CUSTOMER conversation, so back-office tickets are never returned
+ *    axis). The caller claims the timer and writes its event in one
+ *    transaction. A workflow run needs the ticket's linked CUSTOMER
+ *    conversation, so back-office tickets are never returned
  *    as candidates; their marker is claimed inline instead — see
  *    resolveTicketTriggerTarget.
  */
@@ -101,7 +99,7 @@ function ticketRefFromRow(row: TicketSlaSweepRow): EventTicketRef {
  */
 async function claimTicketSlaMarker(
   ticketId: TicketId,
-  appliedAt: string,
+  stamp: Pick<TicketSlaApplied, 'appliedAt' | 'policyId'>,
   markerField: keyof TicketSlaApplied,
   dueAt: string,
   at: Date,
@@ -111,12 +109,23 @@ async function claimTicketSlaMarker(
     ticketId,
     { [markerField]: at.toISOString() },
     at,
-    { appliedAt, pausedAt: null },
+    { appliedAt: stamp.appliedAt, pausedAt: null },
     {
       unsetFields: [markerField, 'resolvedAt'],
-      pinnedFields: { timeToResolveDueAt: dueAt },
+      pinnedFields: { policyId: stamp.policyId, timeToResolveDueAt: dueAt },
     },
     executor
+  )
+}
+
+/** Keep the tickets_sla_unsettled_idx predicate explicit for both the scan and the wake probe. */
+function ticketSlaClockConditions() {
+  return and(
+    isNotNull(tickets.slaApplied),
+    notTestTicket(tickets.id),
+    isNull(tickets.deletedAt),
+    sql`(${tickets.slaApplied} ->> 'pausedAt') IS NULL`,
+    sql`(${tickets.slaApplied} ->> 'resolvedAt') IS NULL`
   )
 }
 
@@ -129,7 +138,7 @@ async function claimTicketSlaMarker(
  * to `visit`. The skeleton itself never writes: claiming is each pass's own
  * choice (the reporting sweep claims + inserts atomically inside its visit;
  * the trigger sweeps leave the dispatchable candidates' claims to their
- * caller — see this module's doc for the claim-after-enqueue ordering).
+ * caller).
  *
  * The WHERE repeats the `tickets_sla_unsettled_idx` partial-index predicate
  * VERBATIM as its own top-level AND clause (migration 0212; the same
@@ -165,16 +174,8 @@ async function scanTicketSlaCandidates(
     .from(tickets)
     .where(
       and(
-        isNotNull(tickets.slaApplied),
-        notTestTicket(tickets.id),
+        ticketSlaClockConditions(),
         ticketIds ? inArray(tickets.id, ticketIds) : undefined,
-        isNull(tickets.deletedAt),
-        sql`(${tickets.slaApplied} ->> 'pausedAt') IS NULL`,
-        // Redundant given isNotNull + buildWindowSql's own settled-field arm —
-        // repeated VERBATIM as its own top-level clause, matching
-        // tickets_sla_unsettled_idx's predicate (migration 0212), so the
-        // planner proves the partial index applies via a literal match.
-        sql`${tickets.slaApplied} IS NOT NULL AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL`,
         buildWindowSql(nowIso)
       )
     )
@@ -227,7 +228,7 @@ export async function sweepOverdueTicketSlaBreaches(
       await db.transaction(async (tx) => {
         const landed = await claimTicketSlaMarker(
           row.id,
-          applied.appliedAt,
+          applied,
           'resolutionBreachedAt',
           dueAt,
           at,
@@ -256,10 +257,8 @@ export async function sweepOverdueTicketSlaBreaches(
  *  the ticket's linked CUSTOMER conversation, resolved at scan time — ALL
  *  workflow runs are conversation-context, so a ticket clock's trigger must
  *  ride the conversation the ticket is anchored to. The candidate is scanned
- *  WITHOUT its fire-once marker claimed (claim-after-enqueue — see
- *  claimTicketSlaTimerTriggerMarker), so it carries everything the
- *  post-enqueue claim's CAS re-verifies: `appliedAt` pins the stamp identity
- *  and `dueAt` pins the deadline it computed from. */
+ *  without claiming. The marker update rechecks the scanned stamp
+ *  (`appliedAt`) and the deadline (`dueAt`) before it can commit. */
 export interface TicketSlaTimerTriggerCandidate {
   conversationId: ConversationId
   conversation: EventConversationRef
@@ -327,35 +326,38 @@ async function resolveTicketTriggerTarget(
 }
 
 /**
- * Claim the fire-once marker for a scanned timer-trigger candidate — called
- * by workflow-sweep.ts ONLY after the candidate's dispatch enqueue succeeded
- * (claim-after-enqueue, mirroring the conversation side's
- * claimSlaTimerTriggerMarker — see its doc for why the order is
- * enqueue-then-claim). The claim's CAS re-checks `resolvedAt` (see
- * claimTicketSlaMarker): a settle landing between scan and claim keeps the
- * marker unstamped — the stamp then truthfully records that this trigger
- * never fired for the settled clock.
+ * A settlement, pause, reapplication or moved deadline can invalidate a
+ * scanned candidate. Pass the caller's transaction to commit the claim
+ * with the outbox event. A failed event write then rolls back both.
  */
 export async function claimTicketSlaTimerTriggerMarker(
-  candidate: Pick<TicketSlaTimerTriggerCandidate, 'ticketId' | 'dueAt' | 'appliedAt'>,
+  candidate: Pick<TicketSlaTimerTriggerCandidate, 'ticketId' | 'dueAt' | 'appliedAt' | 'policyId'>,
   marker: 'warning' | 'breach',
-  at: Date
+  at: Date,
+  executor: StampExecutor = db
 ): Promise<boolean> {
   return claimTicketSlaMarker(
     candidate.ticketId,
-    candidate.appliedAt,
+    candidate,
     marker === 'warning' ? 'resolutionWarningFiredAt' : 'resolutionBreachTriggerFiredAt',
     candidate.dueAt,
-    at
+    at,
+    executor
   )
+}
+
+function ticketSlaWarningDueAt(nowIso: string) {
+  return sql`CASE WHEN (${tickets.slaApplied} ->> 'timeToResolveDueAt') > ${nowIso}
+        AND (${tickets.slaApplied} ->> 'resolutionBreachedAt') IS NULL
+        AND (${tickets.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL
+       THEN ${tickets.slaApplied} ->> 'timeToResolveDueAt' END`
 }
 
 /**
  * Scan for tickets whose unsettled TTR clock enters the approaching-breach
  * lead window (`due - leadMinutes <= now < due`) and return each as an
- * unclaimed candidate (claim-after-enqueue — see
- * claimTicketSlaTimerTriggerMarker; the `resolutionWarningFiredAt` marker is
- * claimed by the caller post-enqueue). Pause-aware the same way
+ * unclaimed candidate. The caller commits `resolutionWarningFiredAt`
+ * with the warning event. Pause-aware the same way
  * sweepOverdueTicketSlaBreaches is. Already-due clocks are excluded — those
  * are sla.breached's job, not a warning. Returns the dispatchable candidates
  * for the caller (workflow-sweep.ts); back-office tickets are claimed inline
@@ -370,13 +372,7 @@ export async function sweepApproachingTicketSlaBreaches(
   const candidates: TicketSlaTimerTriggerCandidate[] = []
   await scanTicketSlaCandidates(
     at,
-    (nowIso) => sql`(
-          (${tickets.slaApplied} ->> 'timeToResolveDueAt') > ${nowIso}
-          AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') <= ${horizon}
-          AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionBreachedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionWarningFiredAt') IS NULL
-        )`,
+    (nowIso) => sql`${ticketSlaWarningDueAt(nowIso)} <= ${horizon}`,
     (applied, dueAt) => {
       if (applied.resolvedAt || applied.resolutionBreachedAt) return false
       if (applied.resolutionWarningFiredAt) return false
@@ -388,8 +384,8 @@ export async function sweepApproachingTicketSlaBreaches(
       if (!target) {
         // Back-office ticket: no dispatch exists to protect from loss, so the
         // fire-once marker is claimed inline (stops the re-scan) — the
-        // documented v1 limitation, unchanged by claim-after-enqueue.
-        await claimTicketSlaMarker(row.id, applied.appliedAt, 'resolutionWarningFiredAt', dueAt, at)
+        // documented limitation for tickets without a conversation.
+        await claimTicketSlaMarker(row.id, applied, 'resolutionWarningFiredAt', dueAt, at)
         return
       }
       candidates.push({
@@ -407,11 +403,27 @@ export async function sweepApproachingTicketSlaBreaches(
   return candidates
 }
 
+function ticketSlaBreachWindow(nowIso: string, floorIso: string | ReturnType<typeof sql>) {
+  return sql`(
+    (${tickets.slaApplied} ->> 'timeToResolveDueAt') < ${nowIso}
+    AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') >= ${floorIso}
+    AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
+    AND (${tickets.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL
+  )`
+}
+
+export function nextTicketSlaTriggerClock(nowIso: string, floorIso: ReturnType<typeof sql>) {
+  return sql`(
+    SELECT min(CASE WHEN ${ticketSlaBreachWindow(nowIso, floorIso)} THEN ${nowIso}
+                    ELSE ${ticketSlaWarningDueAt(nowIso)} END)
+    FROM ${tickets} WHERE ${ticketSlaClockConditions()}
+  )`
+}
+
 /**
  * Scan for tickets whose unsettled TTR clock has passed its due date and
- * return each as an unclaimed candidate (claim-after-enqueue — see
- * claimTicketSlaTimerTriggerMarker; the `resolutionBreachTriggerFiredAt`
- * marker is claimed by the caller post-enqueue). The breach-trigger marker is
+ * return each as an unclaimed candidate. The caller commits the marker
+ * with the breach event. The breach-trigger marker is
  * independent of (and in addition to) sweepOverdueTicketSlaBreaches's own
  * `resolutionBreachedAt` claim above: different marker field, so whichever of
  * the per-minute reporting sweep or this 5-minute trigger sweep runs first
@@ -431,12 +443,7 @@ export async function sweepTicketSlaBreachTriggers(
   const floorIso = breachTriggerFloor(at, notBefore).toISOString()
   await scanTicketSlaCandidates(
     at,
-    (nowIso) => sql`(
-          (${tickets.slaApplied} ->> 'timeToResolveDueAt') < ${nowIso}
-          AND (${tickets.slaApplied} ->> 'timeToResolveDueAt') >= ${floorIso}
-          AND (${tickets.slaApplied} ->> 'resolvedAt') IS NULL
-          AND (${tickets.slaApplied} ->> 'resolutionBreachTriggerFiredAt') IS NULL
-        )`,
+    (nowIso) => ticketSlaBreachWindow(nowIso, floorIso),
     (applied, dueAt) => {
       if (applied.resolvedAt) return false
       if (applied.resolutionBreachTriggerFiredAt) return false
@@ -447,13 +454,7 @@ export async function sweepTicketSlaBreachTriggers(
       if (!target) {
         // Back-office ticket: claimed inline, never dispatched — see
         // sweepApproachingTicketSlaBreaches above.
-        await claimTicketSlaMarker(
-          row.id,
-          applied.appliedAt,
-          'resolutionBreachTriggerFiredAt',
-          dueAt,
-          at
-        )
+        await claimTicketSlaMarker(row.id, applied, 'resolutionBreachTriggerFiredAt', dueAt, at)
         return
       }
       candidates.push({

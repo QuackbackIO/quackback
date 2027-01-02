@@ -58,7 +58,7 @@ export const CONVERSATION_MESSAGE_AUDIENCES = ['customers', 'team'] as const
 export interface EmailPurposeTemplate {
   /** The template, as named in ./mail-class. */
   emailType: string
-  /** For a template with several copies (the ticket email's kinds). Absent = every copy. */
+  /** For a template with several copies (the ticket email's kinds). Absent = the default copy. */
   kind?: string
   /** For a template sent to more than one audience. Absent = every audience. */
   audience?: 'customers' | 'team'
@@ -114,6 +114,13 @@ export const EMAIL_PURPOSES = [
     audience: 'team',
     mode: 'switch',
     templates: [{ emailType: 'ConversationMessageEmail', audience: 'team' }],
+  },
+  {
+    id: 'support.workflow_notification',
+    module: 'support',
+    audience: 'team',
+    mode: 'switch',
+    templates: [{ emailType: 'WorkflowNotificationEmail' }],
   },
   {
     id: 'support.note_mention',
@@ -176,6 +183,16 @@ export const EMAIL_PURPOSES = [
     audience: 'customers',
     mode: 'switch',
     templates: [{ emailType: 'ConversationMessageEmail', audience: 'customers' }],
+  },
+  {
+    id: 'support.workflow_message',
+    module: 'support',
+    audience: 'customers',
+    mode: 'switch',
+    templates: [
+      { emailType: 'ConversationMessageEmail', kind: 'workflow', audience: 'customers' },
+      { emailType: 'ConversationReplyEmail', kind: 'workflow' },
+    ],
   },
   {
     id: 'support.rating_request',
@@ -378,7 +395,10 @@ export type TicketEmailPurpose = Extract<
 
 /** The purposes the conversation message email serves (with its human reply template). */
 export type ConversationMessagePurpose =
-  'support.new_message' | 'support.team_reply' | 'support.offline_reply'
+  | 'support.new_message'
+  | 'support.team_reply'
+  | 'support.offline_reply'
+  | 'support.workflow_message'
 
 export function isEmailPurposeId(id: string): id is EmailPurposeId {
   return EMAIL_PURPOSES.some((p) => p.id === id)
@@ -432,7 +452,7 @@ export function emailPurposeFor(query: {
     (p.templates as readonly EmailPurposeTemplate[]).some(
       (t) =>
         t.emailType === query.emailType &&
-        (t.kind === undefined || t.kind === query.kind) &&
+        t.kind === query.kind &&
         (t.audience === undefined || t.audience === query.audience)
     )
   )

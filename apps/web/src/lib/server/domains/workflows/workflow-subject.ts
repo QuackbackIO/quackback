@@ -39,11 +39,16 @@ export const STATUS_PUBLISH_ACTION_TYPES: readonly string[] = [
 const STATUS_STEP_TYPES: readonly string[] = ['trigger', 'action']
 
 interface GraphLike {
-  nodes: readonly { id: string; type: string; action?: { type: string } }[]
+  nodes: readonly {
+    id: string
+    type: string
+    action?: { type: string; field?: string; value?: unknown }
+  }[]
 }
 
 export interface SubjectRulesInput {
   triggerType: string
+  triggerSettings?: Record<string, unknown>
   class: WorkflowClass
   graph: GraphLike
 }
@@ -73,11 +78,38 @@ export function subjectRuleIssue(input: SubjectRulesInput): string | null {
 
 /** The permission the author is missing for this workflow, or null. */
 export function subjectPermissionIssue(
-  input: Pick<SubjectRulesInput, 'triggerType' | 'graph'>,
+  input: Pick<SubjectRulesInput, 'triggerType' | 'graph' | 'triggerSettings'>,
   held: ReadonlySet<PermissionKey> | readonly PermissionKey[]
 ): string | null {
-  if (workflowSubject(input.triggerType) !== 'status') return null
   const has = (key: PermissionKey) => holds(held, key)
+  if (workflowSubject(input.triggerType) !== 'status') {
+    // A manual run passes no settings: it never reads the date.
+    if (input.triggerType === 'date.reached' && input.triggerSettings) {
+      const field = input.triggerSettings.dateField
+      const read =
+        typeof field === 'string' && field.startsWith('ticket_type.')
+          ? PERMISSIONS.TICKET_VIEW_ALL
+          : PERMISSIONS.CONVERSATION_VIEW_ALL
+      if (!has(read)) return `Reading this date requires the '${read}' permission.`
+    }
+    for (const { action } of input.graph.nodes) {
+      if (action?.type === 'notify_teammates' && !has(PERMISSIONS.CONVERSATION_NOTE))
+        return "Notifying teammates requires the 'conversation.note' permission."
+      if (action?.type !== 'set_field') continue
+      const write = action.field?.startsWith('ticket_type.')
+        ? PERMISSIONS.TICKET_SET_STATUS
+        : PERMISSIONS.CONVERSATION_SET_ATTRIBUTES
+      if (!has(write)) return `Setting this field requires the '${write}' permission.`
+      const value = action.value as { kind: string; field?: string }
+      if (value?.kind !== 'copy') continue
+      // A workflow reads sources across the workspace, including other teams.
+      const read = value.field?.startsWith('ticket_type.')
+        ? PERMISSIONS.TICKET_VIEW_ALL
+        : PERMISSIONS.CONVERSATION_VIEW_ALL
+      if (!has(read)) return `Copying this field requires the '${read}' permission.`
+    }
+    return null
+  }
   if (actionTypes(input.graph).some((t) => STATUS_PUBLISH_ACTION_TYPES.includes(t))) {
     return has(PERMISSIONS.STATUS_PAGE_PUBLISH)
       ? null

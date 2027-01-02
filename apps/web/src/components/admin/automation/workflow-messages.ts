@@ -1,6 +1,13 @@
 import type { MessageDescriptor } from 'react-intl'
 
 export const workflowMessages = {
+  notifyAssignee: {
+    id: 'admin.automation.graph.notifyAssignee',
+    defaultMessage: 'Assignee, else the team',
+  },
+  chooseDate: { id: 'admin.automation.graph.chooseDate', defaultMessage: 'Choose a date field' },
+  tomorrow: { id: 'admin.automation.templates.tomorrow', defaultMessage: 'Due tomorrow' },
+  overdue: { id: 'admin.automation.templates.overdue', defaultMessage: 'Overdue' },
   all: { id: 'admin.automation.workflows.editor.all', defaultMessage: 'All' },
   newName: { id: 'admin.automation.workflows.editor.newName', defaultMessage: 'Untitled workflow' },
   setLive: { id: 'admin.automation.workflows.setLive', defaultMessage: 'Set live' },
@@ -158,3 +165,42 @@ export const workflowMessages = {
     defaultMessage: 'Route chats the AI Agent hands off by topic.',
   },
 } satisfies Record<string, MessageDescriptor>
+
+export const WORKFLOW_SKIPS = {
+  'notification_skipped:limit': {
+    id: 'admin.automation.runs.event.notificationLimit',
+    defaultMessage: 'Notification limit reached',
+  },
+  'notification_skipped:empty': {
+    id: 'admin.automation.runs.event.notificationEmpty',
+    defaultMessage: 'No notifications sent',
+  },
+  'ticket_skipped:wrong_type': {
+    id: 'admin.automation.runs.event.wrongTicketType',
+    defaultMessage: 'Different ticket type',
+  },
+  'field_skipped:empty': {
+    id: 'admin.automation.runs.event.emptyField',
+    defaultMessage: 'Source field is empty',
+  },
+  'ticket_skipped:no_ticket': {
+    id: 'admin.automation.runs.event.noTicket',
+    defaultMessage: 'Skipped: this conversation has no ticket',
+  },
+  'ticket_skipped:no_conversation': {
+    id: 'admin.automation.runs.event.noConversation',
+    defaultMessage: 'Skipped: this ticket has no conversation',
+  },
+  'assignment_skipped:missing_agent': {
+    id: 'admin.automation.runs.event.missingAgent',
+    defaultMessage: 'Skipped: this teammate is no longer here',
+  },
+  'assignment_skipped:missing_team': {
+    id: 'admin.automation.runs.event.missingTeam',
+    defaultMessage: 'Skipped: this team no longer exists',
+  },
+  'status_skipped:already_posted': {
+    id: 'admin.automation.runs.event.alreadyPosted',
+    defaultMessage: 'Skipped: this update was already posted',
+  },
+} as const

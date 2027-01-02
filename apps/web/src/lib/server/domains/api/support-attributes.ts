@@ -1,6 +1,9 @@
 import type { z } from 'zod'
 import type { ConversationAttributeId, ConversationId, TicketId } from '@quackback/ids'
 import { assertConversationVisible } from '../conversation/conversation-visibility'
+import { loadPairAttributes, ticketAttributeValues } from '../tickets/pair-attributes'
+import { getTicketType } from '../tickets/ticket-type.service'
+import { setTicketFieldValue } from '../tickets/ticket-field.service'
 import { assertTicketVisible } from '../tickets/ticket.service'
 import * as attributes from '../conversation-attributes/conversation-attribute.service'
 import { setConversationAttribute } from '../conversation-attributes/set-attribute.service'
@@ -14,6 +17,7 @@ import {
   countAttributes,
   type patchAttribute,
   type setSupportValue,
+  type setTicketValueSchema,
 } from './support-attributes-contract'
 
 export { createConversationAttribute } from '../conversation-attributes/conversation-attribute.service'
@@ -53,6 +57,16 @@ async function values(
     'conversationId' in target
       ? await assertConversationVisible(target.conversationId, actor)
       : await assertTicketVisible(target.ticketId, actor)
+  if (!input && 'type' in row) {
+    const [pairs, type] = await Promise.all([
+      loadPairAttributes([row]),
+      row.ticketTypeId ? getTicketType(row.ticketTypeId) : undefined,
+    ])
+    return {
+      id: row.id,
+      ...ticketAttributeValues(row.customAttributes, pairs.get(row.id), type?.fields),
+    }
+  }
   const customAttributes = input
     ? await setConversationAttribute(target, input.key, input.value, 'teammate', actor)
     : row.customAttributes
@@ -65,4 +79,18 @@ export function ticketValues(auth: ApiAuthContext, id: string, input?: ValueInpu
   return values(auth, { ticketId: parseTypeId<TicketId>(id, 'ticket') }, input)
 }
 export const setConversationValue = conversationValues
-export const setTicketValue = ticketValues
+export async function setTicketValue(
+  auth: ApiAuthContext,
+  id: string,
+  input: z.infer<typeof setTicketValueSchema>
+) {
+  if (input.kind !== 'field') return ticketValues(auth, id, input)
+  const ticketId = parseTypeId<TicketId>(id, 'ticket')
+  const { customAttributes, fieldValues } = await setTicketFieldValue(
+    ticketId,
+    input.key,
+    input.value,
+    serviceActorFromApiAuth(auth)
+  )
+  return { id: ticketId, customAttributes, fieldValues }
+}

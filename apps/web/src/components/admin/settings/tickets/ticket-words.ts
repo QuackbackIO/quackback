@@ -43,6 +43,10 @@ export const FIELD_TYPE_LABELS = defineMessages({
   number: { id: 'admin.settings.tickets.fieldType.number', defaultMessage: 'Number' },
   select: { id: 'admin.settings.tickets.fieldType.select', defaultMessage: 'Select' },
   date: { id: 'admin.settings.tickets.fieldType.date', defaultMessage: 'Date' },
+  date_time: {
+    id: 'admin.settings.tickets.fieldType.dateTime',
+    defaultMessage: 'Date and time',
+  },
   checkbox: { id: 'admin.settings.tickets.fieldType.checkbox', defaultMessage: 'Checkbox' },
 }) satisfies Record<TicketFormFieldType, unknown>
 

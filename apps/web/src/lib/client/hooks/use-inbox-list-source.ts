@@ -8,6 +8,7 @@
  * The loader keeps its own `usesUnifiedInboxList` call (server context, no
  * hooks available there), but reads the exact same predicate this hook does.
  */
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import { useMemo } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import type { CompanyId } from '@quackback/ids'
@@ -15,7 +16,6 @@ import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import type { Channel } from '@/lib/shared/channels'
 import {
   viewFiltersToListParams,
-  type ConversationSort,
   type ConversationViewFilters,
 } from '@/lib/shared/conversation/views'
 import {
@@ -24,6 +24,7 @@ import {
   usesUnifiedInboxList,
   type InboxNavItem,
 } from '@/lib/client/conversation/inbox-scope'
+import { isDateOperator } from '@/lib/shared/conversation/date-rules'
 import { conversationInboxQueries } from '@/lib/client/queries/conversation-inbox'
 import { inboxQueries } from '@/lib/client/queries/inbox'
 import type { InboxItemDTO, InboxTriageFacet } from '@/lib/shared/inbox/items'
@@ -34,7 +35,7 @@ export interface UseInboxListSourceParams {
   priorityFilter: ConversationPriority | 'all'
   search: string
   companyId?: CompanyId
-  sort: ConversationSort
+  sort: InboxOrder
   /** The tickets-branch registry-type dropdown (Phase 4) — only applied on the
    *  Tickets-section scopes (see buildInboxListParams). */
   ticketTypeId?: string
@@ -91,6 +92,14 @@ export function useInboxListSource({
     [activeViewFilters]
   )
 
+  // Midnight moves tickets in or out of a rule counted from today, and no
+  // stream event says so.
+  const countsFromToday = activeViewFilters?.rules.some(
+    (rule) => 'operator' in rule && isDateOperator(rule.operator) && typeof rule.value === 'number'
+  )
+  // A field value can also change without a ticket event, and turns overdue at midnight.
+  const connectedInterval = countsFromToday || isFieldSort(sort) ? 5 * 60_000 : false
+
   const { data: unifiedData, isLoading: unifiedLoading } = useQuery({
     ...inboxQueries.itemList(
       buildInboxListParams(
@@ -110,7 +119,7 @@ export function useInboxListSource({
     // a dropped/reconnecting stream, so it can be slower than a live poll.
     // Skipped entirely while the stream is connected (it already keeps this
     // list current); re-arms the moment it disconnects.
-    refetchInterval: () => (streamConnected ? false : 60_000),
+    refetchInterval: () => (streamConnected ? connectedInterval : 60_000),
     placeholderData: keepPreviousData,
     enabled: useUnified && !isSaved,
   })
@@ -128,7 +137,7 @@ export function useInboxListSource({
     ),
     // Polling fallback if the stream drops; skipped while connected (same
     // reasoning as the unified query above).
-    refetchInterval: () => (streamConnected ? false : 30_000),
+    refetchInterval: () => (streamConnected ? connectedInterval : 30_000),
     placeholderData: keepPreviousData,
     // A custom view can't run until its rule set has loaded from the views
     // list — hold the query until then.
@@ -140,6 +149,7 @@ export function useInboxListSource({
     return (legacyData?.conversations ?? []).map((conversation) => ({
       kind: 'conversation' as const,
       conversation,
+      sortField: legacyData?.sortFields?.[conversation.id],
       linkedTicket: null,
       searchSnippet: legacyData?.searchSnippets?.[conversation.id] ?? null,
     }))

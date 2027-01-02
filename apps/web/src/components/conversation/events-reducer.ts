@@ -217,7 +217,7 @@ export function applyAgentThreadEvent(
         ),
       }
     case 'message_deleted':
-      if (evt.conversationId !== conversationId) return prev
+      if (!('conversationId' in evt) || evt.conversationId !== conversationId) return prev
       return { ...prev, messages: prev.messages.filter((m) => m.id !== evt.messageId) }
     case 'conversation':
       // Keep the open thread in sync with changes another agent made. The agent
@@ -235,6 +235,26 @@ export function applyAgentThreadEvent(
   }
 }
 
+// Keep the prompt answered even after removing its reply from the cache.
+// A later stream echo or send response must not put the deleted score back.
+export function markSurveyAnswered(prev: VisitorThreadCache | undefined, promptId: string) {
+  if (!prev?.messages.some((m) => m.id === promptId && m.block?.kind === 'csat')) return prev
+  return {
+    ...prev,
+    messages: prev.messages
+      .filter((m) => m.blockReply?.kind !== 'csat' || m.blockReply.inReplyToMessageId !== promptId)
+      .map((m) => (m.id === promptId ? { ...m, surveyAnswered: true as const } : m)),
+  }
+}
+
+function isRemovedRating(prev: VisitorThreadCache, message: ConversationMessageDTO) {
+  const reply = message.blockReply
+  return (
+    reply?.kind === 'csat' &&
+    prev.messages.some((m) => m.id === reply.inReplyToMessageId && m.surveyAnswered)
+  )
+}
+
 /** Apply one per-conversation stream event to the visitor thread's cache. The
  *  stream is scoped to a single conversation, so message events carry no id
  *  filter; agent-only message_updated never reaches this stream and is ignored.
@@ -247,14 +267,28 @@ export function applyVisitorThreadEvent(
   if (!prev) return prev
   switch (evt.kind) {
     case 'message':
-      if (prev.messages.some((m) => m.id === evt.message.id)) return prev
+      if (prev.messages.some((m) => m.id === evt.message.id) || isRemovedRating(prev, evt.message))
+        return prev
       return { ...prev, messages: [...prev.messages, evt.message] }
     case 'read': {
       const field = evt.side === 'visitor' ? 'visitorLastReadAt' : 'agentLastReadAt'
       return prev[field] === evt.at ? prev : { ...prev, [field]: evt.at }
     }
-    case 'message_deleted':
-      return { ...prev, messages: prev.messages.filter((m) => m.id !== evt.messageId) }
+    case 'message_deleted': {
+      const reply = prev.messages.find((m) => m.id === evt.messageId)?.blockReply
+      const next = { ...prev, messages: prev.messages.filter((m) => m.id !== evt.messageId) }
+      if (reply?.kind !== 'csat') return next
+      // A legacy thread may contain a second public answer. Keep it visible.
+      if (
+        next.messages.some(
+          (m) =>
+            m.blockReply?.kind === 'csat' &&
+            m.blockReply.inReplyToMessageId === reply.inReplyToMessageId
+        )
+      )
+        return next
+      return markSurveyAnswered(next, reply.inReplyToMessageId)
+    }
     case 'message_edited': {
       // A customer-visible body edit. A message outside the loaded page stays
       // untouched — don't append an edit as if it were a new message.
@@ -316,6 +350,7 @@ export function appendSentVisitorMessage(
       csatRating: null,
     }
   }
+  if (isRemovedRating(prev, res.message)) return prev
   return {
     ...prev,
     status: res.conversation.status,
@@ -415,17 +450,19 @@ export interface TicketThreadCache {
 /** Apply one ticket-stream event to an open ticket thread's cache. Events for
  *  other tickets (the inbox stream is multiplexed, and a ticket's own stream
  *  only ever carries its own events anyway) and any kind other than
- *  `ticket_message` / `ticket_message_updated` return prev untouched —
+ *  `ticket_message` / `ticket_message_updated` / `message_deleted` return prev untouched —
  *  `ticket_updated`/`ticket_read` have nothing in this cache to patch (see the
  *  type doc above). Ticket-parented reactions/flags don't broadcast yet (see
- *  message.actions.ts); a body edit does, and patches only the body fields so
- *  the viewer's own reaction state is kept. */
+ *  message.actions.ts). Body and delivery updates keep the viewer's own reaction state. */
 export function applyTicketThreadEvent(
   prev: TicketThreadCache | undefined,
   evt: ConversationStreamEvent,
   ticketId: TicketId
 ): TicketThreadCache | undefined {
   if (!prev) return prev
+  if (evt.kind === 'message_deleted' && 'ticketId' in evt && evt.ticketId === ticketId) {
+    return removeThreadMessage(prev, evt.messageId)
+  }
   if (evt.kind === 'ticket_message_updated') {
     if (evt.ticketId !== ticketId) return prev
     return updateThreadMessage(prev, evt.message.id, (m) => ({
@@ -434,8 +471,9 @@ export function applyTicketThreadEvent(
       contentJson: evt.message.contentJson,
       attachments: evt.message.attachments,
       editedAt: evt.message.editedAt ?? null,
+      channelDelivery: evt.message.channelDelivery ?? m.channelDelivery,
       // An edit replaces the sent text, so any pre-translation original is gone.
-      translatedFrom: null,
+      translatedFrom: evt.message.editedAt ? null : m.translatedFrom,
     }))
   }
   if (evt.kind !== 'ticket_message') return prev

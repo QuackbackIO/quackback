@@ -24,15 +24,37 @@ import {
   adminAddTicketWatcherFn,
   adminRemoveTicketWatcherFn,
 } from '@/lib/server/functions/tickets'
+import { setTicketFieldValueFn } from '@/lib/server/functions/conversation-attributes'
 import { ticketKeys } from '@/lib/client/queries/inbox'
 
 /** Seed the detail cache with the fresh ticket and refresh every list. */
 function applyTicket(queryClient: QueryClient, ticket: TicketDTO) {
-  queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket)
+  applyTicketDetail(queryClient, ticket)
   void queryClient.invalidateQueries({ queryKey: ticketKeys.lists() })
-  // The write just appended to the ticket's activity timeline; refetch it so
-  // the detail panel's Activity section reflects the change immediately.
+}
+
+/** Local writes and ticket_updated frames both refresh the open timeline. */
+export function applyTicketDetail(queryClient: QueryClient, ticket: TicketDTO) {
+  const queryKey = ticketKeys.detail(ticket.id)
+  const cached = queryClient.getQueryData<TicketDTO>(queryKey)
+  // Answers to two quick edits can arrive in the wrong order. Refetch then,
+  // because the clocks of two servers cannot settle which one is right.
+  if (cached && cached.updatedAt > ticket.updatedAt) {
+    void queryClient.invalidateQueries({ queryKey })
+  } else queryClient.setQueryData(queryKey, ticket)
   void queryClient.invalidateQueries({ queryKey: ['activity', 'ticket', ticket.id] })
+}
+
+export function useSetTicketFieldValue() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: {
+      ticketId: TicketId
+      key: string
+      value: string | number | boolean | null
+    }) => setTicketFieldValueFn({ data: vars }),
+    onSuccess: (ticket) => applyTicket(queryClient, ticket),
+  })
 }
 
 export function useSetTicketStatus() {

@@ -13,16 +13,19 @@
  * fallback, and submits carrying edited suggestions.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import type { ReactNode } from 'react'
+import type { ConversationId, TicketId } from '@quackback/ids'
+import { inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
 import type { TicketTypeDTO } from '@/lib/shared/tickets'
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   listTicketTypesFn: vi.fn(),
   linkTicketToConversationFn: vi.fn(),
+  getConversationTicketLinkFn: vi.fn(),
   suggestTicketFieldValuesFn: vi.fn(),
   toastInfo: vi.fn(),
   toastWarning: vi.fn(),
@@ -37,6 +40,9 @@ vi.mock('@/lib/client/mutations/inbox', () => ({
 }))
 vi.mock('@/lib/server/functions/ticket-types', () => ({
   listTicketTypesFn: mocks.listTicketTypesFn,
+}))
+vi.mock('@/lib/server/functions/inbox', () => ({
+  getConversationTicketLinkFn: mocks.getConversationTicketLinkFn,
 }))
 vi.mock('@/lib/server/functions/tickets', () => ({
   linkTicketToConversationFn: mocks.linkTicketToConversationFn,
@@ -143,8 +149,10 @@ const outageType: TicketTypeDTO = {
   archived: false,
 }
 
-function wrapper(messages: Record<string, string> = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function wrapper(
+  messages: Record<string, string> = {},
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) {
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>
       <IntlProvider locale="en" messages={messages}>
@@ -180,6 +188,35 @@ beforeEach(() => {
 })
 
 afterEach(cleanup)
+
+it('invalidates the created ticket and refreshes a cached empty link after linking', async () => {
+  const client = new QueryClient()
+  const conversationId = 'conversation_1' as ConversationId
+  const ticketId = 'ticket_1' as TicketId
+  const link = inboxQueries.conversationTicketLink(conversationId).queryKey
+  client.setQueryData(link, null)
+  mocks.linkTicketToConversationFn.mockImplementation(async () => {
+    mocks.getConversationTicketLinkFn.mockResolvedValue({ id: ticketId })
+    return { success: true }
+  })
+  render(
+    <CreateTicketDialog
+      open
+      onOpenChange={vi.fn()}
+      onCreated={vi.fn()}
+      conversationId={conversationId}
+      defaultTitle="Request"
+    />,
+    { wrapper: wrapper({}, client) }
+  )
+  await screen.findByText('Steps to reproduce')
+  fireEvent.click(screen.getByRole('button', { name: 'Create ticket' }))
+  const [, handlers] = mocks.mutate.mock.calls[0]
+  client.setQueryData(ticketKeys.detail(ticketId), { id: ticketId, customAttributes: {} })
+  await act(() => handlers.onSuccess({ id: ticketId }))
+  expect.soft(client.getQueryState(ticketKeys.detail(ticketId))?.isInvalidated).toBe(true)
+  expect(client.getQueryData(link)).toMatchObject({ id: ticketId })
+})
 
 it.each(['code', 'message'] as const)(
   'reads the protected test link conflict by its code only (%s) while keeping the created ticket visible',

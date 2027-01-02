@@ -44,10 +44,12 @@ import {
   type CsatInput,
   type ConversationIdInput,
 } from '@/lib/shared/schemas/conversation'
+import { CONVERSATION_SORTS, MAX_VIEW_RULES } from '@/lib/shared/conversation/views'
 import {
-  CONVERSATION_SORTS,
-  CONVERSATION_ATTRIBUTE_OPERATORS,
-} from '@/lib/shared/conversation/views'
+  conversationAttributeFilterSchema,
+  fieldSortSchema,
+  ticketFieldFilterSchema,
+} from '@/lib/shared/conversation/view-rules'
 import { officeHoursSnapshot } from '@/lib/shared/office-hours'
 import type { ConversationPresence } from '@/lib/shared/conversation/presence'
 import { realEmail } from '@/lib/shared/anonymous-email'
@@ -121,6 +123,7 @@ const listConversationsSchema = z.object({
   waitingOnly: z.boolean().optional(),
   // Inbox ordering; omitted = 'recent'. The canonical list lives in shared
   // views so the sort menu and this boundary can never drift.
+  fieldSort: fieldSortSchema.optional(),
   sort: z.enum(CONVERSATION_SORTS).optional(),
   search: z.string().max(200).optional(),
   // Filter to conversations carrying ANY of these labels.
@@ -145,22 +148,8 @@ const listConversationsSchema = z.object({
   // custom_attributes. The key isn't checked against the live registry here —
   // an unknown/archived key just matches nothing, same as any other filter on
   // an absent value; no server-side risk since every value is parameter-bound.
-  attributeFilters: z
-    .array(
-      z.object({
-        key: z.string().trim().min(1).max(100),
-        operator: z.enum(CONVERSATION_ATTRIBUTE_OPERATORS),
-        value: z
-          .union([
-            z.string().max(500),
-            z.number(),
-            z.boolean(),
-            z.array(z.string().max(200)).max(50),
-          ])
-          .optional(),
-      })
-    )
-    .optional(),
+  ticketFieldFilters: z.array(ticketFieldFilterSchema).min(1).max(MAX_VIEW_RULES).optional(),
+  attributeFilters: z.array(conversationAttributeFilterSchema).optional(),
 })
 
 const messageIdSchema = z.object({ messageId: z.string() })
@@ -309,15 +298,9 @@ export const runSendConversationMessage = createServerOnlyFn(
       // reaches this function) and ALWAYS reopen, the only viable behavior on
       // email mid-thread.
       //
-      // SF3 carve-out: a MATCHED structured reply (a post-close CSAT rating,
-      // a post-close button tap, ...) is the intended flow, not the customer
-      // reopening the thread (see conversation.lifecycle.ts's
-      // applyVisitorReopenStatus) — this gate must not reject it just
-      // because the conversation happens to be closed. The match is
-      // resolved the SAME way sendVisitorMessage itself will (below), not
-      // just "a blockReply is present on the payload": a forged/stale/
-      // unmatched one is functionally an ordinary free-text reply and must
-      // still be refused here like any other.
+      // A validated block reply, including a retried rating tap, can
+      // post to a closed chat. Use the same resolution as the send so
+      // plain text and stale replies still respect the closed-chat policy.
       if (data.conversationId) {
         const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
         const messenger = await getMessengerConfig()
@@ -335,7 +318,8 @@ export const runSendConversationMessage = createServerOnlyFn(
                     await import('@/lib/server/domains/conversation/conversation.service')
                   return resolveVisitorBlockReply(
                     data.conversationId as ConversationId,
-                    data.blockReply!
+                    data.blockReply!,
+                    data
                   )
                 })()
               : null
@@ -611,7 +595,7 @@ export const runGetMyConversation = createServerOnlyFn(async function runGetMyCo
 
   const [dto, page, linkedTicket] = await Promise.all([
     conversationToDTO(conversation, 'visitor'),
-    listMessages(conversation.id),
+    listMessages(conversation.id, { visitorSurveyState: true }),
     loadLinkedTicketForVisitor(conversation.id, ctx.principal.id),
   ])
   return {
@@ -878,6 +862,8 @@ export const runListConversationMessages = createServerOnlyFn(
       await listMessages(data.conversationId as ConversationId, {
         before: data.before,
         includeInternal: isTeam,
+        // A teammate can be a visitor in their own portal thread too.
+        visitorSurveyState: !isTeam || conversation.visitorPrincipalId === ctx.principal.id,
         linkedTicketViewer: isTeam ? actor : undefined,
       })
     // Team members get the agent-only reaction/flag/suggestion/pending-action
@@ -1105,6 +1091,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
         source: data.source,
         channel: data.channel,
         waitingOnly: data.waitingOnly,
+        fieldSort: data.fieldSort,
         sort: data.sort,
         search: data.search,
         tagIds: data.tagIds as ConversationTagId[] | undefined,
@@ -1127,6 +1114,7 @@ export const listConversationsFn = createServerFn({ method: 'GET' })
             : undefined,
         before: data.before,
         attributeFilters: data.attributeFilters,
+        ticketFieldFilters: data.ticketFieldFilters,
       },
       actor
     )

@@ -177,12 +177,21 @@ Two properties follow, and both match what the repeatable jobs did:
   restart, not three times.
 - **No duplicate on a race.** Two replicas ticking the same slot produce one row.
 
+A worker that is running but behind does not build a backlog either. A slot is
+not written while an earlier slot of the same schedule is due and has not had its
+first run: a scheduled handler works on the state it finds, so the waiting row
+does the later slot's work too. Schedules that share a queue (one per segment,
+say) are told apart by their payload, and a row waiting to retry does not hold
+the next slot back.
+
 A scheduler's first pass adopts the slot in progress rather than running it, so a
 restart does not replay one of everything. A job that sets `runOnFirstPass` runs
 that slot instead, and the dedupe key makes it a no-op when the slot already ran.
 `page-view-partitions` sets it: a parked workspace has no loop, so its partition
 window can run out while it sleeps, and the loop that wakes it must not wait for
-the next 02:30.
+the next 02:30. So does `workflow-sweep`, which sends the warning that a deadline
+is near: a workspace wakes a few minutes before one, and the next five-minute slot
+can come after it.
 
 The runner then sleeps to the next slot rather than re-asking every second — the
 schedule is deterministic, and a tick that finds nothing is pure traffic against
@@ -292,21 +301,145 @@ would become the tick interval times the workspace count.
 A workspace whose database has not yet run the job-queue migration is
 **skipped with a warning**, not crash-looped.
 
+### A worker that starts parks idle workspaces unopened
+
+When a worker starts, no workspace has a loop. It starts the loops of the
+workspaces in use and parks the idle ones as they are, without opening their
+databases. The **clock lane** (`clock-lane.ts`) then asks each parked one whether
+it has a delayed job or a deadline, and the workspace is woken in time for it.
+
+It asks one workspace at a time, in random order, with a rest of twice the last
+question, between half a second and 30 seconds, so a start does not open every
+idle database at once and a slow database slows the lane. A workspace that cannot
+answer, or takes longer than a minute, is woken. A slow answer never replaces a
+later one.
+
+The price is that work in an idle workspace that falls due before its turn waits
+for that turn, whether it was overdue at the start or came due since. With
+questions of half a second a turn is a second and a half, so 400 idle workspaces
+take about ten minutes, and longer when the database is slow. A job-wake still starts a parked loop at once, and a
+request that counts as use starts it on the next refresh pass.
+
+### Notifications that keep an idle workspace awake
+
+The per-minute SLA sweep records a breach for reporting. The five-minute
+`workflow-sweep` still owes a separate `sla.breached` event. Its deadline
+checks the same unsettled clocks and time window as the sweep, from the
+later of the first sweep and 24 hours ago. The deadline clears when the
+sweep marks the clock, it pauses or settles, or it leaves the window.
+Deleted tickets count toward neither sweep. Tickets without a customer
+conversation get a marker without an event.
+
+The same probe checks when each running clock first needs a warning.
+It subtracts the widest live workflow lead, at least 15 minutes, from
+the earliest unhandled clock. The worker wakes ahead of that instant.
+After the warning fires the workspace can park until the breach is near.
+Overdue clocks have no warning left to send.
+The deadline only controls parking. The workflow schedule still runs its
+other checks every five minutes.
+
+The `events` deadline is the earliest publication time of a changelog entry
+that requests an announcement and has no publication claim. This wakes the
+workspace for the fleet reconciler even if the delayed job is missing.
+Drafts, deleted entries, quiet publications and entries awaiting a choice
+have no announcement deadline. An announcement can keep the workspace
+awake for up to 24 hours after publication. The reconciler still tries
+older entries whenever the workspace is awake.
+
+### Draining a loop
+
+When a workspace leaves the registry or parks, the worker removes its loop
+and drains it alongside the refresh pass. Other workspaces can still wake
+on later passes. A replacement starts immediately, but its polls and
+starts by ID wait for that workspace's drains. The last drain wakes the
+replacement so a serial queue still runs one job at a time.
+
+An outstanding claim counts as work when deciding whether to park. After
+a parked loop drains, the worker checks its deadlines and pending jobs
+again to catch retries left behind since the parking probe.
+
+Shutdown waits for retired and active loops. Closing a pool stops new
+claims, including polls and starts by ID waiting for the claim lock.
+A peek spends no attempt and can finish after shutdown. The pool waits
+for claims sent to the database and drains the jobs they return. A claim spends an attempt (§2), which can be the job's
+only one.
+
+### A parked workspace is visited, not woken, for its upkeep
+
+A pooled worker parks a workspace nobody has used for a while: it has no loop, so
+nothing ticks its schedules. Some upkeep is owed all the same: last month's usage
+report (when hosted billing is configured), the background work of an upgrade
+(startup backfills and background indexes) and the page-view partition window.
+It falls due for every parked workspace at the same moment, and a loop started
+for it would start every schedule the workspace has.
+
+So the worker **visits** (`parked-visits.ts`). A visit reclaims expired leases,
+queues the upkeep under its usual dedupe keys, runs what is due on a pool of its
+own, and leaves the workspace parked.
+
+- **Upkeep queues only.** `concurrency` is counted per pool, and a loop that
+  starts during a visit has a pool of its own. A queue that depends on that count
+  for its order is therefore never run by a visit. Two pools may run the upkeep
+  queues of one workspace at once, as two worker processes may: a batch of a
+  backfill takes a lock, an index build and a report each have one row under one
+  key, and the partition job creates the days that are missing and drops those
+  past retention, which ends the same when it runs twice.
+- **One at a time.** The next visit starts after a rest of four times the last
+  one, between 30 seconds and 10 minutes, so a slow database slows the lane. The
+  refresh pass never waits for a visit.
+- **A long visit is left behind.** After 10 minutes a visit claims nothing more
+  and the lane moves on, with a warning. Its job is not cancelled and keeps its
+  `fleetConcurrency` slot. With two such visits unfinished
+  (`VISITS_LEFT_BEHIND_MAX`) the lane logs a warning and visits nobody until one
+  of them ends. No workspace has two visits at once.
+- **Scheduled work waits for a turn (§10).** When other workspaces have every
+  turn, the visit waits in line, within those 10 minutes.
+- **Once per reported month and process.** A visit that fails, or leaves upkeep
+  unfinished, is made again after an hour, and the wait doubles each time in a row
+  up to a day. Workspaces not yet visited go first, in random order.
+- **A report is owed until it is sent.** A new month is due at once, whatever
+  retry is waiting. A visit also queues again any report that failed for good,
+  whatever its month. It finds them in the queue, so a restart forgets none until they are
+  pruned (45 days). An
+  earlier month with no row is not queued: a report carries the counts of the day
+  it is sent.
+- **Settled means done.** Every monthly report's job row has succeeded, every
+  backfill and follow-up has its done marker, no background index is missing, and
+  no row of these queues is waiting. A paused queue is not asked about, which hides
+  nothing of the others.
+- **No wake for upkeep.** What the visit queues does not ring the scheduler
+  (`withWorkSignalHeld`), nor does what an upgrade job enqueues: the delayed
+  follow-up of a backfill waits for the next visit. A job any other handler
+  enqueues wakes the workspace as it always would.
+- **The clock is asked again.** A job can create a deadline (the report checks
+  plan limits) or leave other work pending. So when a visit is left behind, and
+  again when it ends, the worker asks when the workspace is next due. Work a
+  hanging job commits after the first of these waits for the second.
+  Upkeep left pending does not count, there or when the clock lane asks: the
+  visit lane comes back for it.
+- **A wake wins.** A workspace that wakes before its visit is skipped. One that
+  wakes during it gets its loop at once, and the visit claims nothing more.
+  Only upkeep queues can overlap a loop or a drain this way. None relies
+  on the order in which a single pool runs its jobs.
+- **Stopping waits.** `stopJobWorker()` starts no further visit and waits for
+  any in flight, those left behind included, as it does for running jobs.
+
 ## 8. Configuration
 
 Read from `process.env` directly rather than through the zod config, matching
 `process-role.ts`: these must work in any context, including a worker process that
 has not loaded the full application config.
 
-| Variable                   | Default | Meaning                                                                                                                                                                                 |
-| -------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JOB_POLL_INTERVAL_MS`     | 1000    | Longest an idle workspace loop sleeps. It wakes sooner for its next schedule slot or a delayed job (§5). Under pooled tenancy, a minute keeps each loop to one wake per slot            |
-| `JOB_BATCH_SIZE`           | 5       | Jobs claimed per drain pass                                                                                                                                                             |
-| `JOB_REAP_INTERVAL_MS`     | 15000   | How often expired leases are adjudicated                                                                                                                                                |
-| `JOB_PRUNE_INTERVAL_MS`    | 1 hour  | How often terminal rows past retention are dropped (a per-workspace table scan; keep it slow)                                                                                           |
-| `JOB_RETENTION_MS`         | 7 days  | How long terminal rows are kept. Must exceed any live cron slot key                                                                                                                     |
-| `QUACKBACK_DISABLED_JOBS`  | unset   | Comma list of job names to pause, e.g. `spam-retention,file-retention`. See below                                                                                                       |
-| `QUACKBACK_JOB_WORKER_URL` | unset   | Cloud web only: origin of the worker (`http://worker.railway.internal:3000`). Publisher also requires `QUACKBACK_FLEET_INTERNAL_TOKEN`. Unset, rejected, or token-missing = poll floor. |
+| Variable                       | Default | Meaning                                                                                                                                                                                 |
+| ------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JOB_POLL_INTERVAL_MS`         | 1000    | Longest an idle workspace loop sleeps. It wakes sooner for its next schedule slot or a delayed job (§5). Under pooled tenancy, a minute keeps each loop to one wake per slot            |
+| `JOB_BATCH_SIZE`               | 5       | Jobs claimed per drain pass                                                                                                                                                             |
+| `JOB_REAP_INTERVAL_MS`         | 15000   | How often expired leases are adjudicated                                                                                                                                                |
+| `JOB_PRUNE_INTERVAL_MS`        | 1 hour  | How often terminal rows past retention are dropped (a per-workspace table scan; keep it slow)                                                                                           |
+| `JOB_RETENTION_MS`             | 7 days  | How long terminal rows are kept. Must exceed any live cron slot key                                                                                                                     |
+| `JOB_MAX_SCHEDULED_WORKSPACES` | 16      | Under pooled tenancy, how many workspaces run scheduled jobs at once in one worker process (§10)                                                                                        |
+| `QUACKBACK_DISABLED_JOBS`      | unset   | Comma list of job names to pause, e.g. `spam-retention,file-retention`. See below                                                                                                       |
+| `QUACKBACK_JOB_WORKER_URL`     | unset   | Cloud web only: origin of the worker (`http://worker.railway.internal:3000`). Publisher also requires `QUACKBACK_FLEET_INTERNAL_TOKEN`. Unset, rejected, or token-missing = poll floor. |
 
 ### Pausing a job
 
@@ -317,11 +450,21 @@ path takes them (the poll or start-by-id), and they never fail because of the
 pause. Neither its rows nor its schedule's deadline keep a parked workspace
 awake or wake it. Take the name off the list and restart, and the rows run.
 
-Pausing `workflow-wait` also pauses `workflow-rating`. If a customer answers
+Pausing `workflow-dispatch` also pauses `workflow-sla-warning`,
+`workflow-assistant-turn`, `workflow-email`, `workflow-notification`,
+`workflow-ticket` and `workflow-ticket-notification`. The `assistant-handoff` queue can still route
+chats and publish events. Pause it separately to hold handoffs.
+
+Pausing `workflow-wait` also pauses `workflow-rating` and
+`workflow-ticket-wait`. If a customer answers
 while a workflow is saving its wait, the new rating job carries on from the
 saved score. Workers that predate this queue leave those jobs pending. New
 workers also read pending scores on `workflow-wait`. Pausing just
 `workflow-rating` leaves timers and older jobs on `workflow-wait` running.
+
+The three `workflow-ticket` queues hold work for tickets with no conversation.
+Workers that predate them leave those jobs pending, and so does a server that
+was rolled back. They run when a newer worker starts.
 
 Each worker start logs one `job paused` line per paused job, and a warning for
 a name that matches no job (which is ignored), so a forgotten pause shows up in
@@ -330,6 +473,71 @@ the boot log.
 **A screen that shows a job's status shows a `pending` row as "Queued", never as
 running.** A paused job's rows are `pending` with no end time; showing them as
 active would hide the pause from the person waiting on the work.
+
+### Older workflow timers
+
+On claim and retry, `workflow-wait` checks older inactivity timers without
+a saved reply count under the conversation lock. It reads `sinceAt` from
+the latest matching `events` row for this conversation and workflow in the
+week up to and including the run start. A run started by hand has no
+subject. Only replies from its own start count. The check excludes the
+millisecond of the original message because `sinceAt` loses microseconds.
+
+Public human teammate replies after `sinceAt` end either reminder. Visitor
+replies count after `sinceAt` for `customer_unresponsive` and from the run
+start for `teammate_unresponsive`. Without an event, the worker looks back
+one minute, still ignoring pre-start visitor follow-ups for teammate waits.
+The shortest rule excludes its exact one-minute boundary. Deleted replies
+count. Quiet runs save the count before continuing.
+
+When the worker puts a timer on hold, it logs the run ID and reason.
+The sweep skips held timers and reports `heldCount` and `oldestHeldAgeMs`
+in its completion log. See the
+[review commands](../../../../../../deploy/self-hosted/README.md#check-older-inactivity-reminders).
+
+### Updating web and workers
+
+Stop all old web and worker processes, including every `all` replica,
+before starting the new version. Mixing versions can cause deadlocks,
+missed handoffs and skipped SLA reminders. With separate services,
+start the new workers first, then web. If you set `JOB_MAX_CONCURRENCY`,
+[review pending jobs](../../../../../../deploy/self-hosted/README.md#check-pending-jobs-on-workers-with-a-concurrency-limit)
+before starting the workers.
+
+If migrations changed the database or the older build cannot recognise
+[held reminders](../../../../../../deploy/self-hosted/README.md#check-older-inactivity-reminders) still present,
+restore the matching backup before starting that build.
+
+For a rollback with a compatible database, stop web first. For `all`,
+stop incoming requests. Let the current workers drain until both queries
+below return no rows in every workspace. Stop all current workers and
+`all` replicas before starting the older version.
+
+Check for unfinished handoffs.
+
+```sql
+SELECT status, count(*) FROM job_queue
+WHERE queue = 'assistant-handoff' AND status IN ('pending', 'running')
+GROUP BY status;
+```
+
+Check for parked ticket reminders and batches with unfinished rules.
+A paused clock can keep a reminder waiting until the chat or ticket
+resumes. Include future jobs in the check.
+
+```sql
+SELECT queue, status, count(*) FROM job_queue
+WHERE status IN ('pending', 'running') AND (
+  (queue = 'workflow-dispatch' AND dedupe_key LIKE 'workflow-sla-warning:plan:%'
+    AND (payload #>> '{event,data,ticketId}' IS NOT NULL OR payload->'progress' ? 'remaining'))
+  OR (queue = 'workflow-sla-warning' AND dedupe_key LIKE 'workflow-sla-warning:window:%'
+    AND payload->'progress' ? 'remaining'))
+GROUP BY queue, status;
+```
+
+If the target build predates parked chat reminders, count every
+`workflow-sla-warning:plan:%` job on `workflow-dispatch` too. If it lacks
+the `workflow-sla-warning` queue, drain that entire queue.
 
 ### Worker job logs
 
@@ -464,6 +672,7 @@ went stale the moment a queue moved.
 | `status-heartbeat-sweep`          | `* * * * *`    | 1           | 3        | 60s   |
 | `monitor-registry-sync`           | —              | 1           | 9        | 60s   |
 | `status-linked-replies`           | —              | 1           | 3        | 300s  |
+| `workflow-date`                   | `* * * * *`    | 1           | 3        | 60s   |
 | `workflow-sweep`                  | `*/5 * * * *`  | 1           | 3        | 60s   |
 | `workflow-retention`              | `0 4 * * *`    | 1           | 3        | 60s   |
 | `email-log-retention`             | `0 6 * * *`    | 1           | 3        | 60s   |
@@ -506,9 +715,15 @@ went stale the moment a queue moved.
 | `assistant-website-sync-sweep`    | `5 * * * *`    | 1           | 1        | 60s   |
 | `email-imap`                      | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`               | —              | 1           | 3        | 60s   |
+| `assistant-handoff`               | —              | 8           | 5        | 60s   |
+| `workflow-notification`           | —              | 4           | 4        | 60s   |
+| `workflow-email`                  | —              | 4           | 10       | 60s   |
 | `workflow-assistant-turn`         | —              | 4           | 3        | 60s   |
 | `workflow-sla-warning`            | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |
+| `workflow-ticket`                 | —              | 1           | 3        | 60s   |
+| `workflow-ticket-wait`            | —              | 4           | 3        | 60s   |
+| `workflow-ticket-notification`    | —              | 4           | 4        | 60s   |
 | `workflow-rating`                 | —              | 1           | 3        | 60s   |
 | `import`                          | —              | 2           | 1        | 60s   |
 | `export`                          | —              | 1           | 1        | 60s   |
@@ -582,8 +797,9 @@ With a lower cap, an empty queue uses no capacity. Each poll considers all
 enabled queues with free slots, then shares the available space one job per
 queue at a time. A full poll rotates the starting queue for the next poll
 in that pool. A restart resets the order. A row skipped because the poll
-ran out of slots stays pending without using an attempt. An immediate start
-by job ID still needs capacity but does not participate in that rotation.
+ran out of slots stays pending and unlocked without using an attempt.
+An immediate start by job ID still needs capacity but does not participate
+in that rotation.
 
 **The events queue has five general slots and one for workflow hooks.**
 The five general slots keep their existing order. When all five are occupied,
@@ -608,6 +824,20 @@ returns, so a slow database defers capped work, which is the backpressure a
 heavy queue wants. Jobs over the cap stay `pending`, unclaimed, so no lease
 runs down while they wait. The cap is per process: two worker replicas allow
 twice as many.
+
+**Turns bound scheduled work as a whole.** `fleetConcurrency` bounds one queue,
+not their sum. After a pause in the database, every schedule of every workspace
+is due at once. So at most `JOB_MAX_SCHEDULED_WORKSPACES` workspaces claim from
+queues with a schedule at the same time in one process. A workspace takes a turn
+before its claim and keeps it until the last job it started from such a queue
+settles; it counts once however many jobs it runs, because its connection pool
+bounds what they can open. The others wait in line and are called as turns free
+up. A turn ends after two minutes even if its jobs still run, so a long walk or a
+handler that hangs cannot hold back every other workspace's sweeps. The limit is on starting work, so a heavy queue still sets its own `fleetConcurrency`. Queues without a schedule (`events`,
+`export`) never need a turn. A row that a request writes to a queue with a
+schedule (`segment-evaluation`, say) does. A single-workspace install has one
+loop, so the limit never applies to it. While workspaces wait, the worker logs
+`job.scheduled_work_waiting` at most once a minute.
 
 **The fleet cap rule.** Every new heavy or fleet-wide job sets `fleetConcurrency`
 (2 to 4) and `retryBackoffMs`, as `analytics` does. Heavy means it walks or
@@ -721,8 +951,7 @@ its reactions apply in event order. That is all it guarantees. The order is
 not global:
 
 - a failed job is retried with `run_at = now() + backoff`, behind later jobs;
-- two worker processes (for example during a deploy overlap) each run one job
-  at once;
+- two replicas can each run one job at once;
 - a job whose worker crashed runs again only once its lease lapses, after
   later jobs;
 - a queue drained after a rollback runs old jobs late.
@@ -738,11 +967,14 @@ relying on it:
   The stamp carries the latest cycle and records which message opened it;
   moving it past an answered cycle logs that cycle's outcome in the same
   write, once (next-response events name their cycle in `meta.cycleAt`).
-- Pauses are rebuilt from history (`domains/sla/sla.pause-history.ts`): the
-  status changes in the events log, where a span starts on entering the paused
-  state and ends on leaving it (a move within it is neither), plus a
-  conversation's customer messages, which wake a snooze. Every SLA reaction
-  first reconciles the stamp with them (`sla.pause-reconcile.ts`): the stamp
+- Conversation snoozes and wakes settle the clock in the same transaction
+  as the status change, even when a wake emits no status event. Ticket
+  pauses and older conversation pauses are rebuilt from history
+  (`domains/sla/sla.pause-history.ts`). A span starts when the status
+  enters a paused state and ends when it leaves. A change between paused
+  states keeps the same span. Customer messages also wake a snooze.
+  Every SLA reaction reconciles the stamp with that history first
+  (`sla.pause-reconcile.ts`). The stamp
   lists the spans it has excluded (`pausedSpans`) and holds the current one
   (`pausedAt`), and every ledger write is pinned to `pauseRevision`. So each
   span is excluded once, and a wake that runs after the next pause began ends
@@ -761,10 +993,20 @@ relying on it:
   writes only on the status it read.
 - The CSAT confirm acts only on the involvement the rating was given about,
   the one open when it was submitted.
-- An SLA recorder ignores an event, and the clocks ignore any message, from
-  before the stamp's current application (`appliedAt`), so a reaction that
-  runs after the SLA was applied again cannot settle, arm, pause or close the
-  new clocks.
+- SLA clocks normally ignore events before the current policy application
+  (`appliedAt`). After an AI handoff, response clocks also count messages
+  since the handoff (`responsesSince`) that were still visible when the
+  policy started. When the same policy repeats for the same handoff,
+  check questions at the latest application and teammate replies at the
+  first application. Late reactions and warnings use the same cutoffs.
+  Older records use their saved application time.
+  The first application saves the IDs of visible automated updates.
+  Repeats and late reactions exclude those same updates. An update sent
+  after the policy step can still start a response clock. If an update
+  displaced a customer question, applying the same policy at handoff
+  restores the question's deadline and its separate warning, breach
+  report and workflow notification markers. A reminder skipped while
+  the update owned the clock is not replayed.
 
 That narrows what a late, retried or replayed reaction can do; it does not
 remove it. The known remaining effects:
@@ -772,17 +1014,12 @@ remove it. The known remaining effects:
 - **An outcome of a replaced application is lost.** A reaction that runs
   after the SLA was applied again is ignored, so what it would have recorded
   against the replaced application is never logged.
-- **The sweep reads the stamp as the last reaction left it.** While a pause's
-  reactions are still queued, a deadline the pause would move can pass on the
-  stamp, and the sweep logs that breach.
-- **A customer message right after a snooze may not end it.** A snooze is
-  timed by its status event, written just after the status commits, so a
-  customer message written within milliseconds of it can read as earlier than
-  the snooze. The pause then stays open while the conversation is open, until
-  the next wake.
+- **A delayed ticket pause can affect a breach.** A ticket's pending
+  status and the reaction that pauses its clock can reach the sweep
+  at different times.
 - **Stamps from before this build.** A stamp without `pausedSpans` takes the
   completed spans in its history as already excluded, which holds when its
-  resumes ran. A pause that completes during the rollout before its own first
+  resumes ran. A pause that completes on an older build before its own first
   reaction succeeds (its pause job retried behind its wake) is taken as
   excluded too, so that span counts toward the clock once. A cycle armed without `nextResponseCycleAt` is adopted at the
   next message reaction: its opener is the latest customer message (before its
@@ -792,8 +1029,8 @@ remove it. The known remaining effects:
   breach, as the earlier build did. When none of those messages fits, the
   cycle is rebuilt from the messages instead, its deadline recomputed from
   its opener plus the spans the stamp has excluded.
-- **An older build's resume does not record its span.** During a rollout
-  overlap, a resume run by an older build shifts the deadlines without adding
+- **An older build's resume does not record its span.** A resume
+  run by an older build shifts the deadlines without adding
   the span to `pausedSpans`, so the next reconcile excludes that span a second
   time. An older build also re-arms without `nextResponseCycleAt`. After a
   rollback, both would outlive it and, after a later roll-forward, exclude
@@ -818,10 +1055,10 @@ that older build runs these reactions in-process and queues none, so there is
 no gap or double once web and worker are on the same build. The window to
 manage is web newer than the worker: the newer web queues reactions the older
 worker never runs. An operator rolling back to a build that predates these
-queues therefore reverses the rollout order:
+queues should drain them before starting the older build.
 
-1. Roll web back first. The older web reacts in-process and stops queueing;
-   the newer worker drains what the newer web queued.
+1. Stop web or, for `all`, stop incoming requests. Keep the current workers
+   running to drain the queues.
 2. Wait until this reports 0 in every workspace (`running` covers a job the
    newer worker still holds, which the reaper would otherwise return to
    `pending` after the rollback):
@@ -831,7 +1068,7 @@ SELECT count(*) FROM job_queue
 WHERE queue IN ('event-reactions', 'event-summaries') AND status IN ('pending', 'running');
 ```
 
-3. Roll the worker back.
+3. [Check handoffs and SLA reminders](#updating-web-and-workers) before rolling the workers back.
 4. Once the older worker is live and any lease it inherited has lapsed, delete
    whatever is still pending on the two queues, for example a retry scheduled
    after step 2:
@@ -859,10 +1096,6 @@ Dropping those few reactions is better than running them days later. Any
 left behind and run after a later roll-forward are subject to the remaining
 effects listed above, with days of later activity to collide with instead of
 seconds.
-
-An install that runs web and worker as one process cannot roll them back
-separately: its in-flight reaction rows are left behind at the rollback, so
-run steps 4 and 5 once the older build is up.
 
 ## 11. Running the evidence
 

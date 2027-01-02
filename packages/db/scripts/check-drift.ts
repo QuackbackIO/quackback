@@ -271,6 +271,14 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
       /^CREATE INDEX "email_log_purpose_sent_idx" ON "email_log" USING btree \("purpose","created_at"\) WHERE "purpose" IS NOT NULL AND "status" = 'sent';?$/,
   },
   {
+    // Runs on a ticket with no conversation, on workflow_runs, which can grow
+    // large. Declared in TS but built by the deferred-index-build job, never by
+    // a migration (0378 adds only the column and its foreign key).
+    reason: 'built by the deferred-index-build job (DEFERRED_INDEX_SPECS), not by a migration',
+    pattern:
+      /^CREATE INDEX "workflow_runs_ticket_idx" ON "workflow_runs" USING btree \("ticket_id"\) WHERE "ticket_id" IS NOT NULL;?$/,
+  },
+  {
     // Same empty text[] default false positive as invitation.magic_link_tokens
     // above: '{}'::text[] reads back as '{""}', so drizzle-kit always thinks the
     // default changed. Semantically identical. (apps, 0193.)

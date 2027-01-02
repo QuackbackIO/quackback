@@ -177,6 +177,17 @@ quackback tickets note "$TICKET_ID" --content "Check the latest support case." -
 
 A reply is visible to the customer. A note is for teammates. Use `tickets get` to inspect a ticket. The `tickets read` command marks it as read for the team. Find ticket status IDs with `tickets statuses`. Use `ticket-statuses` to configure them. The separate `status` group reports service health.
 
+### Set ticket fields
+
+```sh
+quackback tickets attributes "$TICKET_ID"
+quackback tickets create --title "Unable to export" --ticket-type "$TICKET_TYPE_ID" --field-values '{"severity":"High"}' --dry-run
+quackback tickets set-attribute "$TICKET_ID" --data '{"kind":"field","key":"severity","value":"Low"}' --dry-run
+quackback tickets bulk --ids "$TICKET_IDS" --action '{"type":"set_field","kind":"field","key":"severity","value":"Low"}' --dry-run
+```
+
+`ticket-types list` shows the fields of each type and the options they accept. `conversation-attributes list` shows the workspace attributes. `tickets attributes` shows the values a ticket has now. Use `"kind":"field"` for a field of the ticket's type and leave it out for a workspace attribute. A `null` value clears the field.
+
 ### Publish an existing draft
 
 Listing article drafts requires management access. Listing changelog entries requires `changelog.view_draft`. For a changelog draft, set `PUBLISH_AT` to a UTC timestamp ending in `Z`, such as `2030-01-15T08:00:00Z`. Convert local times to UTC first. Use a future time to schedule the release. A current or past time publishes it immediately.

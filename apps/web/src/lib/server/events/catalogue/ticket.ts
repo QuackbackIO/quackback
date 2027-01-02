@@ -1,4 +1,4 @@
-/** Ticket-family event declarations (WO-2). created/status_changed are workflow triggers. */
+/** Ticket-family event declarations (WO-2). created/updated/status_changed are workflow triggers. */
 import { decl } from './helpers'
 
 const S = 'support'
@@ -9,6 +9,7 @@ export const ticketCreated = decl(
   { webhook: true, workflow: true, notification: 'ticket_created' },
   S
 )
+export const ticketUpdated = decl('ticket.updated', 'ticket', { webhook: true, workflow: true }, S)
 export const ticketStatusChanged = decl(
   'ticket.status_changed',
   'ticket',

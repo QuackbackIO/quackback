@@ -6,7 +6,7 @@
  * superRefine rejects duplicate keys); a fresh field's key is derived unique
  * up front (`uniqueFieldKey`), an existing field keeps its key.
  */
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import {
   DndContext,
@@ -25,23 +25,45 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { PlusIcon, Bars3Icon, TrashIcon, PencilSquareIcon } from '@heroicons/react/24/solid'
+import {
+  ArchiveBoxIcon,
+  Bars3Icon,
+  PencilSquareIcon,
+  PlusIcon,
+  TrashIcon,
+} from '@heroicons/react/24/solid'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import type { TicketType } from '@/lib/shared/db-types'
 import type { TicketFormField } from '@/lib/shared/tickets'
+import { ticketFieldUsageFn } from '@/lib/server/functions/ticket-types'
 import { FieldDialog } from './ticket-field-dialog'
 import { FIELD_TYPE_LABELS } from './ticket-words'
 
+const ArchiveFieldDialog = lazy(
+  () => import('@/components/admin/settings/fields/archive-field-dialog')
+)
+
 export interface FieldsEditorProps {
   category: TicketType
+  /** The saved type; absent for a new one. */
+  typeId?: string
+  /** The type's saved fields, archived ones included. A saved field is
+   *  archived rather than deleted; both apply when the type is saved. */
+  originalFields?: TicketFormField[]
   fields: TicketFormField[]
   onChange: (next: TicketFormField[]) => void
 }
 
-export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) {
+export function FieldsEditor({
+  category,
+  typeId,
+  originalFields,
+  fields,
+  onChange,
+}: FieldsEditorProps) {
   // Only customer-category fields can be customer-visible; internal categories
   // force visibleToCustomer false (customers never see internal tickets).
   const intl = useIntl()
@@ -49,6 +71,10 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TicketFormField | null>(null)
   const [toDelete, setToDelete] = useState<TicketFormField | null>(null)
+  const [toArchive, setToArchive] = useState<TicketFormField | null>(null)
+  const isSaved = (field: TicketFormField) =>
+    !!typeId && !!originalFields?.some((f) => f.key === field.key)
+  const archived = originalFields?.filter((f) => !fields.some((g) => g.key === f.key)) ?? []
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -125,7 +151,8 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
                   setEditing(field)
                   setDialogOpen(true)
                 }}
-                onDelete={() => setToDelete(field)}
+                archives={isSaved(field)}
+                onRemove={() => (isSaved(field) ? setToArchive(field) : setToDelete(field))}
               />
             ))}
           </div>
@@ -141,12 +168,42 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
         </p>
       )}
 
+      {archived.map((field) => (
+        <div
+          key={field.key}
+          className="flex items-center gap-3 rounded-md border border-border/50 px-3 py-2"
+        >
+          <span className="w-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" dir="auto">
+            {field.label}
+          </span>
+          <Badge variant="subtle">
+            <FormattedMessage
+              id="admin.settings.tickets.types.archivedBadge"
+              defaultMessage="Archived"
+            />
+          </Badge>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const { archivedAt: _, ...restored } = field
+              onChange([...fields, restored])
+            }}
+          >
+            <FormattedMessage id="admin.settings.tickets.types.restore" defaultMessage="Restore" />
+          </Button>
+        </div>
+      ))}
+
       <FieldDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         field={editing}
+        originalField={(originalFields ?? fields).find((f) => f.key === editing?.key) ?? null}
         internal={internal}
-        existingKeys={fields.map((f) => f.key)}
+        existingKeys={[...fields, ...archived].map((f) => f.key)}
         onSubmit={saveField}
       />
 
@@ -179,6 +236,36 @@ export function FieldsEditor({ category, fields, onChange }: FieldsEditorProps) 
           setToDelete(null)
         }}
       />
+
+      {toArchive && typeId && (
+        <Suspense fallback={null}>
+          <ArchiveFieldDialog
+            field={`${typeId}.${toArchive.key}`}
+            loadUsage={() => ticketFieldUsageFn({ data: { id: typeId, key: toArchive.key } })}
+            title={intl.formatMessage(
+              {
+                id: 'admin.settings.tickets.fields.archiveTitle',
+                defaultMessage: 'Archive "{label}"?',
+              },
+              { label: toArchive.label }
+            )}
+            description={intl.formatMessage({
+              id: 'admin.settings.tickets.fields.archiveDescription',
+              defaultMessage:
+                'The field leaves this type’s forms when you save the type. Answers are kept, and you can restore it at any time.',
+            })}
+            confirmLabel={intl.formatMessage({
+              id: 'admin.settings.tickets.fields.archive',
+              defaultMessage: 'Archive field',
+            })}
+            onClose={() => setToArchive(null)}
+            onConfirm={() => {
+              removeField(toArchive)
+              setToArchive(null)
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }
@@ -202,10 +289,12 @@ interface FieldRowProps {
   internal: boolean
   onToggleVisible: (visible: boolean) => void
   onEdit: () => void
-  onDelete: () => void
+  /** The field is saved, so removing it archives it. */
+  archives: boolean
+  onRemove: () => void
 }
 
-function FieldRow({ field, internal, onToggleVisible, onEdit, onDelete }: FieldRowProps) {
+function FieldRow({ field, internal, onToggleVisible, onEdit, archives, onRemove }: FieldRowProps) {
   const intl = useIntl()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: field.key,
@@ -285,13 +374,24 @@ function FieldRow({ field, internal, onToggleVisible, onEdit, onDelete }: FieldR
         variant="ghost"
         size="icon"
         className="h-7 w-7 text-muted-foreground opacity-0 group-hover/field:opacity-100 hover:text-destructive"
-        onClick={onDelete}
-        title={intl.formatMessage({
-          id: 'admin.settings.tickets.fields.delete',
-          defaultMessage: 'Delete field',
-        })}
+        onClick={onRemove}
+        title={
+          archives
+            ? intl.formatMessage({
+                id: 'admin.settings.tickets.fields.archive',
+                defaultMessage: 'Archive field',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.tickets.fields.delete',
+                defaultMessage: 'Delete field',
+              })
+        }
       >
-        <TrashIcon className="h-3.5 w-3.5" />
+        {archives ? (
+          <ArchiveBoxIcon className="h-3.5 w-3.5" />
+        ) : (
+          <TrashIcon className="h-3.5 w-3.5" />
+        )}
       </Button>
     </div>
   )

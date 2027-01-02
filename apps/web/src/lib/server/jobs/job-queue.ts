@@ -72,7 +72,7 @@
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { sql, type SQL } from 'drizzle-orm'
-import { generateId } from '@quackback/ids'
+import { generateId, type TypeId } from '@quackback/ids'
 import { db } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { logger } from '@/lib/server/logger'
@@ -120,13 +120,20 @@ export function isMissingJobQueue(err: unknown): boolean {
  * so a paused job never wakes a parked workspace or an idle loop.
  */
 function notPausedClause(): SQL {
-  const paused = pausedQueues()
-  if (paused.length === 0) return sql``
-  // ARRAY[...] with one parameter each: drizzle spreads a JS array into a list.
-  return sql` AND queue <> ALL(ARRAY[${sql.join(
-    paused.map((queue) => sql`${queue}`),
+  return notInClause(pausedQueues())
+}
+
+function notInClause(queues: readonly string[]): SQL {
+  if (queues.length === 0) return sql``
+  return sql` AND queue <> ALL(${textArray(queues)})`
+}
+
+/** ARRAY[...] with one parameter each: drizzle spreads a JS array into a list. */
+function textArray(values: readonly string[]): SQL {
+  return sql`ARRAY[${sql.join(
+    values.map((value) => sql`${value}`),
     sql`, `
-  )}]::text[])`
+  )}]::text[]`
 }
 
 /**
@@ -144,10 +151,15 @@ function notPausedClause(): SQL {
  * as a past timestamp rather than as null, and the caller treats that as "wake
  * immediately" — the fail-safe direction, since the alternative is a due job
  * that nobody is coming back for.
+ *
+ * `exceptQueues` leaves out queues whose rows the caller comes back for itself.
  */
-export async function earliestPendingJobAt(): Promise<Date | null> {
+export async function earliestPendingJobAt(
+  exceptQueues: readonly string[] = []
+): Promise<Date | null> {
   const result = await db.execute(sql`
-    SELECT min(run_at) AS run_at FROM job_queue WHERE status = 'pending'${notPausedClause()}
+    SELECT min(run_at) AS run_at FROM job_queue
+    WHERE status = 'pending'${notInClause([...pausedQueues(), ...exceptQueues])}
   `)
   const rows = getExecuteRows<{ run_at: Date | string | null }>(result)
   const value = rows[0]?.run_at ?? null
@@ -174,8 +186,35 @@ export async function nextPendingJobAt(): Promise<Date | null> {
   return value === null ? null : asDate(value)
 }
 
+/** Does any of `queues` hold a row that has not finished? Paused queues do not count. */
+export async function hasUnfinishedJobs(queues: readonly string[]): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM job_queue
+      WHERE status IN ('pending', 'running')
+        AND queue = ANY(${textArray(queues)})${notPausedClause()}
+    ) AS unfinished
+  `)
+  return getExecuteRows<{ unfinished: boolean }>(result)[0]?.unfinished === true
+}
+
+/** The status of each row of `queue` whose dedupe key matches the regular expression. */
+export async function jobStatusesByKey(
+  queue: string,
+  keyPattern: string
+): Promise<Map<string, string>> {
+  const result = await db.execute(sql`
+    SELECT dedupe_key, status FROM job_queue
+    WHERE queue = ${queue} AND dedupe_key ~ ${keyPattern}
+  `)
+  const rows = getExecuteRows<{ dedupe_key: string; status: string }>(result)
+  return new Map(rows.map((row) => [row.dedupe_key, row.status]))
+}
+
 export interface EnqueueJobInput {
   queue: string
+  /** Preallocated when the producer needs to record the original job's identity. */
+  jobId?: TypeId<'job'>
   payload?: Record<string, unknown>
   /**
    * Idempotency handle, unique per queue across every status. A second enqueue
@@ -191,6 +230,19 @@ export interface EnqueueJobInput {
    * this; a retry would double-import a customer's data.
    */
   maxAttempts?: number
+  /**
+   * For a schedule's slots: write nothing while an earlier slot of the same
+   * schedule is still waiting for its first run.
+   *
+   * A scheduled handler works on the state it finds when it runs, so a second
+   * waiting row would repeat the first one's work. Without this, a queue that
+   * falls behind its cron gains a row per slot and takes that whole backlog to
+   * recover. Slots of one schedule are the rows whose payload differs only in
+   * `scheduledFor`, so schedules that share a queue never hold each other back.
+   * A row that has run once and waits to retry does not count: its backoff can
+   * be much longer than the gap between slots.
+   */
+  skipWhileSlotWaits?: boolean
   /**
    * Caller's transaction (or any drizzle executor). When set, the INSERT
    * participates in that transaction: a rollback leaves no job row, and this
@@ -215,7 +267,10 @@ export type JobSqlExecutor = {
 
 export interface EnqueueJobResult {
   jobId: string
-  /** False when `dedupeKey` already existed, so nothing was written. */
+  /**
+   * False when nothing was written: `dedupeKey` already existed, or
+   * `skipWhileSlotWaits` found an earlier slot waiting.
+   */
   inserted: boolean
 }
 
@@ -319,24 +374,36 @@ function asDate(value: Date | string): Date {
  * workspace's scope, at which point you are writing into its own database.
  */
 export async function enqueueJob(input: EnqueueJobInput): Promise<EnqueueJobResult> {
-  const jobId = generateId('job')
+  const jobId = input.jobId ?? generateId('job')
   const maxAttempts = input.maxAttempts ?? 1
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error(`maxAttempts must be an integer >= 1, received ${String(input.maxAttempts)}`)
   }
 
   const executor = input.executor ?? db
+  const payload = sql`${JSON.stringify(input.payload ?? {})}::jsonb`
+  const unlessSlotWaits = input.skipWhileSlotWaits
+    ? sql`WHERE NOT EXISTS (
+        SELECT 1 FROM job_queue AS waiting
+        WHERE waiting.queue = ${input.queue}
+          AND waiting.status = 'pending'
+          AND waiting.run_at <= now()
+          AND waiting.attempts = 0
+          AND waiting.payload ? 'scheduledFor'
+          AND waiting.payload - 'scheduledFor' = ${payload} - 'scheduledFor'
+      )`
+    : sql``
   const result = await executor.execute(sql`
     INSERT INTO job_queue (job_id, queue, dedupe_key, workspace_key, payload, run_at, max_attempts)
-    VALUES (
-      ${jobId},
-      ${input.queue},
-      ${input.dedupeKey ?? null},
-      ${currentWorkspaceKey()},
-      ${JSON.stringify(input.payload ?? {})}::jsonb,
-      ${input.runAt ? input.runAt.toISOString() : sql`now()`},
-      ${maxAttempts}
-    )
+    SELECT
+      ${jobId}::text,
+      ${input.queue}::text,
+      ${input.dedupeKey ?? null}::text,
+      ${currentWorkspaceKey()}::text,
+      ${payload},
+      ${input.runAt ? sql`${input.runAt.toISOString()}::timestamptz` : sql`now()`},
+      ${maxAttempts}::int
+    ${unlessSlotWaits}
     ON CONFLICT (queue, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
     RETURNING job_id
   `)
@@ -409,7 +476,7 @@ export async function enqueueJobs(
       throw new Error(`maxAttempts must be an integer >= 1, received ${String(input.maxAttempts)}`)
     }
     return {
-      job_id: generateId('job'),
+      job_id: input.jobId ?? generateId('job'),
       queue: input.queue,
       dedupe_key: input.dedupeKey ?? null,
       payload: input.payload ?? {},
@@ -450,7 +517,7 @@ export interface CancelJobOpts {
    * Only free a spent row (`succeeded` / `failed`). Pending and running stay,
    * which is what a coalescing enqueue wants: in-flight work is one job.
    */
-  terminalOnly?: boolean
+  terminalOnly?: boolean | 'failed'
 }
 
 /**
@@ -466,7 +533,8 @@ export interface CancelJobOpts {
  * silent behaviour change.
  *
  * `terminalOnly` narrows that: only spent rows go, so a later enqueue can
- * reuse the key after success without cancelling an in-flight job.
+ * reuse the key after success without cancelling an in-flight job. `'failed'`
+ * narrows it further, to a row that failed for good.
  *
  * Returns how many rows were removed.
  */
@@ -481,7 +549,7 @@ export async function cancelJob(
         DELETE FROM job_queue
         WHERE queue = ${queue}
           AND dedupe_key = ${dedupeKey}
-          AND status IN ('succeeded', 'failed')
+          AND status = ANY(${textArray(opts.terminalOnly === 'failed' ? ['failed'] : ['succeeded', 'failed'])})
         RETURNING id
       `)
     : await executor.execute(sql`
@@ -725,6 +793,19 @@ async function terminate(job: ClaimedJob, reason: string): Promise<void> {
  */
 export async function heartbeatJob(job: ClaimedJob, leaseMs: number): Promise<boolean> {
   const result = await db.execute(leaseHeartbeatSql(TABLE, job, leaseMs))
+  return getExecuteRows(result).length > 0
+}
+
+// Only a live lease on a retryable job can give back its claim.
+export async function rescheduleJob(job: ClaimedJob, runAt: Date): Promise<boolean> {
+  const result = await db.execute(sql`
+    UPDATE job_queue
+    SET status = 'pending', run_at = ${runAt.toISOString()}, attempts = attempts - 1,
+        lease_token = NULL, locked_until = NULL, locked_by = NULL, updated_at = now()
+    WHERE id = ${job.id} AND status = 'running' AND lease_token = ${job.leaseToken}
+      AND max_attempts > 1
+    RETURNING id
+  `)
   return getExecuteRows(result).length > 0
 }
 

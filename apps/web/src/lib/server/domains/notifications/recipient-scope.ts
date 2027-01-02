@@ -33,6 +33,7 @@ import {
   principal,
   teamMembers,
   tickets,
+  type Transaction,
 } from '@/lib/server/db'
 import type { ConversationId, PrincipalId, TeamId, TicketId } from '@quackback/ids'
 import { permissionsForPrincipals } from '@/lib/server/policy/permissions'
@@ -70,23 +71,26 @@ export interface TeammateView {
 
 const idOf = (c: Candidate): PrincipalId => (typeof c === 'string' ? c : c.id)
 
-async function readPeople(candidates: readonly Candidate[]) {
+async function readPeople(candidates: readonly Candidate[], executor: Transaction | typeof db) {
   const known = candidates.filter((c) => typeof c !== 'string')
   const unknown = candidates.filter((c): c is PrincipalId => typeof c === 'string')
   const read =
     unknown.length === 0
       ? []
-      : await db
+      : await executor
           .select({ id: principal.id, type: principal.type, role: principal.role })
           .from(principal)
           .where(inArray(principal.id, unknown))
   return [...known, ...read]
 }
 
-async function readFacts(item: ScopedItemRef): Promise<ScopedItemRef['facts'] | null> {
+async function readFacts(
+  item: ScopedItemRef,
+  executor: Transaction | typeof db
+): Promise<ScopedItemRef['facts'] | null> {
   if (item.facts) return item.facts
   if (item.kind === 'conversation') {
-    const [row] = await db
+    const [row] = await executor
       .select({
         // The owner as the inbox reads it: a removed teammate is no owner.
         assigneePrincipalId: currentOwnerSql(conversations.assignedAgentPrincipalId),
@@ -97,7 +101,7 @@ async function readFacts(item: ScopedItemRef): Promise<ScopedItemRef['facts'] | 
       .limit(1)
     return row ?? null
   }
-  const [row] = await db
+  const [row] = await executor
     .select({
       assigneePrincipalId: tickets.assigneePrincipalId,
       assigneeTeamId: tickets.assigneeTeamId,
@@ -137,21 +141,22 @@ interface Judged {
 async function judge(
   item: ScopedItemRef,
   candidates: readonly Candidate[],
-  needFacts: boolean
+  needFacts: boolean,
+  executor: Transaction | typeof db = db
 ): Promise<Judged> {
   const view: TeammateView = { visible: new Set(), hidden: new Set() }
   if (candidates.length === 0) return { view, facts: null }
 
   const seen = new Set<PrincipalId>()
   const teammates: Array<{ id: PrincipalId; role: Role }> = []
-  for (const p of await readPeople(candidates)) {
+  for (const p of await readPeople(candidates, executor)) {
     if (seen.has(p.id) || p.type !== 'user' || !isTeamMember(p.role)) continue
     seen.add(p.id)
     teammates.push({ id: p.id, role: p.role as Role })
   }
   if (teammates.length === 0 && !needFacts) return { view, facts: null }
 
-  const facts = await readFacts(item)
+  const facts = await readFacts(item, executor)
   if (!facts) {
     for (const p of teammates) view.hidden.add(p.id)
     return { view, facts: null }
@@ -161,9 +166,9 @@ async function judge(
   // The item's one team is the only membership the scope rule can ever need.
   const itemTeam = itemTeamOf(facts)
   const [permissionsById, onItemTeam] = await Promise.all([
-    permissionsForPrincipals(teammates),
+    permissionsForPrincipals(teammates, executor),
     itemTeam
-      ? db
+      ? executor
           .select({ principalId: teamMembers.principalId })
           .from(teamMembers)
           .where(
@@ -200,9 +205,10 @@ async function judge(
  */
 export async function teammateView(
   item: ScopedItemRef,
-  candidates: readonly Candidate[]
+  candidates: readonly Candidate[],
+  tx?: Transaction
 ): Promise<TeammateView> {
-  return (await judge(item, candidates, false)).view
+  return (await judge(item, candidates, false, tx)).view
 }
 
 /** Whether `facts` say the ticket is a live customer ticket, whose requester owns it. */

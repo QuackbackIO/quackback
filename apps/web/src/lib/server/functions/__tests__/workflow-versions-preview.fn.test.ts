@@ -215,6 +215,7 @@ describe('restoreWorkflowVersionFn', () => {
     expect(hoisted.updateWorkflow).toHaveBeenCalledWith(
       'workflow_1',
       {
+        checkSubject: expect.any(Function),
         name: 'Route billing',
         triggerType: 'conversation.created',
         triggerSettings: {},

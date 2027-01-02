@@ -15,6 +15,41 @@ describe('writable tickets/conversations/moderation OpenAPI contract', () => {
     }
   })
 
+  it('documents fixed and relative workspace date inputs', () => {
+    for (const path of ['/inbox-views', '/workflows']) {
+      expect(paths[path]?.post?.description).toContain('in_next_days')
+      expect(paths[path]?.post?.description).toContain('YYYY-MM-DD')
+    }
+    for (const path of [
+      '/tickets/{ticketId}/attributes',
+      '/conversations/{conversationId}/attributes',
+    ]) {
+      expect(paths[path]?.patch?.description).toContain('YYYY-MM-DD')
+    }
+  })
+
+  it('documents separate field answers on the ticket attribute endpoint', () => {
+    const path = paths['/tickets/{ticketId}/attributes']
+    expect(path?.patch?.requestBody).toHaveProperty([
+      'content',
+      'application/json',
+      'schema',
+      'properties',
+      'kind',
+    ])
+    for (const operation of [path?.get, path?.patch]) {
+      expect(operation?.responses?.[200]).toHaveProperty([
+        'content',
+        'application/json',
+        'schema',
+        'properties',
+        'data',
+        'properties',
+        'fieldValues',
+      ])
+    }
+  })
+
   it('registers the conversation write routes; tags carries post + delete', () => {
     for (const action of ['reply', 'note', 'status', 'assign', 'priority', 'read']) {
       expect(paths[`/conversations/{conversationId}/${action}`]).toHaveProperty('post')

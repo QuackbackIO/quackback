@@ -46,6 +46,7 @@ const SUPPORT_TOOLS: Record<string, ToolScope | ToolScope[]> = {
   list_tickets: 'read:chat',
   get_ticket: 'read:chat',
   create_ticket: 'write:chat',
+  set_ticket_field: 'write:chat',
   reply_to_ticket: 'write:chat',
   add_ticket_note: 'write:chat',
   link_ticket: 'write:chat',

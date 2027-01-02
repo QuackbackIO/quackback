@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { isDateOperator } from '../date-rules'
 import {
-  conversationViewFiltersSchema,
   viewFiltersToListParams,
   viewHasTicketRules,
   viewFiltersToInboxParams,
@@ -11,9 +11,14 @@ import {
   CONVERSATION_SORTS,
   TERMLESS_CONVERSATION_SORTS,
   DEFAULT_CONVERSATION_SORT,
-  CONVERSATION_ATTRIBUTE_OPERATORS,
+  CONVERSATION_VIEW_RULE_FIELDS,
   type ConversationViewFilters,
 } from '../views'
+import {
+  conversationViewFiltersSchema,
+  conversationViewRuleSchema,
+  CONVERSATION_ATTRIBUTE_OPERATORS,
+} from '@/lib/shared/conversation/view-rules'
 
 describe('conversationViewFiltersSchema', () => {
   it('accepts a valid rule set', () => {
@@ -82,7 +87,9 @@ describe('conversationViewFiltersSchema', () => {
           ? ['opt_a', 'opt_b']
           : operator === 'is_set' || operator === 'is_empty'
             ? undefined
-            : 'opt_a'
+            : isDateOperator(operator)
+              ? 7
+              : 'opt_a'
       const r = conversationViewFiltersSchema.safeParse({
         rules: [{ field: 'attribute', key: 'issue_type', operator, value }],
       })
@@ -232,12 +239,67 @@ describe('viewHasTicketRules', () => {
 })
 
 describe('viewFiltersToInboxParams', () => {
-  it('maps ticket_status_category onto the unified facet vocabulary', () => {
+  it('translates every saved rule field, collecting tags and retaining all attribute rules', () => {
+    const field = {
+      ticketTypeId: 'ticket_type_01j123456789abcdefghjkmnpq',
+      key: 'size',
+      operator: 'gt',
+      value: 4,
+    } as const
+    const filters: ConversationViewFilters = {
+      rules: [
+        { field: 'ticket_field', ...field },
+        { field: 'kind', value: 'ticket' },
+        { field: 'ticket_type', value: 'tracker' },
+        { field: 'ticket_status_category', value: 'pending' },
+        { field: 'ticket_stage', value: 'in_progress' },
+        { field: 'status', value: 'open' },
+        { field: 'priority', value: 'urgent' },
+        { field: 'assignee', value: 'me' },
+        { field: 'team', value: 'team_1' },
+        { field: 'tag', value: 'first' },
+        { field: 'tag', value: 'second' },
+        { field: 'source', value: 'email' },
+        { field: 'waiting', value: true },
+        { field: 'attribute', key: 'size', operator: 'gt', value: 3 },
+        { field: 'attribute', key: 'size', operator: 'is_set' },
+      ],
+    }
+    const covered = new Set(filters.rules.map((rule) => rule.field))
+    expect(covered).toEqual(
+      new Set([...CONVERSATION_VIEW_RULE_FIELDS, 'attribute', 'ticket_field'])
+    )
+    expect(covered).toEqual(
+      new Set(conversationViewRuleSchema.options.map((rule) => rule.shape.field.value))
+    )
+    expect(viewFiltersToInboxParams(filters)).toEqual({
+      kinds: ['ticket'],
+      ticketType: 'tracker',
+      ticketStatusCategory: 'pending',
+      ticketStage: 'in_progress',
+      facet: 'open',
+      priority: 'urgent',
+      assignee: 'me',
+      teamId: 'team_1',
+      tagIds: ['first', 'second'],
+      source: 'email',
+      waitingOnly: true,
+      ticketFieldFilters: [field],
+      attributeFilters: [
+        { key: 'size', operator: 'gt', value: 3 },
+        { key: 'size', operator: 'is_set' },
+      ],
+    })
+  })
+
+  it('filters the paired ticket category independently of the conversation facet', () => {
     const result = viewFiltersToInboxParams({
       rules: [{ field: 'ticket_status_category', value: 'pending' }],
     })
-    expect(result.kinds).toEqual(['ticket'])
-    expect(result.facet).toBe('waiting')
+    expect(result.kinds).toEqual(['conversation', 'ticket'])
+    expect(result.linkedPairsOnly).toBe(true)
+    expect(result.ticketStatusCategory).toBe('pending')
+    expect(result.facet).toBe('all')
     expect(result.ticketType).toBeUndefined()
     expect(result.ticketStage).toBeUndefined()
   })
@@ -283,14 +345,15 @@ describe('viewFiltersToInboxParams', () => {
     expect(result.facet).toBe('waiting')
   })
 
-  it('a later kind rule overrides the ticket-only default', () => {
+  it('includes pairs for customer tickets with an explicit ticket kind', () => {
     const result = viewFiltersToInboxParams({
       rules: [
         { field: 'ticket_type', value: 'customer' },
         { field: 'kind', value: 'ticket' },
       ],
     })
-    expect(result.kinds).toEqual(['ticket'])
+    expect(result.kinds).toEqual(['conversation', 'ticket'])
+    expect(result.linkedPairsOnly).toBe(true)
   })
 })
 
@@ -339,4 +402,23 @@ describe('isConversationSort', () => {
     expect(isConversationSort(undefined)).toBe(false)
     expect(isConversationSort(3)).toBe(false)
   })
+})
+
+it('routes a ticket field alone to the unified list and rejects incomplete or multi-select rules', () => {
+  const rule = {
+    field: 'ticket_field',
+    ticketTypeId: 'ticket_type_01j123456789abcdefghjkmnpq',
+    key: 'browser',
+    operator: 'eq',
+    value: 'Oak',
+  } as const
+  expect(viewHasTicketRules({ rules: [rule] })).toBe(true)
+  expect(conversationViewRuleSchema.safeParse(rule).success).toBe(true)
+  for (const invalid of [
+    { operator: 'includes_any', value: ['Oak'] },
+    { operator: 'eq', value: undefined },
+    { operator: 'before', value: '2024-02-30' },
+  ]) {
+    expect.soft(conversationViewRuleSchema.safeParse({ ...rule, ...invalid }).success).toBe(false)
+  }
 })

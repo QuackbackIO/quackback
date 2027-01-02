@@ -98,7 +98,11 @@ export const TicketSchema = z.object({
     description:
       "When a teammate first replied to the customer: the first public reply after the customer's first message, on the ticket or its conversation. Replies from the AI agent, workflows, workspace API keys and personal API keys made before the workspace upgraded to this rule do not count; a reply sent with a newer personal API key counts as its creator's. Null until then, and always null on back-office and tracker tickets.",
   }),
-  dueAt: NullableTimestampSchema.meta({ description: 'SLA due time, null if no policy applies' }),
+  dueAt: NullableTimestampSchema.meta({
+    deprecated: true,
+    description:
+      'Deprecated. Not an SLA time, and nothing sets it. Use `sla.timeToResolveDueAt`, or a date field in `fieldValues`.',
+  }),
   resolvedAt: NullableTimestampSchema.meta({
     description: 'When the ticket entered a closed status, null while open',
   }),
@@ -111,6 +115,11 @@ export const TicketSchema = z.object({
   reopenedCount: z
     .number()
     .meta({ description: 'How many times the ticket has reopened', example: 0 }),
+  fieldValues: z.record(z.string(), z.unknown()).meta({
+    description:
+      "Answers to the ticket type's fields, by key. Workspace attributes are on /tickets/{ticketId}/attributes.",
+    example: { severity: 'High' },
+  }),
 })
 
 // A single image/file attachment ref on a ticket message.

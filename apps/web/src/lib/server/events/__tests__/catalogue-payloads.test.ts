@@ -95,3 +95,24 @@ describe('catalogue payloads (WO-5)', () => {
     expect(() => def.payload.parse(withExtra)).not.toThrow()
   })
 })
+
+it('ticket.updated requires a ticket category and at least one change', () => {
+  const schema = getEventDefinition('ticket.updated')!.payload
+  const ticket = { id: 'ticket_x', number: 1, type: 'customer', ticketTypeId: null }
+  const changedBy = { source: 'customer', principalId: 'principal_x' }
+  const changes = {
+    'workspace.tier': {
+      source: 'workspace',
+      key: 'tier',
+      type: 'text',
+      label: 'Tier',
+      from: null,
+      to: 'High',
+    },
+  }
+  expect(schema.safeParse({ ticket, changedBy, changes }).success).toBe(true)
+  expect(
+    schema.safeParse({ ticket: { ...ticket, type: 'unknown' }, changedBy, changes }).success
+  ).toBe(false)
+  expect(schema.safeParse({ ticket, changedBy, changes: {} }).success).toBe(false)
+})

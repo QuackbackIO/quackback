@@ -1,3 +1,4 @@
+import { workspaceDay } from '@/lib/shared/office-hours'
 import { extractEmailAddress, splitRecipients } from '@/lib/shared/email-recipients'
 import { matchInboundAddress } from '@/lib/shared/workflows/inbound-address'
 import type { WorkflowRecipientDTO } from '@/lib/server/functions/channel-accounts'
@@ -15,17 +16,22 @@ import {
   treeToGraph,
   pathNeedsSetup,
   conditionNeedsSetup,
+  type EntityLabels,
   type ConditionField,
   type GraphCondition,
   type TreeStep,
   type WorkflowTree,
 } from '../workflow-graph'
+import { writtenMoment } from '@/lib/shared/moment'
+import { fieldTicketTypes } from '@/lib/shared/workflows/fields'
+import { ticketSkip, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
+import { missingAssignment } from './step-content'
 import type { TriggerSettingsDraft } from './use-workflow-builder'
 
 export type Example = Partial<Record<ConditionField, string>>
 export type Target = { id: string; key: string }
 export type SampleResult = {
-  trace: WorkflowVisit[]
+  trace: (WorkflowVisit & { skipReason?: WorkflowSkipReason })[]
   status: 'filtered' | 'incomplete' | 'waiting' | 'completed' | 'halted'
   missed?: boolean
   filter?: GraphCondition | 'channels' | 'sendWindow'
@@ -53,7 +59,8 @@ export function initialSample(
   settings: TriggerSettingsDraft,
   target?: Target,
   triggerType = 'conversation.created',
-  recipients: WorkflowRecipientDTO[] = []
+  recipients: WorkflowRecipientDTO[] = [],
+  timezone = 'UTC'
 ): Example {
   const sample: Example = { 'conversation.channel': settings.channels[0] ?? 'email' }
   function include(c: GraphCondition) {
@@ -74,6 +81,12 @@ export function initialSample(
   }
   const scan = (steps: TreeStep[]) => {
     for (const step of steps) {
+      if (
+        step.kind === 'action' &&
+        step.action.type === 'set_field' &&
+        fieldTicketTypes(step.action).length
+      )
+        sample['ticket.type'] ??= ''
       if (step.kind === 'condition') include(step.condition)
       if (step.kind === 'branch') step.paths.forEach((p) => include(p.condition))
       stepPaths(step)?.forEach((path) => scan(path.steps))
@@ -106,7 +119,7 @@ export function initialSample(
       // fallback is unreachable the receipt will show which rule won.
       const earlier = step.paths.slice(0, index)
       const reachesFallback = (example: Example) => {
-        const ctx = sampleContext(triggerType, example)
+        const ctx = sampleContext(triggerType, example, timezone)
         return (
           !failedFilter(settings, ctx) && earlier.every((p) => !evaluateCondition(p.condition, ctx))
         )
@@ -170,7 +183,13 @@ export function matchSampleRecipient(
   return { ...row, header: toNames.includes(row.address) ? 'to' : 'cc' }
 }
 
-export function sampleContext(triggerType: string, values: Example): ConditionContext {
+export function sampleContext(
+  triggerType: string,
+  values: Example,
+  timezone = 'UTC',
+  at = new Date(),
+  moments: readonly string[] = []
+): ConditionContext {
   const attrs = (prefix: string) =>
     Object.fromEntries(
       Object.entries(values)
@@ -206,7 +225,21 @@ export function sampleContext(triggerType: string, values: Example): ConditionCo
       attributes: attrs('person.attr.'),
     },
     company: { attributes: attrs('company.attr.') },
-    ticket: { typeId: values['ticket.type'] || null },
+    ticket:
+      triggerType.startsWith('ticket.') || values['ticket.type']
+        ? { typeId: values['ticket.type'] || null }
+        : null,
+    ...(triggerType === 'ticket.updated' && {
+      ticketNewValue: values['ticket.new_value'] || null,
+    }),
+    today: workspaceDay(timezone, at),
+    // As in a live run, a value that is no moment has no day.
+    momentDays: Object.fromEntries(
+      moments.map((key) => {
+        const moment = writtenMoment(values[`conversation.attr.${key}`])
+        return [key, moment ? workspaceDay(timezone, new Date(moment)) : '']
+      })
+    ),
     officeHours: values.office_hours !== 'false',
     csatRating: values['csat.rating'] ? Number(values['csat.rating']) : null,
     message: carriesMessage
@@ -222,7 +255,8 @@ function failedFilter(
   settings: TriggerSettingsDraft,
   ctx: ConditionContext
 ): SampleResult['filter'] {
-  if (settings.channels.length && !settings.channels.includes(ctx.conversation.channel))
+  const { channel } = ctx.conversation
+  if (settings.channels.length && !(channel && settings.channels.includes(channel)))
     return 'channels'
   if (
     (settings.sendWindow === 'inside_office_hours' && !ctx.officeHours) ||
@@ -243,18 +277,28 @@ export function runSample(
   settings: TriggerSettingsDraft,
   ctx: ConditionContext,
   issues: ReadonlyMap<string, unknown>,
-  target?: Target
+  target?: Target,
+  labels: EntityLabels = {}
 ): SampleResult {
   if (issues.has('trigger-audience') || !tree.steps.length)
     return { trace: [], status: 'incomplete' }
   const filter = failedFilter(settings, ctx)
   if (filter) return { trace: [], status: 'filtered', filter }
-  const trace: WorkflowVisit[] = []
+  const trace: SampleResult['trace'] = []
+  let ticket = ctx.ticket
   // Client graph ids are plain strings. The walker never opens database entities.
   const result = walkWorkflow(treeToGraph(tree) as WorkflowGraph, ctx, undefined, trace)
   for (const [index, visit] of trace.entries()) {
-    if (!issues.has(visit.nodeId)) continue
     const step = findStepById(tree, visit.nodeId)?.step
+    if (!issues.has(visit.nodeId)) {
+      if (step?.kind === 'action') {
+        const skip = ticketSkip(step.action, ticket) ?? missingAssignment(step.action, labels)
+        if (skip) visit.skipReason = skip
+        if (step.action.type === 'convert_to_ticket')
+          ticket ??= { typeId: step.action.ticketTypeId || labels.defaultTicketTypeId || null }
+      }
+      continue
+    }
     if (step?.kind === 'branch') {
       const matched = step.paths.findIndex((p) => p.key === visit.branchKey)
       const incomplete = step.paths.findIndex(pathNeedsSetup)

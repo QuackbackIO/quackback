@@ -155,6 +155,8 @@ import {
   ticketConversations,
   tickets,
   ticketStatuses,
+  workflowRuns,
+  workflows,
 } from '@/lib/server/db'
 import {
   listConversationsFn,
@@ -233,6 +235,50 @@ describe('conversation server functions check visibility (real DB, rolled back)'
   // outlives this test's transaction.
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('refreshes a deleted survey for the visitor even if they are a teammate', async () => {
+    const w = await seedWorld()
+    const c = await w.conversation(w.teamX)
+    const [prompt] = await testDb
+      .insert(conversationMessages)
+      .values({
+        conversationId: c.id,
+        senderType: 'agent',
+        principalId: w.teammate,
+        content: 'Rate the conversation',
+        metadata: {
+          block: {
+            v: 1,
+            runId: 'r',
+            nodeId: 'q',
+            waiting: true,
+            kind: 'csat',
+            allowTypingInterrupt: false,
+            commentPrompt: 'Why?',
+          },
+        },
+      })
+      .returning()
+    await testDb.insert(conversationMessages).values({
+      conversationId: c.id,
+      principalId: w.visitor,
+      senderType: 'visitor',
+      content: 'Removed answer',
+      deletedAt: new Date(),
+      metadata: { blockReply: { kind: 'csat', inReplyToMessageId: prompt.id, rating: 3 } },
+    })
+    const read = () => listConversationMessagesFn({ data: { conversationId: c.id } })
+    expect((await read()).messages.find((m) => m.id === prompt.id)).not.toHaveProperty(
+      'surveyAnswered'
+    )
+    await testDb
+      .update(conversations)
+      .set({ visitorPrincipalId: w.teammate })
+      .where(eq(conversations.id, c.id))
+    const own = await read()
+    expect(own.messages.find((m) => m.id === prompt.id)?.surveyAnswered).toBe(true)
+    expect(JSON.stringify(own.messages)).not.toContain('Removed answer')
+  })
 
   /**
    * Each entry: the call, and the NotFound shape it answers for a hidden
@@ -689,6 +735,49 @@ describe('conversation server functions check visibility (real DB, rolled back)'
   })
 
   describe('workflows', () => {
+    it('checks copy access even on a path the manual run would not take', async () => {
+      const w = await seedWorld()
+      const { id: conversationId } = await w.conversation(w.teamX)
+      const action = {
+        type: 'set_field',
+        field: 'workspace.summary',
+        value: { kind: 'copy', field: `ticket_type.${createId('ticket_type')}.details` },
+      }
+      const [{ id: workflowId }] = await testDb
+        .insert(workflows)
+        .values({
+          name: 'Copy details',
+          class: 'background',
+          status: 'live',
+          triggerType: 'conversation.created',
+          graph: {
+            nodes: [
+              { id: 'start', type: 'trigger' },
+              {
+                id: 'gate',
+                type: 'condition',
+                condition: { field: 'conversation.channel', op: 'eq', value: 'email' },
+              },
+              { id: 'copy', type: 'action', action },
+            ],
+            edges: [
+              { from: 'start', to: 'gate' },
+              { from: 'gate', to: 'copy' },
+            ],
+          },
+        })
+        .returning()
+      await expect(
+        runWorkflowManuallyFn({ data: { workflowId, conversationId } })
+      ).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringContaining(PERMISSIONS.TICKET_VIEW_ALL),
+      })
+      expect(
+        await testDb.select().from(workflowRuns).where(eq(workflowRuns.workflowId, workflowId))
+      ).toHaveLength(0)
+    })
+
     it('a manual run and a preview on a hidden conversation are NotFound', async () => {
       const w = await seedWorld()
       const hidden = await w.conversation(w.teamY)

@@ -11,7 +11,7 @@ import {
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
 import { TicketStatusSchema } from './tickets'
-import { ticketFormSchema } from '@/lib/shared/tickets'
+import { ticketFormFieldSchema } from '@/lib/shared/ticket-form'
 const notFound = {
   description: 'Ticket type not found',
   schema: NotFoundErrorSchema.extend({
@@ -19,6 +19,9 @@ const notFound = {
   }),
 }
 
+const field = ticketFormFieldSchema.safeExtend({
+  optionAliases: z.record(z.string(), z.string()).optional(),
+})
 const kind = z.object({
   id,
   name: z.string(),
@@ -26,7 +29,12 @@ const kind = z.object({
   category: z.string(),
   icon: z.string().nullable(),
   color: z.string(),
-  fields: ticketFormSchema,
+  fields: z.array(field),
+  archivedFields: z.array(field.safeExtend({ archivedAt: z.string() })).optional(),
+  pausedWorkflowIds: z
+    .array(id)
+    .optional()
+    .describe('Workflows an archived field paused, or still paused after a restore.'),
   isDefault: z.boolean(),
   position: z.number(),
   intakeVisible: z.boolean(),
@@ -47,7 +55,7 @@ resource('/ticket-types/{ticketTypeId}', 'Tickets', {
   patch: {
     summary: 'Change the name, category or form of a ticket type',
     description:
-      'Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.',
+      'Send the updated options and optional optionRenames on each changed select field. Each rename gives the previous name in from and the new name in to. Without a rename, missing options are removed. A field you leave out is archived: its answers are kept and live workflows that use it are paused. To bring it back, send it again with restore set to true. Paused workflows stay paused. Requires write:chat and ticket.manage_types. Repeating only the current default or category leaves the type unchanged. A move returns 403 if tickets use the type or it is the category default. For a type in use, create a new type instead. Before moving a default, set another default in the same category. If another edit changed the default (409), reload the types and try again.',
     body: editTicketType,
     notFound,
     data: kind,

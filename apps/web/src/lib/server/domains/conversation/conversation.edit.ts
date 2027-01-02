@@ -119,7 +119,7 @@ function bodyUnchanged(
  * events, so an edit shown there needs its own push: to the message's ticket,
  * or to the customer ticket paired with its conversation.
  */
-async function publishTicketThreadEdit(message: ConversationMessage): Promise<void> {
+export async function publishTicketThreadEdit(message: ConversationMessage): Promise<void> {
   let ticketId = message.ticketId
   if (!ticketId && message.conversationId) {
     const { resolvePairTicketIdForConversation } =
@@ -224,9 +224,9 @@ async function applyEdit(
   const now = new Date()
   const metadata = withoutTranslatedFrom(message.metadata ?? null)
   const updated = await db.transaction(async (tx) => {
-    if (message.conversationId && !message.isInternal) {
-      await lockConversationForPreview(tx, message.conversationId)
-    }
+    // Deleting a message locks the conversation, then the message. Take them
+    // in the same order here, or the two can deadlock.
+    if (message.conversationId) await lockConversationForPreview(tx, message.conversationId)
     const [row] = await tx
       .update(conversationMessages)
       .set({

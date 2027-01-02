@@ -31,7 +31,12 @@ const WorkflowRunsSheet = lazy(() =>
 
 export function WorkflowBuilder({ workflowId }: { workflowId: string }) {
   const intl = useIntl()
-  const { data: workflow, isLoading } = useQuery(workflowDetailQuery(workflowId))
+  const {
+    data: workflow,
+    isLoading,
+    isFetching,
+    isError,
+  } = useQuery(workflowDetailQuery(workflowId))
 
   if (isLoading) {
     return (
@@ -63,7 +68,9 @@ export function WorkflowBuilder({ workflowId }: { workflowId: string }) {
   }
 
   return (
-    <WorkflowEntitiesProvider>
+    <WorkflowEntitiesProvider
+      missingAssignmentIds={isFetching || isError ? undefined : workflow.missingAssignmentIds}
+    >
       <WorkflowBuilderShell key={workflow.id} workflow={workflow} />
     </WorkflowEntitiesProvider>
   )
@@ -156,6 +163,7 @@ function WorkflowBuilderShell({ workflow }: { workflow: WorkflowDTO }) {
       ) : (
         <>
           <InspectorPanel
+            officeTimezone={b.officeTimezone}
             key={
               selection?.kind === 'node'
                 ? JSON.stringify([selection.id, selection.pathKey])

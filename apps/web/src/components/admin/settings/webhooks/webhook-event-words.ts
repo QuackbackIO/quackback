@@ -194,6 +194,10 @@ const LABELS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.ticketCreated.label',
     defaultMessage: 'Ticket Created',
   },
+  'ticket.updated': {
+    id: 'admin.settings.developers.webhookEvents.ticketUpdated.label',
+    defaultMessage: 'Ticket updated',
+  },
   'ticket.status_changed': {
     id: 'admin.settings.developers.webhookEvents.ticketStatusChanged.label',
     defaultMessage: 'Ticket Status Changed',

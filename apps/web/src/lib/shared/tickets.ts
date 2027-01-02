@@ -1,17 +1,18 @@
 /**
  * Client-safe ticket helpers (support platform §4.2): the reference formatter,
  * the requester-facing stage labels, the status-category labels, and the
- * per-type custom-form field shape + its validation schema.
+ * per-type custom-form field shape. Every page loads this file, so the form
+ * validation lives apart in `ticket-form.ts`.
  *
  * No server/db imports — the admin settings UI, the customer New-Ticket form,
  * and the DTO builder all import from here, so it must stay bundleable into the
  * client. Persistence lives in the server-only
- * `domains/settings/settings.tickets.ts` family, which parses against the same
- * schema defined here.
+ * `domains/settings/settings.tickets.ts` family, which parses against the
+ * schema in `ticket-form.ts`.
  */
-import { z } from 'zod'
 import { isValidTypeId, type TicketTypeId } from '@quackback/ids'
 import type { TicketType, TicketStage, TicketStatusCategory } from '@/lib/shared/db-types'
+import { writtenMoment } from '@/lib/shared/moment'
 
 /**
  * Whether a failed ticket-to-conversation link was refused because one side is
@@ -97,6 +98,7 @@ export const TICKET_FORM_FIELD_TYPES = [
   'number',
   'select',
   'date',
+  'date_time',
   'checkbox',
 ] as const
 export type TicketFormFieldType = (typeof TICKET_FORM_FIELD_TYPES)[number]
@@ -114,42 +116,34 @@ export interface TicketFormField {
   visibleToCustomer: boolean
   order: number
   options?: string[]
+  optionAliases?: Record<string, string>
+  /** Set by the server. The key stays reserved and saved answers are kept. */
+  archivedAt?: string
 }
 
-/**
- * Validation for one intake-form field. The single source both the client editor
- * (inline validation) and the server write path parse against, so the two never
- * drift. A `select` field must define at least one option.
- */
-export const ticketFormFieldSchema = z
-  .object({
-    key: z
-      .string()
-      .min(1)
-      .max(64)
-      .regex(/^[a-z0-9_]+$/, 'Key must be lowercase letters, digits, and underscores'),
-    label: z.string().trim().min(1).max(120),
-    type: z.enum(TICKET_FORM_FIELD_TYPES),
-    required: z.boolean(),
-    visibleToCustomer: z.boolean(),
-    order: z.number().int(),
-    options: z.array(z.string().trim().min(1)).optional(),
-  })
-  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, {
-    message: 'A select field must define at least one option',
-    path: ['options'],
-  })
+/** The fields a ticket type still asks for, filters by and lets people edit. */
+export function liveTicketFields(fields: TicketFormField[]): TicketFormField[] {
+  return fields.filter((field) => !field.archivedAt)
+}
 
-/** A full intake form: an ordered field list rejecting duplicate keys. */
-export const ticketFormSchema = z.array(ticketFormFieldSchema).superRefine((fields, ctx) => {
-  const seen = new Set<string>()
-  for (const f of fields) {
-    if (seen.has(f.key)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Duplicate field key '${f.key}'` })
-    }
-    seen.add(f.key)
-  }
-})
+export function ticketDefinition(field: TicketFormField) {
+  return {
+    fieldType: field.type === 'long_text' ? 'text' : field.type,
+    options: field.options?.map((label) => ({ id: label, label })) ?? null,
+  } as const
+}
+
+export function ticketOptionName(field: TicketFormField, name: string): string {
+  const aliases = field.optionAliases
+  if (
+    field.type !== 'select' ||
+    field.options?.includes(name) ||
+    !aliases ||
+    !Object.hasOwn(aliases, name)
+  )
+    return name
+  return aliases[name]!
+}
 
 /**
  * The wire shape of a `ticket_types` registry row (convergence Phase 4 —
@@ -167,6 +161,10 @@ export interface TicketTypeDTO {
   icon: string | null
   color: string
   fields: TicketFormField[]
+  /** Fields that can be restored. Absent when there are none. */
+  archivedFields?: TicketFormField[]
+  /** On a write: live workflows it paused, or paused ones that use a restored field. */
+  pausedWorkflowIds?: string[]
   isDefault: boolean
   position: number
   /** Whether the type appears in the customer-category intake picker
@@ -219,16 +217,16 @@ export interface TicketIntakeError {
  * `opts.includeInternal` on the AGENT path (the create dialog fills every field
  * of the chosen type, including customer-hidden ones). Per-type rules: a
  * required field must be present and non-empty; `select` must be one of its
- * `options`; `number` must be finite; `date` must be an ISO date; `checkbox`
- * must be a boolean. Coerces to the field's canonical stored type.
+ * `options`; `number` must be finite; `date` must be an ISO date; `date_time`
+ * must be an ISO time with its zone; `checkbox` must be a boolean. Coerces to the field's canonical stored type.
  */
 export function validateTicketIntakeValues(
   form: TicketFormField[],
   values: Record<string, unknown>,
-  opts?: { includeInternal?: boolean }
+  opts?: { includeInternal?: boolean; edit?: boolean }
 ): { ok: true; values: Record<string, unknown> } | { ok: false; errors: TicketIntakeError[] } {
   const errors: TicketIntakeError[] = []
-  const cleaned: Record<string, unknown> = {}
+  const cleaned: Record<string, unknown> = opts?.edit ? Object.create(null) : {}
 
   for (const field of form) {
     if (!field.visibleToCustomer && !opts?.includeInternal) continue
@@ -237,16 +235,20 @@ export function validateTicketIntakeValues(
       raw === undefined || raw === null || (typeof raw === 'string' && raw.trim().length === 0)
 
     if (missing) {
-      if (field.required && field.type !== 'checkbox') {
-        errors.push({ key: field.key, message: `${field.label} is required` })
-      }
-      // A required checkbox means "must be checked" — handled in its case below.
-      if (field.type !== 'checkbox') continue
+      // Creation defaults an omitted checkbox to false. Clearing an existing
+      // answer removes the key, just like every other optional field.
+      if (!opts?.edit && field.type === 'checkbox' && !field.required) cleaned[field.key] = false
+      if (field.required) errors.push({ key: field.key, message: `${field.label} is required` })
+      continue
     }
 
     switch (field.type) {
       case 'text':
       case 'long_text': {
+        if (opts?.edit && typeof raw !== 'string') {
+          errors.push({ key: field.key, message: `${field.label} must be text` })
+          break
+        }
         const str = typeof raw === 'string' ? raw : String(raw ?? '')
         if (str.length > TICKET_INTAKE_TEXT_MAX_LENGTH) {
           errors.push({
@@ -270,8 +272,8 @@ export function validateTicketIntakeValues(
         break
       }
       case 'select': {
-        const str = typeof raw === 'string' ? raw : String(raw ?? '')
-        if (!(field.options ?? []).includes(str)) {
+        const str = ticketOptionName(field, typeof raw === 'string' ? raw : String(raw ?? ''))
+        if ((opts?.edit && typeof raw !== 'string') || !(field.options ?? []).includes(str)) {
           errors.push({ key: field.key, message: `${field.label} is not a valid option` })
           break
         }
@@ -299,7 +301,21 @@ export function validateTicketIntakeValues(
         cleaned[field.key] = str
         break
       }
+      case 'date_time': {
+        const moment = writtenMoment(raw)
+        if (moment) cleaned[field.key] = moment
+        else
+          errors.push({
+            key: field.key,
+            message: `${field.label} must be a valid date and time with a time zone`,
+          })
+        break
+      }
       case 'checkbox': {
+        if (opts?.edit && typeof raw !== 'boolean') {
+          errors.push({ key: field.key, message: `${field.label} must be true or false` })
+          break
+        }
         const bool = raw === true || raw === 'true'
         if (field.required && !bool) {
           errors.push({ key: field.key, message: `${field.label} is required` })

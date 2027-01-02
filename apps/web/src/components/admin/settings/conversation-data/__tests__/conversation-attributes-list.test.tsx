@@ -60,6 +60,7 @@ const hoisted = vi.hoisted(() => ({
   createConversationAttributeFn: vi.fn(),
   updateConversationAttributeFn: vi.fn(),
   archiveConversationAttributeFn: vi.fn(),
+  conversationAttributeUsageFn: vi.fn(),
   restoreConversationAttributeFn: vi.fn(),
   previewAttributeDetectionFn: vi.fn(),
   draftAttributeDescriptionsFn: vi.fn(),
@@ -71,6 +72,7 @@ vi.mock('@/lib/server/functions/conversation-attributes', () => ({
   createConversationAttributeFn: hoisted.createConversationAttributeFn,
   updateConversationAttributeFn: hoisted.updateConversationAttributeFn,
   archiveConversationAttributeFn: hoisted.archiveConversationAttributeFn,
+  conversationAttributeUsageFn: hoisted.conversationAttributeUsageFn,
   restoreConversationAttributeFn: hoisted.restoreConversationAttributeFn,
   previewAttributeDetectionFn: hoisted.previewAttributeDetectionFn,
   draftAttributeDescriptionsFn: hoisted.draftAttributeDescriptionsFn,
@@ -236,16 +238,53 @@ describe('ConversationAttributesList', () => {
   it('archives only after the confirmation dialog', async () => {
     hoisted.listConversationAttributesFn.mockResolvedValue(FIXTURE_ATTRIBUTES)
     hoisted.archiveConversationAttributeFn.mockResolvedValue({})
+    const usage = Promise.withResolvers<object>()
+    hoisted.conversationAttributeUsageFn.mockReturnValue(usage.promise)
     const user = userEvent.setup()
     renderWithClient(<ConversationAttributesList />)
     await screen.findByText('Issue type')
     await user.click(screen.getByRole('button', { name: 'Actions for Issue type' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
     expect(hoisted.archiveConversationAttributeFn).not.toHaveBeenCalled()
-    await user.click(await screen.findByRole('button', { name: 'Archive attribute' }))
+    // Not before the dialog can say what the archive changes.
+    expect(await screen.findByRole('button', { name: 'Archive attribute' })).toBeDisabled()
+    usage.resolve({
+      views: ['Due soon'],
+      hiddenViews: 2,
+      workflows: [{ name: 'Chase', live: true }],
+      hiddenWorkflows: 0,
+      live: 1,
+    })
+    expect(await screen.findByText('Due soon')).toBeInTheDocument()
+    expect(screen.getByText('2 not visible to you')).toBeInTheDocument()
+    expect(screen.getByText('Chase')).toBeInTheDocument()
+    expect(screen.getByText('1 live workflow will be paused')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Archive attribute' }))
     expect(hoisted.archiveConversationAttributeFn).toHaveBeenCalledWith({
       data: { id: 'conversation_attribute_1' },
     })
+  })
+
+  it('holds the archive back when the usage cannot be read, and retries', async () => {
+    hoisted.listConversationAttributesFn.mockResolvedValue(FIXTURE_ATTRIBUTES)
+    hoisted.conversationAttributeUsageFn.mockRejectedValueOnce(new Error('offline'))
+    hoisted.conversationAttributeUsageFn.mockResolvedValue({
+      views: [],
+      hiddenViews: 0,
+      workflows: [],
+      hiddenWorkflows: 0,
+      live: 0,
+    })
+    const user = userEvent.setup()
+    renderWithClient(<ConversationAttributesList />)
+    await user.click(await screen.findByRole('button', { name: 'Actions for Issue type' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getByRole('button', { name: 'Archive attribute' })).toBeDisabled()
+    await user.click(retry)
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Archive attribute' })).toBeEnabled()
+    )
   })
 
   it('shows the empty state with a New attribute action when there are none', async () => {

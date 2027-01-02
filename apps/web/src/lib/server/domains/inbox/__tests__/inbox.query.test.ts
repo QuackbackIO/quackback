@@ -47,6 +47,7 @@ import { createTicket, setTicketStatus } from '@/lib/server/domains/tickets/tick
 import {
   conversations,
   tickets,
+  ticketTypes,
   ticketStatuses,
   ticketConversations,
   principal,
@@ -294,7 +295,14 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
       await seedStatuses()
       const visitor = await seedVisitor()
       const conversationId = await seedConversation(visitor)
-      const linkedTicket = await createTicket({ type: 'customer', title: 'Linked' }, writeActor())
+      const [type] = await testDb
+        .insert(ticketTypes)
+        .values({ name: 'Request', slug: createId('ticket_type'), category: 'customer' })
+        .returning()
+      const linkedTicket = await createTicket(
+        { ticketTypeId: type.id, title: 'Linked' },
+        writeActor()
+      )
       await linkTicketToConversation(linkedTicket.id, conversationId)
 
       const page = await listInboxItems(serviceActor(), { facet: 'all', limit: 20 })
@@ -311,6 +319,7 @@ describe.skipIf(!fixture.available)('inbox.query (real DB, rolled back)', () => 
         title: linkedTicket.title,
         statusName: linkedTicket.status.name,
         statusCategory: linkedTicket.status.category,
+        ticketTypeId: type.id,
       })
 
       // The ticket's OWN row must not also appear.

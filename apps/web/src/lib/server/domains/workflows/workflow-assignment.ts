@@ -1,12 +1,21 @@
-import type { PrincipalId, TeamId, WorkflowId } from '@quackback/ids'
-import { db, type Workflow, type WorkflowRun } from '@/lib/server/db'
+import { isTypeId, type PrincipalId, type TeamId, type WorkflowId } from '@quackback/ids'
+import {
+  db,
+  inArray,
+  isNull,
+  and,
+  principal,
+  teams,
+  type Workflow,
+  type WorkflowRun,
+} from '@/lib/server/db'
 import type { ConditionContext } from '@/lib/shared/workflows/condition.evaluator'
 import type { WalkResult, WorkflowGraph } from '@/lib/shared/workflows/graph'
-import type { WorkflowAction, ActionResult } from './action.executor'
+import type { WorkflowAction } from './action.executor'
 import { MAX_WAIT_SECONDS } from './workflow.schemas'
+import { removedTeammate } from '../principals/inbox-assignment'
 import { finishAction } from './workflow-checkpoint'
 import type { DispatchProgress } from './workflow-dispatch-progress'
-import { logRunEvent } from './workflow-run-events'
 
 export type Owners = { team: TeamId | null; agent: PrincipalId | null }
 export type Winners = Partial<Record<keyof Owners, WorkflowId>>
@@ -61,6 +70,46 @@ export function assignmentField(action: WorkflowAction) {
   return null
 }
 
+// Only validate stored IDs. Draft placeholders and malformed references
+// are not evidence that a teammate or team was removed.
+export async function missingAssignmentIds(nodes: WorkflowGraph['nodes']) {
+  const agents = new Set<PrincipalId>()
+  const groups = new Set<TeamId>()
+  for (const node of nodes) {
+    if (node?.type !== 'action') continue
+    const action = node.action
+    if (action?.type === 'notify_teammates') {
+      if (action.teamId && isTypeId(action.teamId, 'team')) groups.add(action.teamId)
+      for (const id of action.principalIds ?? []) if (isTypeId(id, 'principal')) agents.add(id)
+    }
+    if (action?.type === 'assign_agent' && isTypeId(action.principalId, 'principal'))
+      agents.add(action.principalId)
+    if (action?.type === 'assign_team' && isTypeId(action.teamId, 'team')) groups.add(action.teamId)
+  }
+  const [people, active] = await Promise.all([
+    agents.size
+      ? db
+          .select({
+            id: principal.id,
+            type: principal.type,
+            role: principal.role,
+            blockedAt: principal.blockedAt,
+          })
+          .from(principal)
+          .where(inArray(principal.id, [...agents]))
+      : [],
+    groups.size
+      ? db
+          .select({ id: teams.id })
+          .from(teams)
+          .where(and(inArray(teams.id, [...groups]), isNull(teams.deletedAt)))
+      : [],
+  ])
+  for (const person of people) if (!removedTeammate(person)) agents.delete(person.id)
+  for (const team of active) groups.delete(team.id)
+  return [...agents, ...groups]
+}
+
 /**
  * Order only contenders for this event. Start their runs in priority order
  * so crash recovery can use the same order from the job's receipt. Tags,
@@ -104,32 +153,21 @@ export class AssignmentOrder {
 export type AssignmentTurn = ReturnType<AssignmentOrder['reserve']>
 
 /** The assignment service returns only the fields this step actually owns.
- * Keep the job's winner, timeline reason and next action in one commit. */
+ * Keep the job's winner and next action in one commit. */
 export async function finishAssignment(
   run: WorkflowRun,
   index: number,
   order: AssignmentOrder | undefined,
   prior: Owners | undefined,
-  result: Partial<Owners> | undefined,
-  skipReason: NonNullable<ActionResult['assignmentSkipped']> | `priority:${WorkflowId}` = 'newer'
+  result: Partial<Owners>
 ) {
-  const owners = prior && result && { ...prior, ...result }
+  const owners = prior && { ...prior, ...result }
   const winners = { ...order?.winners }
-  if (result?.team) winners.team = run.workflowId
-  if (result?.agent) winners.agent = run.workflowId
+  if (result.team) winners.team = run.workflowId
+  if (result.agent) winners.agent = run.workflowId
   const committed = await db.transaction(async (tx) => {
     if (!(await finishAction(run, index, { owners }, tx))) return false
-    if (result) {
-      await order?.progress?.recordWinners(tx, winners)
-    } else {
-      await logRunEvent(
-        run.id,
-        run.workflowId,
-        run.subjectPrincipalId,
-        `assignment_skipped:${skipReason}`,
-        tx
-      )
-    }
+    await order?.progress?.recordWinners(tx, winners)
     return true
   })
   if (committed && order) Object.assign(order.winners, winners)

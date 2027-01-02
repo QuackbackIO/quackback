@@ -118,6 +118,10 @@ import {
   type ModeratedItem,
 } from './templates/moderation-decision'
 export type { ModerationDecision, ModeratedItem } from './templates/moderation-decision'
+import {
+  WorkflowNotificationEmail,
+  type WorkflowNotificationProps,
+} from './templates/workflow-notification'
 import { NoteMentionEmail, MENTION_MESSAGES } from './templates/note-mention'
 import { TicketEventEmail } from './templates/ticket-event'
 import {
@@ -162,6 +166,7 @@ import {
 } from './templates/status-incident-update'
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
+import { emailBodyHtml } from './templates/email-body-html'
 import {
   StatusSubscribeConfirmEmail,
   STATUS_SUBSCRIBE_CONFIRM_MESSAGES,
@@ -657,6 +662,7 @@ async function dispatch(
     const tenantName = await resolveSesTenant({ emailType, from })
     const result = await sendViaSes({
       from,
+      singleAttempt: options.purpose === 'support.workflow_message',
       ...(tenantName ? { tenantName } : {}),
       to: options.to,
       subject: options.subject,
@@ -1710,6 +1716,8 @@ interface SendConversationMessageEmailParams {
   purpose: ConversationMessagePurpose
 }
 
+const automaticReplyHeaders = { 'Auto-Submitted': 'auto-replied', Precedence: 'auto_reply' }
+
 /**
  * Notify someone of a conversation message when they're offline: an agent of a new
  * visitor message, or a visitor of an agent reply.
@@ -1757,9 +1765,13 @@ export async function sendConversationMessageEmail(
     correspondence,
   })
 
+  const workflow = purpose === 'support.workflow_message'
+  const { t } = i18n ?? ENGLISH_EMAIL
+  // Only for Messenger: an email customer may have no account to open the chat.
+  const viewLabel = workflow ? t(CONVERSATION_MESSAGES.replyOnline) : undefined
   const react = copy.useHumanTemplate
     ? ConversationReplyEmail({
-        bodyHtml,
+        bodyHtml: bodyHtml && emailBodyHtml(bodyHtml),
         messagePreview,
         agentName: senderName,
         // The template says the workspace name once when the signature already is it.
@@ -1775,11 +1787,11 @@ export async function sendConversationMessageEmail(
         intro: copy.intro,
         senderName,
         messagePreview,
-        bodyHtml,
+        bodyHtml: bodyHtml && emailBodyHtml(bodyHtml),
         ctaUrl,
-        ctaLabel: copy.ctaLabel,
+        ctaLabel: viewLabel ?? copy.ctaLabel,
         organizationName: workspaceName,
-        reason: copy.reason,
+        reason: workflow && replyTo ? t(CONVERSATION_MESSAGES.continueByReply) : copy.reason,
         logoUrl,
       })
 
@@ -1795,6 +1807,7 @@ export async function sendConversationMessageEmail(
     fromDisplayName,
     conversationId,
     attachments,
+    extraHeaders: workflow ? automaticReplyHeaders : undefined,
     emailType: copy.useHumanTemplate ? 'ConversationReplyEmail' : 'ConversationMessageEmail',
     purpose,
     workspaceName,
@@ -1882,10 +1895,7 @@ export async function sendConversationAutoAckEmail(params: {
     inReplyTo: params.inReplyTo,
     references: params.references,
     conversationId: params.conversationId,
-    extraHeaders: {
-      'Auto-Submitted': 'auto-replied',
-      Precedence: 'auto_reply',
-    },
+    extraHeaders: automaticReplyHeaders,
     emailType: 'ConversationAutoAckEmail',
     workspaceName: params.workspaceName,
   })
@@ -2426,6 +2436,20 @@ export async function sendModerationDecisionEmail(
 // Note Mention Email
 // ============================================================================
 
+export async function sendWorkflowNotificationEmail({
+  to,
+  ...props
+}: WorkflowNotificationProps & { to: string }): Promise<EmailResult> {
+  return sendEmail({
+    to,
+    subject: (props.i18n ?? ENGLISH_EMAIL).t(MENTION_MESSAGES.workflow),
+    react: WorkflowNotificationEmail(props),
+    emailType: 'WorkflowNotificationEmail',
+    workspaceName: props.workspaceName,
+    preview: { conversationUrl: props.inboxUrl },
+  })
+}
+
 export interface SendNoteMentionEmailArgs {
   to: string
   /** Teammate who wrote the note. */
@@ -2549,7 +2573,7 @@ export async function sendChangelogPublishedEmail(
       changelogTitle,
       changelogUrl,
       contentPreview,
-      bodyHtml: contentHtml,
+      bodyHtml: contentHtml && emailBodyHtml(contentHtml),
       contentLang,
       organizationName: workspaceName,
       unsubscribeUrl,

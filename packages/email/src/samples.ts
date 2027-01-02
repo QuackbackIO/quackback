@@ -29,6 +29,7 @@ import {
   sendModerationDecisionEmail,
   sendNewCommentEmail,
   sendNewSignInEmail,
+  sendWorkflowNotificationEmail,
   sendNoteMentionEmail,
   sendOnboardingNudgeEmail,
   sendOnboardingWelcomeEmail,
@@ -165,7 +166,13 @@ function conversationSample(direction: 'agent_reply' | 'visitor_message', channe
     sendConversationMessageEmail({
       to: ctx.to,
       direction,
-      senderName: direction === 'visitor_message' ? CUSTOMER : TEAMMATE,
+      senderName:
+        purpose === 'support.workflow_message'
+          ? ctx.workspaceName
+          : direction === 'visitor_message'
+            ? CUSTOMER
+            : TEAMMATE,
+      senderIsTeam: purpose === 'support.workflow_message',
       messagePreview:
         direction === 'visitor_message'
           ? 'Hi, I was charged twice this month. Can you take a look?'
@@ -259,7 +266,18 @@ const SAMPLES: Record<string, Sample> = {
 
   'ConversationMessageEmail//team': conversationSample('visitor_message', 'messenger'),
   'ConversationMessageEmail//customers': conversationSample('agent_reply', 'messenger'),
+  'ConversationMessageEmail/workflow/customers': conversationSample('agent_reply', 'messenger'),
+  'ConversationReplyEmail/workflow': conversationSample('agent_reply', 'email'),
   ConversationReplyEmail: conversationSample('agent_reply', 'email'),
+  WorkflowNotificationEmail: (ctx) =>
+    sendWorkflowNotificationEmail({
+      to: ctx.to,
+      workflowName: 'Follow up',
+      message: 'Due tomorrow',
+      inboxUrl: links(ctx).inbox,
+      preferencesUrl: ctx.baseUrl + '/admin/settings/notifications',
+      ...common(ctx),
+    }),
   NoteMentionEmail: (ctx) =>
     sendNoteMentionEmail({
       to: ctx.to,

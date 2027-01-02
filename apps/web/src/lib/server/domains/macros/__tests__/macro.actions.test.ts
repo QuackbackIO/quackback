@@ -152,7 +152,9 @@ describe('applyMacroActions', () => {
       { conversationId },
       'plan',
       'scale',
-      'teammate'
+      'teammate',
+      undefined,
+      { principalId: actor.principalId, workflowId: undefined, cause: undefined }
     )
     expect(applied).toEqual(['set plan'])
   })

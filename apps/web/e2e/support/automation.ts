@@ -8,8 +8,15 @@
  */
 import { execFileSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { expect, type APIRequestContext, type FrameLocator, type Page } from '@playwright/test'
+import {
+  expect,
+  type APIRequestContext,
+  type FrameLocator,
+  type Page,
+  type Response,
+} from '@playwright/test'
 import { supportEnv } from './env'
 import { fromUuid, generateId, toUuid } from '@quackback/ids'
 import { sendInboundEmail, supportInboxAddress } from './inbound-email'
@@ -184,6 +191,32 @@ export async function waitForRun(
   )
 }
 
+/** Match the subject and event, including the message when a thread has several. */
+export async function waitForDispatch(
+  id: string,
+  type: string,
+  status: 'pending' | 'succeeded' = 'succeeded',
+  content?: string
+) {
+  const sql = supportDb()
+  const jobs = await pollFor(
+    type + ' for ' + id + ' to be ' + status,
+    async () => {
+      const rows = await sql<
+        { job_id: string; status: string }[]
+      >`SELECT job_id, status FROM job_queue WHERE queue='workflow-dispatch'
+      AND payload#>>'{event,type}'=${type}
+      AND coalesce(payload#>>'{event,data,conversation,id}',payload#>>'{event,data,conversationId}',
+        payload#>>'{event,data,message,conversationId}',payload#>>'{event,data,ticket,id}')=${id}
+      ${content ? sql`AND payload#>>'{event,data,message,content}'=${content}` : sql``}`
+      return rows.some((row) => row.status === status) ? rows : null
+    },
+    { timeoutMs: 45_000 }
+  )
+  expect(jobs).toHaveLength(1)
+  return jobs[0].job_id
+}
+
 export async function runEventKinds(runId: string): Promise<string[]> {
   const rows = await supportDb()`SELECT kind FROM workflow_run_events WHERE run_id = ${runId}
                                  ORDER BY at, id`
@@ -194,16 +227,17 @@ export async function runEventKinds(runId: string): Promise<string[]> {
 // Conversations
 // ---------------------------------------------------------------------------
 
+async function storedConversation(text: string) {
+  const [row] = await supportDb()`SELECT conversation_id FROM conversation_messages
+    WHERE content LIKE ${`%${text}%`} ORDER BY created_at LIMIT 1`
+  return row ?? null
+}
+
 /** The conversation (TypeID) holding a message whose plain text contains `text`. */
 export async function conversationWithMessage(text: string, timeoutMs = 15_000): Promise<string> {
-  const sql = supportDb()
   const row = await pollFor(
     `a conversation with a message containing "${text}"`,
-    async () => {
-      const [r] = await sql`SELECT conversation_id FROM conversation_messages
-                            WHERE content LIKE ${`%${text}%`} ORDER BY created_at LIMIT 1`
-      return r ?? null
-    },
+    () => storedConversation(text),
     { timeoutMs }
   )
   return fromUuid('conversation', row.conversation_id as string)
@@ -252,15 +286,48 @@ export async function widgetSend(page: Page | FrameLocator, text: string): Promi
   await composer.click()
   await composer.fill(text)
   const send = page.getByRole('button', { name: 'Send', exact: true })
-  // A click that lands before the composer is wired up does nothing and
-  // leaves the text in place: click again only while the text is still there.
-  await expect(async () => {
-    if ((await composer.innerText()).includes(text)) {
-      await send.click({ timeout: 2_000 })
+  const host = composer.page()
+  let retryAfter = 0
+  const onResponse = (response: Response) => {
+    if (response.status() !== 429 || response.request().method() !== 'POST') return
+    if (new URL(response.url()).pathname !== '/api/auth/sign-in/anonymous') return
+    const seconds = Number(response.headers()['retry-after'])
+    if (Number.isInteger(seconds) && seconds > 0 && seconds <= 60) {
+      retryAfter = performance.now() + seconds * 1000
     }
-    // Accepted: the message is stored (text is unique per call).
-    await conversationWithMessage(text, 4_000)
-  }).toPass({ timeout: 30_000 })
+  }
+
+  // An early click can leave the text in the unwired composer. Retry only
+  // while it remains there and no message has been saved.
+  let clicked = false
+  async function sendWindow() {
+    await expect(async () => {
+      if (clicked && (await storedConversation(text))) return
+      if (retryAfter) return
+      if ((await composer.innerText()).includes(text)) {
+        clicked = true
+        await send.click({ timeout: 2_000 })
+      }
+      await conversationWithMessage(text, 4_000)
+    }).toPass({ timeout: 30_000 })
+  }
+
+  host.on('response', onResponse)
+  try {
+    await sendWindow()
+    // Only the server's explicit backoff earns one further attempt window.
+    // Sleeping inside toPass can leave a click pending after its timeout.
+    if (retryAfter && !(await storedConversation(text))) {
+      await delay(Math.max(0, Math.ceil(retryAfter - performance.now())))
+      retryAfter = 0
+      await sendWindow()
+      if (retryAfter && !(await storedConversation(text))) {
+        throw new Error('Anonymous sign-in still throttled after Retry-After')
+      }
+    }
+  } finally {
+    host.off('response', onResponse)
+  }
   await expect(page.getByText(text).first()).toBeVisible({ timeout: 15_000 })
 }
 
@@ -394,7 +461,7 @@ export function attrChain(
 export async function createAttributeDefinition(opts: {
   key: string
   label: string
-  fieldType: 'text' | 'number' | 'select' | 'date'
+  fieldType: 'text' | 'number' | 'select' | 'date' | 'date_time'
   options?: Array<{ id: string; label: string }>
 }): Promise<string> {
   const sql = supportDb()
@@ -530,7 +597,7 @@ export async function waitJobsOf(runUuid: string): Promise<
 > {
   const runId = fromUuid('workflow_run', runUuid)
   const rows = await supportDb()`SELECT queue, dedupe_key, status, run_at, payload FROM job_queue
-    WHERE queue IN ('workflow-wait', 'workflow-rating') AND payload ->> 'runId' = ${runId} ORDER BY created_at`
+    WHERE queue IN ('workflow-wait', 'workflow-ticket-wait', 'workflow-rating') AND payload ->> 'runId' = ${runId} ORDER BY created_at`
   return rows as never
 }
 
@@ -538,7 +605,7 @@ export async function waitJobsOf(runUuid: string): Promise<
 export async function fireWaitJobsNow(runUuid: string): Promise<number> {
   const runId = fromUuid('workflow_run', runUuid)
   const rows = await supportDb()`UPDATE job_queue SET run_at = now()
-    WHERE queue = 'workflow-wait' AND status = 'pending' AND payload ->> 'runId' = ${runId}
+    WHERE queue IN ('workflow-wait', 'workflow-ticket-wait') AND status = 'pending' AND payload ->> 'runId' = ${runId}
     RETURNING job_id`
   return rows.length
 }

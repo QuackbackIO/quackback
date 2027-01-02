@@ -117,7 +117,7 @@ export type WorkflowNode =
       type: 'collect_data'
       body: TiptapContent
       attributeKey: string
-      fieldType: 'text' | 'number' | 'select' | 'date'
+      fieldType: 'text' | 'number' | 'select' | 'date' | 'date_time'
       options?: WorkflowBlockAttributeOption[]
       required: boolean
     }
@@ -200,6 +200,18 @@ function successorId(graph: WorkflowGraph, nodeId: string, branch?: string): str
   return edge?.to
 }
 
+/** Every step the walker could go to next, whatever the answers are. */
+export function possibleSuccessorIds(graph: WorkflowGraph, node: WorkflowNode): string[] {
+  let branches: (string | undefined)[] = [undefined]
+  if (node.type === 'branch')
+    branches = Array.isArray(node.branches) ? node.branches.map((path) => path?.key) : []
+  if (node.type === 'reply_buttons')
+    branches = Array.isArray(node.options) ? node.options.map((option) => option?.key) : []
+  if (node.type === 'request_csat') branches = ['1', '2', '3', '4', '5']
+  if (node.type === 'let_assistant_answer') branches = [undefined, LET_ASSISTANT_ESCALATED_BRANCH]
+  return branches.flatMap((branch) => successorId(graph, node.id, branch) ?? [])
+}
+
 /** Optional diagnostics for the editor. The walker only plans actions.
  * Executing those plans remains a separate, server-only responsibility. */
 export type WorkflowVisit = { nodeId: string; branchKey?: string }
@@ -256,7 +268,13 @@ export function walkWorkflow(
         break
       case 'action':
         actions.push(
-          node.action.type === 'send_webhook' ? { ...node.action, nodeId: node.id } : node.action
+          // Pin the office-hours day in the saved plan. A new walk after a wait
+          // uses that day's context, while a retry keeps the original day.
+          node.action.type === 'set_field' && node.action.value.kind === 'days'
+            ? { ...node.action, today: ctx.today }
+            : node.action.type === 'send_webhook' || node.action.type === 'notify_teammates'
+              ? { ...node.action, nodeId: node.id }
+              : node.action
         )
         nextId = successorId(graph, node.id)
         break

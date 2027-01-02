@@ -61,12 +61,29 @@ export function permissionForBulkAction(type: BulkConversationAction['type']) {
   return PERMISSIONS.CONVERSATION_SET_STATUS
 }
 
+/** One attribute or ticket field value as sent over the wire. Null clears it. */
+export const attributeValueSchema = z.union([
+  z.string().max(64000),
+  z.number(),
+  z.boolean(),
+  z.array(z.string().max(128)).max(100),
+  z.null(),
+])
+
 export const bulkTicketActionSchema = z.discriminatedUnion('type', [
   // assignTo: 'me' = the acting agent, a principal id, or null to unassign.
   z.strictObject({ type: z.literal('assign'), assignTo: z.string().nullable() }),
   z.strictObject({ type: z.literal('assign_team'), teamId: z.string().nullable() }),
   z.strictObject({ type: z.literal('priority'), priority: z.enum(CONVERSATION_PRIORITIES) }),
   z.strictObject({ type: z.literal('set_status'), statusId: z.string() }),
+  // kind 'field' is an answer on the ticket's type; without it, a workspace
+  // attribute. The value is checked against the field for each ticket.
+  z.strictObject({
+    type: z.literal('set_field'),
+    kind: z.literal('field').optional(),
+    key: z.string().min(1).max(64),
+    value: attributeValueSchema,
+  }),
 ])
 
 /** Client-facing action shape (plain strings; the handler narrows to branded

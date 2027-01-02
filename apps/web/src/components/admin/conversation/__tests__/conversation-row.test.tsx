@@ -115,3 +115,22 @@ describe('ConversationRow test chip', () => {
     expect(screen.queryByText('Test')).not.toBeInTheDocument()
   })
 })
+
+it('names the sorted field and shows the written day in the viewer locale', () => {
+  const c = conversation({})
+  const row = {
+    ...item(c),
+    sortField: { label: 'Due date', type: 'date' as const, value: '2026-01-02', overdue: true },
+  }
+  render(
+    <IntlProvider
+      locale="fr"
+      timeZone="America/Los_Angeles"
+      messages={{ 'admin.inbox.conversationListColumn.unassigned': 'Non attribué' }}
+    >
+      <ConversationRow item={row} id={c.id} selected={false} onSelect={() => {}} />
+    </IntlProvider>
+  )
+  expect(screen.getByText('2 janv.')).toHaveClass('text-destructive')
+  expect(screen.getByRole('button', { name: /Due date.*2 janv/ })).toBeInTheDocument()
+})

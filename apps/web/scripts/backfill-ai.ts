@@ -29,6 +29,7 @@ try {
   // dotenv not available, rely on environment variables
 }
 
+import { databaseErrorForLog } from '@quackback/logger/errors'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { eq, and, inArray, isNull, sql, count } from 'drizzle-orm'
@@ -683,7 +684,7 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  console.error('Fatal error:', error)
+  console.error('Fatal error:', databaseErrorForLog(error) ?? error)
   await client.end()
   process.exit(1)
 })

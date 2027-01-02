@@ -32,9 +32,44 @@ vi.mock('@/lib/server/functions/conversation-tags', () => ({
 vi.mock('@/lib/server/functions/sla', () => ({
   listSlaPolicyOptionsFn: vi.fn(async () => []),
 }))
+vi.mock('@/lib/client/queries/inbox', () => ({
+  ticketQueries: {
+    statuses: () => ({ queryKey: ['test', 'statuses'], queryFn: async () => [] }),
+    types: () => ({
+      queryKey: ['test', 'types'],
+      queryFn: async () => [
+        {
+          id: 'ticket_type_one',
+          name: 'Request',
+          category: 'customer',
+          fields: [
+            { key: 'tier', label: 'Tier' },
+            { key: 'day', label: 'Needed by', type: 'date' },
+          ],
+        },
+        {
+          id: 'ticket_type_two',
+          name: 'Task',
+          category: 'back_office',
+          fields: [
+            { key: 'tier', label: 'Tier' },
+            { key: 'day', label: 'Needed by', type: 'date' },
+          ],
+        },
+      ],
+    }),
+  },
+}))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => [] }),
+    registry: () => ({
+      queryKey: ['test', 'attributes'],
+      queryFn: async () => [
+        { key: 'tier', label: 'Tier', fieldType: 'text' },
+        { key: 'due', label: 'Due', fieldType: 'date' },
+        { key: 'call', label: 'Call', fieldType: 'date_time' },
+      ],
+    }),
   },
 }))
 vi.mock('@/lib/client/hooks/use-user-attributes-queries', () => ({
@@ -78,6 +113,7 @@ function StatefulTriggerEditor({ initial }: { initial: TriggerSettingsDraft }) {
   const [workflowClass, setWorkflowClass] = useState<WorkflowClassValue>('background')
   return (
     <TriggerEditor
+      officeTimezone="Europe/London"
       triggerType={triggerType}
       onChangeTriggerType={setTriggerType}
       triggerSettings={triggerSettings}
@@ -170,6 +206,7 @@ describe('TriggerEditor — Audience', () => {
       latestSettings = triggerSettings
       return (
         <TriggerEditor
+          officeTimezone="Europe/London"
           triggerType={triggerType}
           onChangeTriggerType={setTriggerType}
           triggerSettings={triggerSettings}
@@ -268,6 +305,7 @@ describe('TriggerEditor — timer-driven trigger thresholds', () => {
       latestSettings = triggerSettings
       return (
         <TriggerEditor
+          officeTimezone="Europe/London"
           triggerType={triggerType}
           onChangeTriggerType={setTriggerType}
           triggerSettings={triggerSettings}
@@ -376,4 +414,65 @@ describe('TriggerEditor — ticket.status_changed status category filter', () =>
     fireEvent.change(ticketStatusCategorySelect(), { target: { value: 'any' } })
     expect(ticketStatusCategorySelect().value).toBe('any')
   })
+})
+
+it('limits ticket updates to a field of any ticket type', async () => {
+  renderEditor()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'ticket.updated' } })
+  const choice = await screen.findByRole('option', { name: 'Tier' })
+  const select = choice.closest('select')!
+  expect(select.value).toBe('any')
+  fireEvent.change(select, { target: { value: 'workspace.tier' } })
+  expect(select.value).toBe('workspace.tier')
+  expect(await screen.findByRole('option', { name: 'Request / Tier' })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Task / Tier' })).toBeInTheDocument()
+  fireEvent.change(select, { target: { value: 'ticket_type.ticket_type_one.tier' } })
+  expect(select.value).toBe('ticket_type.ticket_type_one.tier')
+  fireEvent.change(select, { target: { value: 'any' } })
+  expect(select.value).toBe('any')
+})
+
+it('offers new field value conditions only for ticket updates', () => {
+  renderEditor()
+  fireEvent.click(screen.getByText('Add rule'))
+  expect(screen.queryByText('New field value')).toBeNull()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'ticket.updated' } })
+  expect(screen.getByText('New field value')).toBeInTheDocument()
+})
+
+it('offers only dates, shows the zone and remembers the number of days', async () => {
+  renderEditor()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'date.reached' } })
+  expect(triggerTypeSelect().selectedOptions[0]?.textContent).toBe('Date reached')
+  const field = (await screen.findByRole('option', { name: 'Due' })).closest('select')!
+  expect([...field.options].map((o) => o.textContent)).toEqual([
+    'Due',
+    'Call',
+    'Request / Needed by',
+    'Task / Needed by',
+  ])
+  expect(screen.getByText(/09:00.*Europe\/London/)).toBeInTheDocument()
+  const when = screen.getByRole('option', { name: 'On the day' }).closest('select')!
+  fireEvent.change(when, { target: { value: 'before' } })
+  const days = screen.getByRole('spinbutton', { name: 'days' })
+  expect(screen.getByText('day')).toBeInTheDocument()
+  fireEvent.change(days, { target: { value: '3' } })
+  fireEvent.change(when, { target: { value: 'after' } })
+  expect(days).toHaveValue(3)
+  fireEvent.change(when, { target: { value: 'on' } })
+  expect(screen.queryByRole('spinbutton', { name: 'days' })).toBeNull()
+})
+
+it('starts a date and time field at its own time, and names the zone only for days around it', async () => {
+  renderEditor()
+  fireEvent.change(triggerTypeSelect(), { target: { value: 'date.reached' } })
+  const field = (await screen.findByRole('option', { name: 'Call' })).closest('select')!
+  fireEvent.change(field, { target: { value: 'workspace.call' } })
+  const when = screen.getByRole('option', { name: 'At the time' }).closest('select')!
+  expect(screen.queryByText(/09:00|Europe\/London/)).toBeNull()
+  fireEvent.change(when, { target: { value: 'before' } })
+  expect(screen.getByText('Europe/London')).toBeInTheDocument()
+  fireEvent.change(field, { target: { value: 'workspace.due' } })
+  expect(screen.getByText(/09:00.*Europe\/London/)).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'On the day' })).toBeInTheDocument()
 })

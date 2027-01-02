@@ -46,24 +46,34 @@ import {
   type ConversationId,
   type PrincipalId,
   type PostId,
-  type ConversationTagId,
   type ConversationMessageId,
   type SegmentId,
   type CompanyId,
   type TeamId,
   type TicketId,
 } from '@quackback/ids'
-import {
-  defaultConversationSort,
-  type ConversationSort,
-  type ConversationAttributeFilterParam,
-  type ConversationAttributeOperator,
-} from '@/lib/shared/conversation/views'
+import { defaultConversationSort, type ConversationSort } from '@/lib/shared/conversation/views'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
 import type { SlaApplied } from '@/lib/server/domains/sla/sla.service'
 import { assistantPrincipalIdOnce } from '@/lib/server/messages/assistant-principal'
 import { checkCursorAnchor, type CursorPolicy } from '@/lib/server/pagination'
-import { hasLinkedCustomerTicketSql } from '@/lib/server/messages/pair-link'
+import {
+  conversationViewCondition,
+  attributeFilterCondition,
+  viewToday,
+  resolveTicketFieldCondition,
+  type ViewFilters,
+} from '@/lib/server/messages/view-filters'
+import {
+  fieldCursor,
+  fieldOrdering,
+  fieldWindow,
+  fieldPage,
+  resolveFieldOrder,
+  type FieldPage,
+} from '@/lib/server/messages/field-sort'
+import { ticketFilter } from '@/lib/server/policy/tickets'
+import { hasLinkedCustomerTicketSql, type PairedTicketRules } from '@/lib/server/messages/pair-link'
 import { readThreadPage } from '@/lib/server/messages/thread-page'
 import { customerVisibleMessageSql } from '@/lib/server/messages/customer-audience'
 import { conversationFilter } from '@/lib/server/policy/conversations'
@@ -103,6 +113,7 @@ import {
   type AuthorAudiences,
 } from '../principals/principal-display'
 import { toMessageDTO } from '@/lib/server/messages/message-core'
+import { withAnsweredSurveys } from './visitor-survey'
 import { aggregateReactions } from '@/lib/shared'
 import { truncate } from '@/lib/shared/utils/string'
 import type { Channel } from '@/lib/shared/channels'
@@ -1149,12 +1160,13 @@ export async function listMissedMessagesForBackfill(
     missed.map((m) => m.principalId),
     { preferAccountName: opts.includeInternal, forCustomer: true }
   )
-  return missed.map((m) =>
+  const messages = missed.map((m) =>
     toMessageDTO(
       m,
       m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null
     )
   )
+  return opts.includeInternal ? messages : withAnsweredSurveys(conversationId, messages)
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,6 +1229,8 @@ export async function listMessages(
     strictCursor?: boolean
     limit?: number
     includeInternal?: boolean
+    /** Only the interactive visitor thread needs to restore a survey's state. */
+    visitorSurveyState?: boolean
     /** Merge the paired customer ticket's rows when this viewer can see it. */
     linkedTicketViewer?: Actor
     /** Agent surfaces show the account name. Posts and the visitor widget do not. */
@@ -1271,15 +1285,18 @@ export async function listMessages(
     const translatedFrom = m.metadata?.translatedFrom
     if (translatedFrom) translatedFromPointers.set(m.id, translatedFrom)
   }
+  const messages = page.map((m) =>
+    // System events have a null principal and therefore no author.
+    toMessageDTO(
+      m,
+      m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null,
+      assistantPrincipalId
+    )
+  )
   return {
-    messages: page.map((m) =>
-      // System events have a null principal and therefore no author.
-      toMessageDTO(
-        m,
-        m.principalId ? (authors.get(m.principalId) ?? fallbackAuthor(m.principalId)) : null,
-        assistantPrincipalId
-      )
-    ),
+    messages: opts?.visitorSurveyState
+      ? await withAnsweredSurveys(conversationId, messages)
+      : messages,
     hasMore,
     nextCursor: page[0]?.id ?? null,
     postSuggestions,
@@ -1332,11 +1349,8 @@ export async function listConversationMessagesForGrounding(
   )
 }
 
-export interface ConversationListFilter extends CursorPolicy {
+export interface ConversationListFilter extends CursorPolicy, ViewFilters {
   status?: ConversationStatus
-  /** Inbound source discriminator ('widget' today; email/others join later).
-   *  Plumbing for channel/source nav scopes — the column is plain text. */
-  source?: string
   /** Active conversation channel (a registered descriptor id). */
   channel?: Channel
   priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent'
@@ -1345,8 +1359,6 @@ export interface ConversationListFilter extends CursorPolicy {
   unassignedOnly?: boolean
   /** Free-text match over the visitor name + message content. */
   search?: string
-  /** Filter to conversations carrying ANY of these labels (OR semantics). */
-  tagIds?: ConversationTagId[]
   /** Filter to conversations whose visitor is a member of ANY of these segments
    *  (OR semantics). Exclusive-scope today sends a single id, but the array keeps
    *  it symmetric with tagIds. */
@@ -1357,9 +1369,6 @@ export interface ConversationListFilter extends CursorPolicy {
    *  `assigned_team_id` predicate so the read stays decoupled from the sibling
    *  team-assignment schema change; only set once teams exist. */
   teamId?: TeamId
-  /** "Waiting" scope: only conversations a customer is currently waiting on
-   *  (waiting_since IS NOT NULL). */
-  waitingOnly?: boolean
   /** Restrict to a single visitor's conversations (the admin user profile). */
   visitorPrincipalId?: PrincipalId
   /** "Mentions" view: only conversations whose internal notes @-mention this
@@ -1374,17 +1383,9 @@ export interface ConversationListFilter extends CursorPolicy {
   /** "Quackback AI" view: only conversations with an `assistant_involvements` row in
    *  ANY of these lifecycle statuses (Resolved / Escalated / Pending buckets). */
   assistantStatuses?: AssistantInvolvementStatus[]
-  /** Custom-attribute view rules (§C2.7): every entry ANDs an additional
-   *  predicate against `custom_attributes`. See `attributeFilterCondition`. */
-  attributeFilters?: ConversationAttributeFilterParam[]
-  /** CONVERGENCE PHASE 2 (alias semantics): restrict to conversations that ARE
-   *  a pair — i.e. carry an active `ticket_conversations` link to a (non-
-   *  deleted) customer ticket. Set by the Tickets-section inbox scopes
-   *  ("Customer"/"All tickets"), where a linked pair lists as its ONE item —
-   *  the conversation row wearing the ticket chip — alongside any still-
-   *  standalone ticket rows from the ticket branch. Never set by the plain
-   *  conversation scopes (their rows are unrestricted). */
-  hasLinkedCustomerTicket?: boolean
+  /** Built-in ticket scopes require a live pair. Saved views can also
+   *  constrain the type, stage and status of the visible paired ticket. */
+  hasLinkedCustomerTicket?: boolean | PairedTicketRules
   /** "Spam" view: only conversations ended as spam. Spam-ended threads are
    *  excluded from every other list (the triage facets, queues, and searches
    *  must never surface them) — this flag is the one opt-in that lists them. */
@@ -1612,118 +1613,7 @@ function cursorConditionForSort(sort: ConversationSort, c: ConversationCursor) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Custom-attribute view filters (§C2.7 / AI-ATTRIBUTES-PARITY-SPEC.md Phase 4):
-// translate a `{ key, operator, value }` rule into a jsonb predicate over
-// `conversations.custom_attributes`. Every stored entry is either the
-// `{ v, src, at }` envelope (see lib/shared/conversation/attribute-values.ts)
-// or a bare legacy value — this unwraps both to the same "effective value"
-// expression the operators compare against, mirroring `readAttributeValue`'s
-// envelope detection (an object carrying a 'v' key is always an envelope;
-// none of the value types an attribute can hold — string/number/bool/array —
-// is itself a JSON object, so the check is unambiguous).
-// ---------------------------------------------------------------------------
-
-/** The jsonb value at `custom_attributes -> key`, envelope-unwrapped. */
-function attributeValueExpr(key: string) {
-  return sql`(CASE
-    WHEN jsonb_typeof(${conversations.customAttributes} -> ${key}) = 'object'
-         AND (${conversations.customAttributes} -> ${key}) ? 'v'
-    THEN ${conversations.customAttributes} -> ${key} -> 'v'
-    ELSE ${conversations.customAttributes} -> ${key}
-  END)`
-}
-
-/** True when the effective value counts as "set" — mirrors
- *  `attributeHasValue`: not null/undefined, not '', not []. */
-function attributeIsSetExpr(key: string) {
-  const v = attributeValueExpr(key)
-  return sql`(${v} IS NOT NULL AND ${v} <> 'null'::jsonb AND ${v} <> '""'::jsonb AND ${v} <> '[]'::jsonb)`
-}
-
-/**
- * Build the jsonb predicate for one attribute view rule, or `undefined` when
- * the operator/value combination is degenerate (no value on a value-required
- * operator, an empty includes_any/excludes_all set) — an omitted predicate
- * matches everything rather than erroring, same as the other list filters
- * silently no-op on an empty array (see the tagIds/segmentIds guards above).
- * Every bound value goes through a parameter (`${...}` in the sql template),
- * never string-interpolated, so a hostile key/value can't break out of the
- * jsonb operand.
- */
-export function attributeFilterCondition(
-  key: string,
-  operator: ConversationAttributeOperator,
-  value: string | number | boolean | string[] | undefined
-) {
-  const v = attributeValueExpr(key)
-  switch (operator) {
-    case 'is_set':
-      return attributeIsSetExpr(key)
-    case 'is_empty':
-      return sql`NOT ${attributeIsSetExpr(key)}`
-    case 'eq':
-      if (value === undefined) return undefined
-      return sql`${v} = ${JSON.stringify(value)}::jsonb`
-    case 'neq':
-      if (value === undefined) return undefined
-      return sql`(${v} IS DISTINCT FROM ${JSON.stringify(value)}::jsonb)`
-    case 'contains':
-    case 'not_contains': {
-      if (typeof value !== 'string' || value === '') return undefined
-      // Guard the NULL case explicitly (unset attribute): `NOT (NULL ILIKE …)`
-      // is SQL NULL (excluded either way), but the workflow evaluator treats
-      // an unset value as "doesn't contain" — so not_contains must still
-      // match it. text IS NOT NULL AND … / its negation keeps both arms
-      // consistent with `applyOp`'s contains/not_contains in
-      // condition.evaluator.ts.
-      const text = sql`(${v} #>> '{}')`
-      const matches = sql`(${text} IS NOT NULL AND ${text} ILIKE ${'%' + value + '%'})`
-      return operator === 'contains' ? matches : sql`NOT (${matches})`
-    }
-    case 'gt':
-    case 'gte':
-    case 'lt':
-    case 'lte': {
-      if (typeof value !== 'number') return undefined
-      const cast = sql`(${v} #>> '{}')::numeric`
-      switch (operator) {
-        case 'gt':
-          return sql`${cast} > ${value}`
-        case 'gte':
-          return sql`${cast} >= ${value}`
-        case 'lt':
-          return sql`${cast} < ${value}`
-        case 'lte':
-          return sql`${cast} <= ${value}`
-      }
-      break
-    }
-    case 'includes_any':
-    case 'excludes_all': {
-      const values = Array.isArray(value)
-        ? value.filter((entry): entry is string => typeof entry === 'string')
-        : []
-      if (values.length === 0) return undefined
-      // jsonb_array_elements_text unnests the stored option-id array so a
-      // plain IN-list (parameter-bound, same idiom as company_attr's 'in'
-      // operator in segment.evaluation.ts) can match against it.
-      const placeholders = sql.join(
-        values.map((val) => sql`${val}`),
-        sql`, `
-      )
-      const anyMatch = sql`EXISTS (
-        SELECT 1 FROM jsonb_array_elements_text(COALESCE(${v}, '[]'::jsonb)) elem
-        WHERE elem IN (${placeholders})
-      )`
-      return operator === 'includes_any' ? anyMatch : sql`NOT (${anyMatch})`
-    }
-    default:
-      return undefined
-  }
-}
-
-export interface ConversationListPage {
+export interface ConversationListPage extends FieldPage {
   conversations: ConversationDTO[]
   hasMore: boolean
   nextCursor: string | null
@@ -1843,13 +1733,19 @@ export async function listConversationsForAgent(
   filter: ConversationListFilter = {},
   actor: Actor
 ): Promise<ConversationListPage> {
+  const today = await viewToday(filter)
+  const ticketFieldCondition = await resolveTicketFieldCondition(filter, today)
+  const fieldOrder = filter.fieldOrder ?? (await resolveFieldOrder(filter.fieldSort, today))
+  const ordering = fieldOrder
+    ? fieldOrdering(fieldOrder, true, filter.fieldCursor ?? filter.before)
+    : undefined
   const limit = Math.min(filter.limit ?? INBOX_PAGE_SIZE, 100)
   const search = filter.search?.trim()
   // Relevance is the DEFAULT order for a searched list, never an override:
   // "most recent" is the right default for browsing an inbox and the wrong one
   // for finding a thread, but a pinned sort still wins so the matches can be
   // scanned chronologically.
-  const sort = filter.sort ?? defaultConversationSort(!!search)
+  const sort = ordering ? 'recent' : (filter.sort ?? defaultConversationSort(!!search))
   const searchCondition = search ? await conversationSearchCondition(search, sort) : undefined
   // The relevance score, live only when the list both carries a term and is
   // ordered by it. One clock instant anchors the score's recency term for the
@@ -1859,7 +1755,7 @@ export async function listConversationsForAgent(
   // The Mentions view's own order joins one grouped row per mentioned
   // conversation (its latest mention), which is also the list's filter.
   const mentionTimes =
-    filter.mentionedPrincipalId && filter.mentionOrder && !relevance
+    filter.mentionedPrincipalId && filter.mentionOrder && !ordering && !relevance
       ? conversationMentionTimesSql(filter.mentionedPrincipalId, actor)
       : null
 
@@ -1872,7 +1768,12 @@ export async function listConversationsForAgent(
   let cursor: ConversationCursor | null = null
   let cursorRelevance = 0
   // The mention order's cursor carries its own position (afterMention).
-  if (filter.before && !mentionTimes) {
+  if (
+    filter.before &&
+    !mentionTimes &&
+    !ordering &&
+    (!filter.fieldSort || isValidTypeId(filter.before, 'conversation'))
+  ) {
     const [row] = await db
       .select({
         row: {
@@ -1931,22 +1832,35 @@ export async function listConversationsForAgent(
       detectedCustomerLanguage: conversations.detectedCustomerLanguage,
       translationDismissedAt: conversations.translationDismissedAt,
       isTest: isTestThreadSql(conversations.visitorPrincipalId).mapWith(Boolean),
+      ...ordering?.select,
       mentionedAtMicros: mentionTimes
         ? sql<number>`${mentionTimeMicrosSql}::float8`
         : sql<number | null>`NULL::float8`,
     })
     .from(conversations)
     .$dynamic()
+  if (fieldOrder?.ticketTypeId) {
+    listQuery = listQuery
+      .leftJoin(
+        ticketConversations,
+        and(
+          eq(ticketConversations.conversationId, conversations.id),
+          eq(ticketConversations.ticketType, 'customer')
+        )
+      )
+      .leftJoin(tickets, and(eq(tickets.id, ticketConversations.ticketId), ticketFilter(actor)))
+  }
   if (mentionTimes) {
     listQuery = listQuery.innerJoin(mentionTimes, mentionTimesJoinOn(conversations.id))
   }
-  const rows = await listQuery
+  const fetched = await listQuery
     // The owner's principal is joined once, so whether it is a removed
     // teammate is read from the join and never looked up per row.
     .leftJoin(currentOwnerPrincipal(), joinCurrentOwner(conversations.assignedAgentPrincipalId))
     .where(
       and(
         conversationFilter(actor, { ownerJoined: true }),
+        ordering?.after,
         filter.testOnly ? isTestThreadSql(conversations.visitorPrincipalId) : undefined,
         // Spam lifecycle: a spam-ended thread is out of every triage view.
         // The Spam view (spamOnly) is the single list that surfaces them.
@@ -1954,7 +1868,7 @@ export async function listConversationsForAgent(
           ? and(eq(conversations.status, 'closed'), eq(conversations.endReason, 'spam'))
           : or(isNull(conversations.endReason), ne(conversations.endReason, 'spam')),
         filter.status ? eq(conversations.status, filter.status) : undefined,
-        filter.source ? eq(conversations.source, filter.source) : undefined,
+        conversationViewCondition(filter),
         filter.channel ? eq(conversations.channel, filter.channel) : undefined,
         filter.visitorPrincipalId
           ? eq(conversations.visitorPrincipalId, filter.visitorPrincipalId)
@@ -1972,29 +1886,7 @@ export async function listConversationsForAgent(
         filter.teamId
           ? sql`${conversations}.assigned_team_id = ${toUuid(filter.teamId)}`
           : undefined,
-        // "Waiting" scope: a customer is currently waiting on a reply.
-        filter.waitingOnly ? isNotNull(conversations.waitingSince) : undefined,
         searchCondition,
-        // Label filter: conversations carrying ANY of the selected labels. A
-        // DISTINCT subquery keeps the select shape (conversations only).
-        filter.tagIds && filter.tagIds.length > 0
-          ? inArray(
-              conversations.id,
-              db
-                .selectDistinct({ id: conversationTagAssignments.conversationId })
-                .from(conversationTagAssignments)
-                .innerJoin(
-                  conversationTags,
-                  eq(conversationTagAssignments.conversationTagId, conversationTags.id)
-                )
-                .where(
-                  and(
-                    inArray(conversationTagAssignments.conversationTagId, filter.tagIds),
-                    isNull(conversationTags.deletedAt)
-                  )
-                )
-            )
-          : undefined,
         // Segment filter: conversations whose visitor (the principal who opened
         // the conversation) is a member of ANY of the selected segments. Mirrors
         // the post/user inbox pattern (post.inbox.ts) — a subquery over
@@ -2070,7 +1962,7 @@ export async function listConversationsForAgent(
         // predicate — spread so an arbitrary number of rules compose without
         // nesting another `and(...)` level.
         ...(filter.attributeFilters ?? []).map((f) =>
-          attributeFilterCondition(f.key, f.operator, f.value)
+          attributeFilterCondition(conversations.customAttributes, f, today)
         ),
         // Convergence alias semantics (the Tickets-section scopes): only
         // conversations carrying an active customer-ticket link. EXISTS keeps
@@ -2078,7 +1970,15 @@ export async function listConversationsForAgent(
         // link pointing at a soft-deleted ticket so a deleted ticket's pair
         // can't keep listing. The shared fragment keeps this view and the
         // inbox nav's pair badge in lockstep.
-        filter.hasLinkedCustomerTicket ? hasLinkedCustomerTicketSql(actor) : undefined,
+        filter.hasLinkedCustomerTicket || ticketFieldCondition
+          ? hasLinkedCustomerTicketSql(
+              actor,
+              typeof filter.hasLinkedCustomerTicket === 'object'
+                ? filter.hasLinkedCustomerTicket
+                : undefined,
+              ticketFieldCondition
+            )
+          : undefined,
         // Keyset comparison for the active order (re-resolved cursor row). id is
         // always the final tiebreak so a page boundary never dupes or skips.
         mentionTimes
@@ -2093,19 +1993,27 @@ export async function listConversationsForAgent(
       )
     )
     .orderBy(
-      ...(relevance
-        ? relevanceOrderBy(relevance)
-        : mentionTimes
-          ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
-          : orderByForSort(sort))
+      ...(ordering?.orderBy ??
+        (relevance
+          ? relevanceOrderBy(relevance)
+          : mentionTimes
+            ? [sql`${mentionTimeMicrosSql} DESC`, desc(conversations.id)]
+            : orderByForSort(sort)))
     )
-    .limit(limit + 1)
+    .limit(limit + 1 + (ordering?.previous.length ?? 0))
 
+  const { rows, movedIds } = fieldWindow(fetched, ordering?.previous, (r) => r.id)
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
 
   if (page.length === 0) {
-    return { conversations: [], hasMore: false, nextCursor: null }
+    // The merged list may still have tickets to page through, so it needs these.
+    return {
+      conversations: [],
+      hasMore: false,
+      nextCursor: null,
+      ...(ordering && { movedIds }),
+    }
   }
 
   // Authors for all visitors + assigned agents in one batch.
@@ -2146,7 +2054,11 @@ export async function listConversationsForAgent(
   const tagMap = await loadConversationTagsForConversations(ids)
   const automaticLanguages = await automaticTranslationLanguages()
 
+  const fields = fieldOrder ? fieldPage(fieldOrder, page, (c) => c.id) : undefined
+  const lastId = page[page.length - 1].id
   return {
+    ...fields,
+    ...(ordering && { movedIds }),
     conversations: page.map((c) => ({
       ...toConversationDTO(
         c,
@@ -2170,8 +2082,9 @@ export async function listConversationsForAgent(
       isTest: c.isTest,
     })),
     hasMore,
-    // Opaque keyset cursor: the last conversation id, re-resolved on the next call.
-    nextCursor: page[page.length - 1].id,
+    nextCursor: fieldOrder
+      ? fieldCursor(fieldOrder, ids, fields?.fieldKeys ?? {}, movedIds)
+      : lastId,
     ...(mentionTimes
       ? {
           mentionedAtMicros: Object.fromEntries(

@@ -7,8 +7,9 @@
  * clean for workspaces that haven't adopted attributes.
  */
 import type { IntlShape } from 'react-intl'
+import { attributeDay } from '@/lib/shared/conversation/date-rules'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState, type FocusEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { ConversationId, TicketId } from '@quackback/ids'
@@ -18,7 +19,8 @@ import {
   type ConversationAttributeItem,
 } from '@/lib/client/queries/conversation-attributes'
 import { conversationKeys } from '@/lib/client/queries/conversation-keys'
-import { ticketKeys } from '@/lib/client/queries/inbox'
+import { inboxKeys, inboxQueries, ticketKeys } from '@/lib/client/queries/inbox'
+import { isHiddenTicketLink, type ConversationTicketLink } from '@/lib/shared/inbox/items'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 
 /** The dual target this editor writes to — mirrors SetAttributeTarget. */
@@ -26,7 +28,13 @@ export type ConversationAttributesEditorTarget =
   { conversationId: ConversationId } | { ticketId: TicketId }
 import { Badge } from '@/components/ui/badge'
 import { MENU_LABEL } from '@/components/ui/menu'
+import { useSetTicketFieldValue } from '@/lib/client/mutations/inbox'
+import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
+import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
+import { MOMENT_WITH_ZONE, useHydrated, useLocalDateFormatter } from '@/components/ui/local-date'
+import { localMinutes, localMoment, savedMoment } from '@/lib/shared/moment'
+import { cn } from '@/lib/shared/utils'
 import { Switch } from '@/components/ui/switch'
 import {
   Select,
@@ -42,9 +50,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { DetailRow as Row } from '@/components/shared/detail-row'
+import { ticketAnswerLabel } from './inbox-labels'
 import { toastError } from '@/lib/client/error-notice'
 
-const NONE = '__none__'
+const NONE = ''
 
 /** Human hint for where the current value came from. */
 function provenanceTitle(intl: IntlShape, raw: unknown): string | undefined {
@@ -61,25 +70,64 @@ function provenanceTitle(intl: IntlShape, raw: unknown): string | undefined {
     : undefined
 }
 
-/** Commit-on-blur/Enter text or number input (avoids a write per keystroke). */
+/** Commit-on-blur/Enter input (avoids a write per keystroke, or per digit of a year). */
 function InlineValueInput({
   type,
+  label,
   value,
+  title,
   onCommit,
 }: {
-  type: 'text' | 'number'
+  type: 'text' | 'long_text' | 'number' | 'date' | 'datetime-local'
+  label: string
   value: string
+  title?: string
   onCommit: (next: string) => void
 }) {
   const [draft, setDraft] = useState(value)
-  // Re-sync when another writer (workflow, another agent) changes the value.
-  useEffect(() => setDraft(value), [value])
-  const commit = () => {
-    if (draft !== value) onCommit(draft)
+  const settled = useRef(value)
+  // Re-sync when another writer (workflow, another agent) changes the value,
+  // but never over something still being typed.
+  useEffect(() => {
+    const before = settled.current
+    settled.current = value
+    setDraft((typed) => (typed === before ? value : typed))
+  }, [value])
+  const commit = (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    // A half-typed number or date reads as empty. It must not clear the answer.
+    if (e.target.validity.badInput) {
+      e.target.value = value
+      setDraft(value)
+      return
+    }
+    // The clocks skip some times. Show the one that is saved instead.
+    const next = type === 'datetime-local' ? localMinutes(localMoment(draft)) : draft
+    if (draft && !next) return setDraft(value)
+    setDraft(next)
+    if (next === value) return
+    settled.current = next
+    onCommit(next)
+  }
+  if (type === 'long_text') {
+    return (
+      <Textarea
+        aria-label={label}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setDraft(value)
+        }}
+        className="max-h-40 w-36 text-sm"
+      />
+    )
   }
   return (
     <Input
+      aria-label={label}
       type={type}
+      title={title}
+      max={type === 'datetime-local' ? '9999-12-31T23:59' : undefined}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -87,7 +135,10 @@ function InlineValueInput({
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         if (e.key === 'Escape') setDraft(value)
       }}
-      className="h-7 w-36 text-end text-sm"
+      className={cn(
+        'h-7 text-end',
+        type === 'datetime-local' ? 'w-44 px-2 text-xs md:text-xs' : 'w-36 text-sm'
+      )}
     />
   )
 }
@@ -97,17 +148,24 @@ function AttributeEditor({
   raw,
   onSet,
 }: {
-  definition: ConversationAttributeItem
+  definition: Pick<ConversationAttributeItem, 'label' | 'options'> & {
+    fieldType: ConversationAttributeItem['fieldType'] | 'long_text'
+    required?: boolean
+  }
   raw: unknown
-  onSet: (value: unknown) => void
+  onSet: (value: string | number | boolean | string[] | null) => void
 }) {
   const intl = useOptionalIntl()
+  const formatDate = useLocalDateFormatter()
+  const hydrated = useHydrated()
   const value = readAttributeValue(raw)?.v
   switch (definition.fieldType) {
     case 'text':
+    case 'long_text':
       return (
         <InlineValueInput
-          type="text"
+          type={definition.fieldType}
+          label={definition.label}
           value={typeof value === 'string' ? value : ''}
           onCommit={(next) => onSet(next.trim() === '' ? null : next)}
         />
@@ -116,6 +174,7 @@ function AttributeEditor({
       return (
         <InlineValueInput
           type="number"
+          label={definition.label}
           value={typeof value === 'number' ? String(value) : ''}
           onCommit={(next) => onSet(next.trim() === '' ? null : Number(next))}
         />
@@ -124,11 +183,22 @@ function AttributeEditor({
       return <Switch checked={value === true} onCheckedChange={(checked) => onSet(checked)} />
     case 'date':
       return (
-        <Input
+        <InlineValueInput
           type="date"
-          value={typeof value === 'string' ? value.slice(0, 10) : ''}
-          onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)}
-          className="h-7 w-36 text-sm"
+          label={definition.label}
+          value={attributeDay(value) ?? ''}
+          onCommit={(next) => onSet(next === '' ? null : next)}
+        />
+      )
+    case 'date_time':
+      return (
+        <InlineValueInput
+          type="datetime-local"
+          label={definition.label}
+          // The server cannot know the viewer's clock.
+          value={hydrated ? localMinutes(value) : ''}
+          title={formatDate(savedMoment(value), MOMENT_WITH_ZONE) || undefined}
+          onCommit={(next) => onSet(localMoment(next))}
         />
       )
     case 'select': {
@@ -138,7 +208,7 @@ function AttributeEditor({
           value={typeof value === 'string' && value !== '' ? value : NONE}
           onValueChange={(next) => onSet(next === NONE ? null : next)}
         >
-          <SelectTrigger size="sm" className="w-36">
+          <SelectTrigger aria-label={definition.label} size="sm" className="w-36">
             <SelectValue
               placeholder={intl.formatMessage({
                 id: 'admin.inbox.conversationAttributesEditor.none',
@@ -147,12 +217,14 @@ function AttributeEditor({
             />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE}>
-              {intl.formatMessage({
-                id: 'admin.inbox.conversationAttributesEditor.none',
-                defaultMessage: 'None',
-              })}
-            </SelectItem>
+            {!definition.required && (
+              <SelectItem value={NONE}>
+                {intl.formatMessage({
+                  id: 'admin.inbox.conversationAttributesEditor.none',
+                  defaultMessage: 'None',
+                })}
+              </SelectItem>
+            )}
             {options.map((o) => (
               <SelectItem key={o.id} value={o.id} title={o.description ?? undefined}>
                 {o.label}
@@ -203,14 +275,69 @@ function AttributeEditor({
   }
 }
 
+export function TicketFieldEditor({
+  ticketId,
+  field,
+  value,
+  onChanged,
+}: {
+  ticketId: TicketId
+  field: TicketFormField
+  value: unknown
+  onChanged: () => void
+}) {
+  const intl = useOptionalIntl()
+  const mutation = useSetTicketFieldValue()
+  // A checkbox answer has three states: yes, no and unanswered.
+  const checkbox = field.type === 'checkbox'
+  const answer = typeof value === 'string' ? ticketOptionName(field, value) : value
+  const options = checkbox
+    ? [true, false]
+        .filter((v) => v || !field.required)
+        .map((v) => ({ id: String(v), label: ticketAnswerLabel(intl, v) }))
+    : (field.options?.map((label) => ({ id: label, label })) ?? null)
+
+  return (
+    <AttributeEditor
+      key={mutation.failureCount}
+      definition={{
+        label: field.label,
+        fieldType: checkbox ? 'select' : field.type,
+        options,
+        required: field.required,
+      }}
+      raw={checkbox && typeof answer === 'boolean' ? String(answer) : answer}
+      onSet={(next) => {
+        if (Array.isArray(next)) return
+        mutation.mutate(
+          { ticketId, key: field.key, value: checkbox && next !== null ? next === 'true' : next },
+          {
+            onSuccess: onChanged,
+            onError: (e) =>
+              toastError(
+                e,
+                intl.formatMessage({
+                  id: 'admin.inbox.conversationAttributesEditor.updateFailed',
+                  defaultMessage: 'Failed to update attribute',
+                })
+              ),
+          }
+        )
+      }}
+    />
+  )
+}
+
 export const ConversationAttributesEditor = memo(function ConversationAttributesEditor({
   target,
   customAttributes,
+  legacyAttributeKeys,
   onChanged,
   enabled = true,
 }: {
   target: ConversationAttributesEditorTarget
   customAttributes: Record<string, unknown>
+  legacyAttributeKeys?: string[]
   onChanged: () => void
   /** Skip fetching while the panel is hidden (mirrors the sibling queries). */
   enabled?: boolean
@@ -218,7 +345,7 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
   const intl = useOptionalIntl()
   const queryClient = useQueryClient()
   const { data: definitions } = useQuery({
-    ...conversationAttributeQueries.live(),
+    ...conversationAttributeQueries.live('ticketId' in target ? target.ticketId : undefined),
     enabled,
   })
 
@@ -226,12 +353,30 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
     mutationFn: (input: { key: string; value: unknown }) =>
       setConversationAttributeValueFn({ data: { ...target, ...input } }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey:
-          'conversationId' in target
-            ? conversationKeys.agentThread(target.conversationId)
-            : ticketKeys.detail(target.ticketId),
-      })
+      if ('conversationId' in target) {
+        const link = queryClient.getQueryData(
+          inboxQueries.conversationTicketLink(target.conversationId).queryKey
+        )
+        if (link && !isHiddenTicketLink(link)) {
+          void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(link.id) })
+        }
+        void queryClient.invalidateQueries({
+          queryKey: conversationKeys.agentThread(target.conversationId),
+        })
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(target.ticketId) })
+        // Only a conversation the viewer has opened can have a cached link.
+        const links = queryClient.getQueriesData<ConversationTicketLink | null>({
+          queryKey: inboxKeys.conversationTicketLinks(),
+        })
+        for (const [key, link] of links) {
+          if (link && !isHiddenTicketLink(link) && link.id === target.ticketId) {
+            void queryClient.invalidateQueries({
+              queryKey: conversationKeys.agentThread(key.at(-1) as ConversationId),
+            })
+          }
+        }
+      }
       onChanged()
     },
     onError: (e) =>
@@ -255,7 +400,13 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
         })}
       </span>
       {definitions.map((def) => {
-        const raw = customAttributes[def.key]
+        const stored = customAttributes[def.key]
+        const raw =
+          'ticketId' in target &&
+          !readAttributeValue(stored)?.src &&
+          !legacyAttributeKeys?.includes(def.key)
+            ? undefined
+            : stored
         const isAiSet = readAttributeValue(raw)?.src === 'ai'
         return (
           <div key={def.id} title={isAiSet ? undefined : provenanceTitle(intl, raw)}>
@@ -277,6 +428,7 @@ export const ConversationAttributesEditor = memo(function ConversationAttributes
                   </Badge>
                 )}
                 <AttributeEditor
+                  key={setValue.variables?.key === def.key ? setValue.failureCount : 0}
                   definition={def}
                   raw={raw}
                   onSet={(value) => setValue.mutate({ key: def.key, value })}

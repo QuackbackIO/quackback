@@ -17,7 +17,14 @@
  * key isn't one the node declares. Applies to writes only (create/update) —
  * an already-stored graph is never re-validated on read.
  */
+import { isTypeId } from '@quackback/ids'
 import { z } from 'zod'
+import {
+  DATE_OPERATORS,
+  MAX_DATE_OFFSET,
+  isDateOperator,
+  validDateTarget,
+} from '@/lib/shared/conversation/date-rules'
 import {
   ATTRIBUTE_FIELD_PREFIX,
   PERSON_ATTRIBUTE_FIELD_PREFIX,
@@ -47,6 +54,7 @@ const DYNAMIC_ATTRIBUTE_FIELD_PREFIXES = [
 ] as const
 
 const conditionOperator = z.enum([
+  ...DATE_OPERATORS,
   'eq',
   'neq',
   'contains',
@@ -63,26 +71,32 @@ const conditionOperator = z.enum([
   'is_empty',
 ])
 
-const conditionLeaf = z.object({
-  // Validated against the evaluator's field catalogue so a typo is caught on
-  // save. Attribute predicates are dynamic (conversation.attr.<key>,
-  // person.attr.<key>, company.attr.<key>) so they pass by prefix instead of
-  // the static enum.
-  field: z.union([
-    z.enum(CONDITION_FIELDS),
-    z
-      .string()
-      .refine(
-        (f) =>
-          DYNAMIC_ATTRIBUTE_FIELD_PREFIXES.some(
-            (prefix) => f.startsWith(prefix) && f.length > prefix.length
-          ),
-        { message: 'Unknown condition field' }
-      ),
-  ]),
-  op: conditionOperator,
-  value: z.unknown().optional(),
-})
+const conditionLeaf = z
+  .object({
+    // Validated against the evaluator's field catalogue so a typo is caught on
+    // save. Attribute predicates are dynamic (conversation.attr.<key>,
+    // person.attr.<key>, company.attr.<key>) so they pass by prefix instead of
+    // the static enum.
+    field: z.union([
+      z.enum(CONDITION_FIELDS),
+      z
+        .string()
+        .refine(
+          (f) =>
+            DYNAMIC_ATTRIBUTE_FIELD_PREFIXES.some(
+              (prefix) => f.startsWith(prefix) && f.length > prefix.length
+            ),
+          { message: 'Unknown condition field' }
+        ),
+    ]),
+    op: conditionOperator,
+    value: z.unknown().optional(),
+  })
+  .refine(
+    ({ field, op, value }) =>
+      !isDateOperator(op) ||
+      (field.startsWith(ATTRIBUTE_FIELD_PREFIX) && validDateTarget(op, value))
+  )
 
 // Recursive: a group nests conditions under all / any. The group is strict so a
 // typo'd leaf (bad field) can't slip through as an empty group when its unknown
@@ -120,6 +134,66 @@ const snoozeActionSchema = z.union([
     .strict(),
 ])
 
+// Keep the new branch lazy. The inbox also imports workflow server functions.
+const workflowField = () =>
+  z
+    .string()
+    .max(256)
+    .regex(
+      /^(?:workspace\.[^\0]{1,100}|ticket_type\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\.[a-z0-9_]{1,64})$/
+    )
+export const setFieldSchema = z.lazy(() => {
+  const field = workflowField()
+  const text = z
+    .string()
+    .min(1)
+    .max(4000)
+    .regex(/^(?=[^\0]*$)\s*\S/)
+  return z.strictObject({
+    type: z.literal('set_field'),
+    field,
+    value: z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('fixed'),
+        value: z.union([text, z.number(), z.boolean(), z.array(text.max(100)).min(1).max(100)]),
+      }),
+      z.strictObject({
+        kind: z.literal('days'),
+        days: z.number().int().min(0).max(MAX_DATE_OFFSET),
+      }),
+      z.strictObject({ kind: z.literal('copy'), field }),
+      z.strictObject({ kind: z.literal('clear') }),
+    ]),
+  })
+})
+export type SetFieldAction = z.infer<typeof setFieldSchema>
+
+export const MAX_NOTIFICATION_PEOPLE = 25
+export const MAX_NOTIFICATION_LENGTH = 500
+export const notifyTeammatesSchema = z.lazy(() =>
+  z
+    .strictObject({
+      type: z.literal('notify_teammates'),
+      assignee: z.boolean().optional(),
+      teamId: z
+        .string()
+        .refine((id): boolean => isTypeId(id, 'team'))
+        .optional(),
+      principalIds: z
+        .array(z.string().refine((id): boolean => isTypeId(id, 'principal')))
+        .max(MAX_NOTIFICATION_PEOPLE)
+        .optional(),
+      message: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MAX_NOTIFICATION_LENGTH)
+        .regex(/^[^\0]+$/),
+    })
+    .refine((a) => a.assignee || a.teamId || a.principalIds?.length)
+)
+export type NotifyTeammatesAction = z.infer<typeof notifyTeammatesSchema>
+
 export const actionSchema = z.union([
   z.object({ type: z.literal('assign_agent'), principalId: z.string().min(1) }),
   z.object({ type: z.literal('assign_team'), teamId: z.string().min(1) }),
@@ -149,6 +223,8 @@ export const actionSchema = z.union([
     // its original behavior.
     target: z.enum(['conversation', 'ticket']).optional(),
   }),
+  setFieldSchema,
+  notifyTeammatesSchema,
   z.object({ type: z.literal('set_attribute'), key: z.string().min(1), value: z.unknown() }),
   // EVENTING-V2 WO-10: outbound webhook delivery is awaited through safeFetch
   // (the SSRF chokepoint); the URL is validated here.
@@ -162,9 +238,7 @@ export const actionSchema = z.union([
     type: z.literal('add_note'),
     body: z.string().min(1).max(MAX_CONVERSATION_MESSAGE_LENGTH),
   }),
-  // Ticket actions (support platform's ticket-actions extension) — see
-  // action.executor.ts's WorkflowAction doc for the resolve-the-linked-ticket
-  // + throw-if-none policy both share.
+  // Like a ticket SLA, this step is skipped when there is no linked ticket.
   z.object({ type: z.literal('set_ticket_status'), statusId: z.string().min(1) }),
   // Optional ticketTypeId (convergence Phase 4): absent = the customer-category
   // default type. A no-op when the conversation already has a linked customer
@@ -322,7 +396,7 @@ const nodeSchema = z.discriminatedUnion('type', [
     type: z.literal('collect_data'),
     body: blockBodySchema,
     attributeKey: z.string().min(1),
-    fieldType: z.enum(['text', 'number', 'select', 'date']),
+    fieldType: z.enum(['text', 'number', 'select', 'date', 'date_time']),
     options: z.array(attributeOptionSchema).optional(),
     required: z.boolean(),
   }),
@@ -603,6 +677,13 @@ export const triggerSettingsSchema = z
     inactivityMinutes: z.number().int().min(1).max(MAX_INACTIVITY_MINUTES).optional(),
     breachLeadMinutes: z.number().int().min(1).max(MAX_BREACH_LEAD_MINUTES).optional(),
     ticketStatusCategory: ticketStatusCategorySchema.optional(),
+    dateField: z.lazy(workflowField).optional(),
+    dateDays: z.lazy(() => z.number().int().min(-MAX_DATE_OFFSET).max(MAX_DATE_OFFSET)).optional(),
+    ticketField: z
+      .string()
+      .max(256)
+      .regex(/^(?:workspace\.[^\0]{1,100}|ticket_type\.[^.]+\.[a-z0-9_]{1,64})$/)
+      .optional(),
     /** `triggerSettings.pagePath` (page.visited trigger): restricts the
      *  trigger to firing when the visited URL's pathname matches — exact, or
      *  a trailing `*` for a prefix pattern (`/docs/*`). Absent = "any page"

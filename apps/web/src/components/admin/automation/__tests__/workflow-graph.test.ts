@@ -65,6 +65,32 @@ import { createIntl } from 'react-intl'
 const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 describe('triggerText', () => {
+  it('names no timing for a zero offset while the kind of field is unknown', () => {
+    const settings = { dateField: 'ticket_field_a', dateDays: 0 }
+    expect(triggerText(intl, 'date.reached', settings)).toBe('Date reached')
+    expect(triggerText(intl, 'date.reached', { ...settings, dateDays: -1 })).toBe(
+      'Date reached · Before · 1 day'
+    )
+    const names = new Map([['ticket_field_a', 'Call booked']])
+    expect(triggerText(intl, 'date.reached', settings, names)).toBe('Date reached · Call booked')
+    expect(triggerText(intl, 'date.reached', settings, names, false)).toBe(
+      'Date reached · Call booked · On the day'
+    )
+    expect(triggerText(intl, 'date.reached', settings, names, true)).toBe(
+      'Date reached · Call booked · At the time'
+    )
+  })
+
+  it('shows the chosen date and offset on the trigger', () => {
+    expect(
+      triggerText(
+        intl,
+        'date.reached',
+        { dateField: 'workspace.due', dateDays: -1 },
+        new Map([['workspace.due', 'Due']])
+      )
+    ).toBe('Date reached · Due · Before · 1 day')
+  })
   it('shows silence thresholds on configured triggers and keeps picker labels short', () => {
     const customer = 'conversation.customer_unresponsive'
     expect(triggerText(intl, customer)).toBe('Customer stopped responding')
@@ -883,7 +909,7 @@ describe('attribute condition fields', () => {
       ['checkbox', 'is_escalated', ['eq']],
       ['number', 'seats', ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is_set', 'is_empty']],
       ['text', 'summary', ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty']],
-      ['date', 'renewal', ['is_set', 'is_empty']],
+      ['date', 'renewal', ['is_set', 'is_empty', 'before', 'after', 'on', 'in_next_days']],
     ] as const)('%s attributes offer exactly %j', (_type, key, expected) => {
       const resolved = resolveConditionField(intl, attributeFieldForKey(key), attributeDefs)
       expect([...resolved.operators]).toEqual([...expected])
@@ -982,6 +1008,17 @@ describe('attribute condition fields', () => {
         value: true,
       }
       expect(conditionSummary(intl, condition, attributeDefs)).toBe('Escalated is yes')
+    })
+
+    it.each([
+      ['before', 0, 'is before today'],
+      ['after', 7, 'is after 7 days from now'],
+      ['on', -2, 'is on 2 days ago'],
+      ['in_next_days', 1, 'is in the next 1 day'],
+    ] as const)('summarizes %s %s relative to today', (op, value, label) => {
+      expect(
+        conditionSummary(intl, { field: 'conversation.attr.renewal', op, value }, attributeDefs)
+      ).toBe('Renewal date ' + label)
     })
 
     it('falls back to the raw key when the definition is missing', () => {
@@ -1086,7 +1123,7 @@ describe('attribute condition fields', () => {
 
     it('is offered in the field picker under its own Ticket group', () => {
       const group = STATIC_CONDITION_FIELD_GROUPS.find((g) => g.label === 'Ticket')
-      expect(group?.fields).toEqual(['ticket.type'])
+      expect(group?.fields).toEqual(['ticket.type', 'ticket.new_value'])
     })
 
     it('conditionSummary renders the type name, and falls back to the raw id for an archived one', () => {
@@ -2127,4 +2164,11 @@ describe('audienceUnreachableFieldWarning', () => {
     expect(audienceUnreachableFieldWarning(intl, 'conversation.created', undefined)).toBeNull()
     expect(audienceUnreachableFieldWarning(intl, 'conversation.created', {})).toBeNull()
   })
+})
+
+it.each([0, -7, 10, '2024-02-29'])('round trips a date condition targeting %s', (value) => {
+  const leaf = { field: 'conversation.attr.due', op: 'before', value } as const
+  const draft = conditionToDraft(leaf)
+  expect(draft.kind).toBe('simple')
+  if (draft.kind === 'simple') expect(draftToCondition(draft)).toEqual(leaf)
 })

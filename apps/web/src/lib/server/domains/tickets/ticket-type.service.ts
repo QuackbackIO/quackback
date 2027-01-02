@@ -43,7 +43,13 @@ import {
 } from '@/lib/server/db'
 import type { TicketTypeId } from '@quackback/ids'
 import { TICKET_TYPES, type TicketType } from '@/lib/shared/db-types'
-import { ticketFormSchema, type TicketFormField, type TicketTypeDTO } from '@/lib/shared/tickets'
+import { liveTicketFields, type TicketFormField, type TicketTypeDTO } from '@/lib/shared/tickets'
+import {
+  ticketFormSchema,
+  ticketFormPatchSchema,
+  applyTicketOptionRenames,
+  type TicketFormFieldPatch,
+} from '@/lib/shared/ticket-form'
 import { TAXONOMY_DEFAULT_COLOR } from '@/lib/shared/schemas/taxonomy'
 import {
   assertHexColor,
@@ -53,6 +59,8 @@ import {
 } from '@/lib/server/utils'
 import { NotFoundError, ValidationError, ConflictError, ForbiddenError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
+import { ticketFieldId } from '@/lib/shared/workflows/fields'
+import { archiveFields, type PausedWorkflows } from '../workflows/workflow-field-usage'
 import { uniqueUnderscoreSlug } from './unique-slug'
 
 const log = logger.child({ component: 'ticket-types' })
@@ -78,7 +86,7 @@ export interface UpdateTicketTypeInput {
   category?: TicketType
   icon?: string | null
   color?: string
-  fields?: TicketFormField[]
+  fields?: TicketFormFieldPatch[]
   intakeVisible?: boolean
   isDefault?: boolean
   position?: number
@@ -130,13 +138,6 @@ function validateName(name: string | undefined): string {
 function validateColor(color: string | undefined): string {
   if (color === undefined) return TAXONOMY_DEFAULT_COLOR
   return assertHexColor(color, 'Color must be in hex format (e.g., #3b82f6)')
-}
-
-/** Parse a fields draft against the shared intake-form schema (the same zod
- *  the client editor runs, so the two never drift). */
-function validateFields(fields: TicketFormField[] | undefined): TicketFormField[] {
-  if (fields === undefined) return []
-  return ticketFormSchema.parse(fields)
 }
 
 function validateCategory(category: TicketType | undefined): TicketType {
@@ -221,7 +222,11 @@ export async function ticketTypeUsageMap(): Promise<Map<TicketTypeId, number>> {
 
 /** Project a registry row to its client-safe DTO (the settings manager, the
  *  create-dialog picker, and the intake pickers all consume this shape). */
-export function ticketTypeToDTO(row: TicketTypeEntity, ticketCount?: number): TicketTypeDTO {
+export function ticketTypeToDTO(
+  row: TicketTypeEntity & PausedWorkflows,
+  ticketCount?: number
+): TicketTypeDTO {
+  const archivedFields = row.fields.filter((field) => field.archivedAt)
   return {
     id: row.id,
     name: row.name,
@@ -229,7 +234,9 @@ export function ticketTypeToDTO(row: TicketTypeEntity, ticketCount?: number): Ti
     category: row.category,
     icon: row.icon,
     color: row.color,
-    fields: row.fields,
+    fields: liveTicketFields(row.fields),
+    ...(archivedFields.length ? { archivedFields } : {}),
+    ...(row.pausedWorkflowIds?.length ? { pausedWorkflowIds: row.pausedWorkflowIds } : {}),
     isDefault: row.isDefault,
     position: row.position,
     intakeVisible: row.intakeVisible,
@@ -247,7 +254,7 @@ export async function createTicketType(input: CreateTicketTypeInput): Promise<Ti
   const name = validateName(input.name)
   const category = validateCategory(input.category)
   const color = validateColor(input.color)
-  const fields = validateFields(input.fields)
+  const fields = ticketFormSchema.parse(input.fields ?? [])
   const slug = input.slug !== undefined ? validateSlug(input.slug) : await uniqueSlug(name)
 
   // Append after the current max position within the category.
@@ -307,20 +314,51 @@ function throwTicketTypeError(error: unknown, slug?: string): never {
 export async function updateTicketType(
   id: TicketTypeId,
   patch: UpdateTicketTypeInput
-): Promise<TicketTypeEntity> {
+): Promise<TicketTypeEntity & PausedWorkflows> {
   log.debug({ ticket_type_id: id }, 'update ticket type')
   try {
-    return await db.transaction((tx) => applyTicketTypeUpdate(tx, id, patch))
+    return await archiveFields((tx) => applyTicketTypeUpdate(tx, id, patch))
   } catch (error) {
     throwTicketTypeError(error, patch.slug)
   }
+}
+
+/**
+ * The form after an edit. A field the patch leaves out is archived, never
+ * dropped: its answers, option names and key stay. Archived fields keep their
+ * place at the end, and one returns only when the patch says `restore`.
+ */
+function mergeFields(existing: TicketFormField[], patches: TicketFormFieldPatch[]) {
+  const submitted = new Set(patches.map((field) => field.key))
+  const archivedAt = new Date().toISOString()
+  const archived: string[] = []
+  const restored: string[] = []
+  const fields = patches.map((field) => {
+    const previous = existing.find((f) => f.key === field.key)
+    if (previous?.archivedAt && !field.restore)
+      throw new ConflictError(
+        'DUPLICATE_KEY',
+        `Field '${field.key}' is archived. Restore it or use another key.`
+      )
+    if (previous?.archivedAt) restored.push(field.key)
+    const updated = applyTicketOptionRenames(previous, field)
+    if (!updated)
+      throw new ValidationError('VALIDATION_ERROR', 'Invalid rename or option name already in use')
+    return updated
+  })
+  for (const field of existing) {
+    if (submitted.has(field.key)) continue
+    if (!field.archivedAt) archived.push(field.key)
+    fields.push(field.archivedAt ? field : { ...field, archivedAt })
+  }
+  return { fields, archived, restored }
 }
 
 async function applyTicketTypeUpdate(
   tx: Transaction,
   id: TicketTypeId,
   patch: UpdateTicketTypeInput
-): Promise<TicketTypeEntity> {
+) {
   // A concurrent promotion or move must not change the default we checked.
   const [existing] = await tx
     .select()
@@ -333,11 +371,18 @@ async function applyTicketTypeUpdate(
   if (!existing) throw new NotFoundError('TICKET_TYPE_NOT_FOUND', `Ticket type ${id} not found`)
 
   const updateData: Partial<TicketTypeEntity> = {}
+  let archived: string[] = []
+  let restored: string[] = []
   if (patch.name !== undefined) updateData.name = validateName(patch.name)
   if (patch.slug !== undefined) updateData.slug = validateSlug(patch.slug)
   if (patch.color !== undefined) updateData.color = validateColor(patch.color)
   if (patch.icon !== undefined) updateData.icon = patch.icon?.trim() || null
-  if (patch.fields !== undefined) updateData.fields = validateFields(patch.fields)
+  if (patch.fields !== undefined) {
+    const merged = mergeFields(existing.fields, ticketFormPatchSchema.parse(patch.fields))
+    updateData.fields = merged.fields
+    archived = merged.archived.map((key) => ticketFieldId(id, key))
+    restored = merged.restored.map((key) => ticketFieldId(id, key))
+  }
   if (patch.intakeVisible !== undefined) updateData.intakeVisible = patch.intakeVisible
   if (patch.position !== undefined) updateData.position = patch.position
 
@@ -378,14 +423,14 @@ async function applyTicketTypeUpdate(
     updateData.isDefault = true
   }
   // Repeating the current category or default can leave no columns to update.
-  if (Object.keys(updateData).length === 0) return existing
+  if (Object.keys(updateData).length === 0) return { row: existing, archived, restored }
   const [updated] = await tx
     .update(ticketTypes)
     .set(updateData)
     .where(and(eq(ticketTypes.id, id), isNull(ticketTypes.deletedAt)))
     .returning()
   if (!updated) throw new NotFoundError('TICKET_TYPE_NOT_FOUND', `Ticket type ${id} not found`)
-  return updated
+  return { row: updated, archived, restored }
 }
 
 /**

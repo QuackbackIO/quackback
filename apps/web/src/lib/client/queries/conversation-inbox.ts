@@ -34,9 +34,9 @@ import {
 } from '@/lib/client/queries/conversation-panel-cache'
 import type { ConversationPriority } from '@/lib/shared/conversation/types'
 import type { Channel } from '@/lib/shared/channels'
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import {
   explicitConversationSort,
-  type ConversationSort,
   type ConversationViewListParams,
 } from '@/lib/shared/conversation/views'
 
@@ -56,7 +56,7 @@ export const conversationInboxQueries = {
     // pre-translated rule set. Both leave the base key byte-identical when
     // absent/default, so the loader's SSR prefetch keeps hydrating existing
     // scopes and the key-parity test still passes.
-    sort?: ConversationSort,
+    sort?: InboxOrder,
     customParams?: ConversationViewListParams,
     // Quackback AI view sub-filter (Resolved / Escalated / Pending); only set on the
     // 'quinn' scope, so it leaves every other scope's key byte-identical.
@@ -74,7 +74,7 @@ export const conversationInboxQueries = {
     // sort is the default depends on the search term, mirroring buildListParams
     // so the key and the params it encodes never disagree.
     const key = [...baseKey]
-    const pinnedSort = explicitConversationSort(sort, !!search)
+    const pinnedSort = isFieldSort(sort) ? sort : explicitConversationSort(sort, !!search)
     if (pinnedSort) key.push(`sort:${pinnedSort}`)
     if (companyId) key.push(companyId)
     if (aiBucket) key.push(`ai:${aiBucket}`)

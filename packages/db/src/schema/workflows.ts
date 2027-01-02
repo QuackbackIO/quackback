@@ -22,6 +22,7 @@ import { sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
 import { principal } from './auth'
 import { conversations } from './conversation'
+import { tickets } from './tickets'
 import type { TiptapContent } from '../types'
 
 /** customer_facing = exclusive per conversation; background = parallel. */
@@ -77,6 +78,8 @@ export const workflowRuns = pgTable(
     id: typeIdWithDefault('workflow_run')('id').primaryKey(),
     workflowId: typeIdColumn('workflow')('workflow_id').notNull(),
     conversationId: typeIdColumnNullable('conversation')('conversation_id'),
+    /** Set only for a run on a ticket that has no conversation. */
+    ticketId: typeIdColumnNullable('ticket')('ticket_id'),
     subjectPrincipalId: typeIdColumnNullable('principal')('subject_principal_id'),
     state: text('state').$type<WorkflowRunState>().notNull().default('running'),
     // Denormalized from workflows.class at insert time (not read via a join) so
@@ -112,6 +115,11 @@ export const workflowRuns = pgTable(
       foreignColumns: [conversations.id],
     }).onDelete('cascade'),
     foreignKey({
+      name: 'workflow_runs_ticket_id_fkey',
+      columns: [table.ticketId],
+      foreignColumns: [tickets.id],
+    }).onDelete('cascade'),
+    foreignKey({
       name: 'workflow_runs_subject_principal_id_fkey',
       columns: [table.subjectPrincipalId],
       foreignColumns: [principal.id],
@@ -119,6 +127,10 @@ export const workflowRuns = pgTable(
     index('workflow_runs_conversation_state_idx')
       .on(table.conversationId, table.state)
       .where(sql`"conversation_id" IS NOT NULL`),
+    // Built after the server starts, see DEFERRED_INDEX_SPECS.
+    index('workflow_runs_ticket_idx')
+      .on(table.ticketId)
+      .where(sql`"ticket_id" IS NOT NULL`),
     index('workflow_runs_state_idx').on(table.state),
     // Per-workflow run listings and the retention compactor's per-workflow
     // scans; also the FK RI lookup on workflow deletion.

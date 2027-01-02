@@ -14,7 +14,10 @@ import { testDatabaseUnusable } from '@/lib/server/__tests__/test-database'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
-import { createId, type PrincipalId, type StatusComponentId } from '@quackback/ids'
+import { createId, type PrincipalId, type StatusComponentId, type WorkflowId } from '@quackback/ids'
+import type { EventData } from '@/lib/server/events/types'
+import { publishCurrentUpdate } from '../../workflows/status-publication'
+import { statusEventToWorkflowTrigger } from '../../workflows/status-trigger'
 
 const race = vi.hoisted(() => ({
   schema: `status_post_race_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -43,8 +46,10 @@ import {
   sql,
   statusComponents,
   statusIncidents,
+  statusIncidentUpdates,
   statusMonitorDowntimes,
   statusMonitorState,
+  workflowRuns,
 } from '@/lib/server/db'
 import { postDowntime } from '../status.monitor-post'
 import { autoPostDowntime, type EscalationDeps } from '../status.monitor-escalation'
@@ -63,6 +68,8 @@ const TABLES = [
   'status_incidents',
   'status_incident_components',
   'status_incident_updates',
+  'workflow_runs',
+  'workflow_run_events',
   // The guard reads whether maintenance holds the monitor, and the email cap
   // counts a workflow's emailed updates from the event log.
   'status_maintenance_windows',
@@ -248,6 +255,103 @@ describe.skipIf(!available)('posting a monitor incident under races', { timeout:
       .from(statusMonitorDowntimes)
       .where(eq(statusMonitorDowntimes.id, downtimeId))
     expect(dt.state).toBe('posted')
+  })
+
+  it.each(['confirmation', 'incident'])(
+    'a delayed Down waits for the incident before locking and rechecking the %s',
+    async (change) => {
+      expect(await autoPostDowntime(downtimeId, new Date(), deps)).toBe('posted')
+      const [dt] = await db!
+        .select()
+        .from(statusMonitorDowntimes)
+        .where(eq(statusMonitorDowntimes.id, downtimeId))
+      const [run] = await db!
+        .insert(workflowRuns)
+        .values({ workflowId: createId('workflow') as WorkflowId })
+        .returning()
+      const confirmedAt = dt.confirmedAt!
+      const trigger = statusEventToWorkflowTrigger({
+        type: 'status.monitor_down',
+        timestamp: confirmedAt.toISOString(),
+        data: { componentId: monitor, downtimeId, confirmedAt: confirmedAt.toISOString() },
+      } as unknown as EventData)!
+      let publication!: ReturnType<typeof publishCurrentUpdate>
+      try {
+        await holder!.transaction(async (tx) => {
+          // Send again takes the incident first and must still be able to write the downtime.
+          await tx
+            .update(statusIncidents)
+            .set({ conversationReplyBy: person })
+            .where(eq(statusIncidents.id, dt.incidentId!))
+          publication = publishCurrentUpdate(
+            run,
+            0,
+            trigger,
+            { id: downtimeId, componentId: monitor, confirmedAt },
+            { status: 'identified', body: 'Found the cause.', notifySubscribers: false }
+          )
+          publication.catch(() => {})
+          await waitingOnLocks(1)
+          await tx.execute(sql`set local lock_timeout='500ms'`)
+          await tx
+            .update(statusMonitorDowntimes)
+            .set(
+              change === 'confirmation'
+                ? { confirmedAt: new Date() }
+                : { incidentId: createId('status_incident') }
+            )
+            .where(eq(statusMonitorDowntimes.id, downtimeId))
+        })
+      } finally {
+        await publication?.catch(() => {})
+      }
+      await expect(publication).rejects.toThrow('The incident is not posted')
+      expect(await db!.select().from(statusIncidentUpdates)).toHaveLength(1)
+    }
+  )
+
+  it('a delayed Down never waits for a downtime while it holds the incident', async () => {
+    expect(await autoPostDowntime(downtimeId, new Date(), deps)).toBe('posted')
+    const [dt] = await db!
+      .select()
+      .from(statusMonitorDowntimes)
+      .where(eq(statusMonitorDowntimes.id, downtimeId))
+    const [run] = await db!
+      .insert(workflowRuns)
+      .values({ workflowId: createId('workflow') as WorkflowId })
+      .returning()
+    const confirmedAt = dt.confirmedAt!
+    const trigger = statusEventToWorkflowTrigger({
+      type: 'status.monitor_down',
+      timestamp: confirmedAt.toISOString(),
+      data: { componentId: monitor, downtimeId, confirmedAt: confirmedAt.toISOString() },
+    } as unknown as EventData)!
+    let publication: ReturnType<typeof publishCurrentUpdate> | undefined
+    try {
+      await holder!.transaction(async (tx) => {
+        // A recovery takes the downtime first, then its incident.
+        await tx
+          .select()
+          .from(statusMonitorDowntimes)
+          .where(eq(statusMonitorDowntimes.id, downtimeId))
+          .for('update')
+        publication = publishCurrentUpdate(
+          run,
+          0,
+          trigger,
+          { id: downtimeId, componentId: monitor, confirmedAt },
+          { status: 'identified', body: 'Found the cause.', notifySubscribers: false }
+        )
+        const settled = publication.then(
+          () => true,
+          () => true
+        )
+        const waited = new Promise((resolve) => setTimeout(() => resolve('blocked'), 5_000))
+        expect(await Promise.race([settled, waited])).toBe(true)
+      })
+    } finally {
+      await publication?.catch(() => {})
+    }
   })
 
   it("a person's Post racing a sweep posts once", async () => {

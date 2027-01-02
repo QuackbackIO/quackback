@@ -14,7 +14,8 @@
  *   (`readDowntimes`). The colour is the monitor's "When down, show as"
  *   status on a day a downtime touched.
  * - **Manual monitors** are derived from their status events
- *   (`deriveUptimeDays`).
+ *   (`deriveUptimeDays`) and the past incidents and maintenance logged on
+ *   them (`withLoggedPast`).
  *
  * Each day also counts the posted incidents open on it, and each series
  * carries its uptime over the last 24 hours and the last 7, 30 and 90 days,
@@ -43,7 +44,7 @@ import {
   statusMonitorRollups,
 } from '@/lib/server/db'
 import type { StatusComponentId } from '@quackback/ids'
-import { deriveUptimeDays, statusSegments, UPTIME_STATUSES } from './status.calc'
+import { deriveUptimeDays, statusSegments, UPTIME_STATUSES, withLoggedPast } from './status.calc'
 import {
   DAY_MS,
   HOUR_MS,
@@ -160,7 +161,9 @@ async function readIncidentSpans(ids: StatusComponentId[], from: Date, now: Date
   return db
     .select({
       componentId: statusIncidentComponents.componentId,
+      componentStatus: statusIncidentComponents.componentStatus,
       kind: statusIncidents.kind,
+      backfilled: statusIncidents.backfilled,
       startedAt: statusIncidents.startedAt,
       resolvedAt: statusIncidents.resolvedAt,
     })
@@ -323,14 +326,19 @@ export async function readUptimeSeries(
   const eventsBy = groupBy(events)
 
   return components.map((c) => {
-    const spansOf = (kind: 'incident' | 'maintenance') =>
-      (incidentsBy.get(c.id) ?? [])
-        .filter((r) => r.kind === kind)
-        .map((r) => ({ start: r.startedAt.getTime(), end: r.resolvedAt?.getTime() ?? nowMs }))
+    const rows = (incidentsBy.get(c.id) ?? []).map((r) => ({
+      ...r,
+      start: r.startedAt.getTime(),
+      end: r.resolvedAt?.getTime() ?? nowMs,
+    }))
+    const spansOf = (kind: 'incident' | 'maintenance') => rows.filter((r) => r.kind === kind)
     const incidents = spansOf('incident')
 
     if (!isChecked(c)) {
-      const list = eventsBy.get(c.id) ?? []
+      const logged = rows
+        .filter((r) => r.backfilled)
+        .map(({ start, end, componentStatus }) => ({ start, end, status: componentStatus }))
+      const list = withLoggedPast(eventsBy.get(c.id) ?? [], logged, 'operational')
       return {
         componentId: c.id,
         // No event before the window start reads as 'operational' (the

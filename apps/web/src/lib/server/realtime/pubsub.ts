@@ -42,12 +42,14 @@
  * subscriber. That configuration is not supposed to exist, which is exactly why
  * nothing else would have caught it.
  */
-import { sql } from 'drizzle-orm'
-import { db } from '@/lib/server/db'
+import { sql, type SQL } from 'drizzle-orm'
+import { config } from '@/lib/server/config'
+import { db, type Transaction } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { currentWorkspaceNamespace } from '../workspaces/workspace-keyed'
 import { isPooledTenancy } from '../workspaces/mode'
-import { directConnection, onPoolSweep, workspaceLeftFleet } from '../workspaces/pool-cache'
+import { requireWorkspaceScope } from '../workspaces/workspace-context'
+import { onPoolSweep, resolveWorkspacePassword, workspaceLeftFleet } from '../workspaces/pool-cache'
 import { openRealtimeListener, type RealtimeListener } from './pg-listener'
 import { logger } from '@/lib/server/logger'
 
@@ -224,14 +226,14 @@ async function acquireConnection(namespace: string): Promise<WorkspaceConnection
 
   const promise = (async () => {
     const openedAt = Date.now()
-    const { url, password } = await directConnection()
+    const workspace = isPooledTenancy() ? requireWorkspaceScope().workspace : null
     // `dispatch` needs the listener to read overflow rows back on its own
     // connection, and the listener needs `onPayload` to construct. The box
     // closes the cycle without a partially-initialised binding.
     const box: { listener: RealtimeListener | null } = { listener: null }
     const listener = await openRealtimeListener({
-      directUrl: url,
-      password,
+      directUrl: workspace ? workspace.database.directUrl : config.databaseUrl,
+      password: workspace ? () => resolveWorkspacePassword(workspace) : undefined,
       label: namespace,
       onPayload: (raw) => {
         if (box.listener) dispatch(namespace, box.listener, raw)
@@ -340,8 +342,10 @@ export function publish(channel: string, payload: unknown): void {
 export async function publishAsync(
   channel: string,
   payload: unknown,
-  meta?: unknown
-): Promise<void> {
+  meta?: unknown,
+  onlyIf?: SQL,
+  executor: Pick<Transaction, 'execute'> = db
+): Promise<boolean> {
   const namespace = currentWorkspaceNamespace()
   const withMeta = meta === undefined ? {} : { s: meta }
   const inline = JSON.stringify({
@@ -350,23 +354,30 @@ export async function publishAsync(
     p: payload,
     ...withMeta,
   } satisfies Envelope)
-  if (Buffer.byteLength(inline, 'utf8') <= NOTIFY_PAYLOAD_LIMIT) {
-    await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${inline})`)
-    return
+  // For a preview the caller holds a shared conversation lock. Check
+  // its audience here, on the connection that will send the frame.
+  const where = onlyIf ? sql`WHERE ${onlyIf}` : sql``
+  const notify = async (frame: string) => {
+    const result = await executor.execute(
+      sql`SELECT pg_notify(${'quackback_realtime'}, ${frame}) ${where}`
+    )
+    return !onlyIf || getExecuteRows(result).length > 0
   }
+  if (Buffer.byteLength(inline, 'utf8') <= NOTIFY_PAYLOAD_LIMIT) return notify(inline)
 
-  const result = await db.execute(sql`
+  const result = await executor.execute(sql`
     INSERT INTO realtime_overflow (workspace_key, channel, payload, expires_at)
-    VALUES (
+    SELECT
       ${namespace},
       ${channel},
       ${JSON.stringify(payload ?? null)}::jsonb,
       now() + make_interval(secs => ${OVERFLOW_TTL_SECONDS})
-    )
+    ${where}
     RETURNING id
   `)
   const rows = getExecuteRows<{ id: string | number | bigint }>(result)
   const id = rows[0]?.id
+  if (id === undefined && onlyIf) return false
   if (id === undefined) throw new Error('realtime overflow insert returned no id')
   const envelope = JSON.stringify({
     t: namespace,
@@ -374,7 +385,7 @@ export async function publishAsync(
     o: String(id),
     ...withMeta,
   } satisfies Envelope)
-  await db.execute(sql`SELECT pg_notify(${'quackback_realtime'}, ${envelope})`)
+  return notify(envelope)
 }
 
 /**

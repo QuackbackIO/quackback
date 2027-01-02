@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  conversationAttributeDefinitions,
   conversations,
   eq,
   principal,
@@ -137,6 +138,20 @@ describe.skipIf(!fixture.available)(
     })
     afterEach(fixture.rollback)
     afterAll(fixture.close)
+
+    it('copies only defined attribute envelopes into the backing conversation', async () => {
+      await testDb
+        .insert(conversationAttributeDefinitions)
+        .values({ key: 'tier', label: 'Tier', fieldType: 'text' })
+      const tier = { v: 'new', src: 'teammate', at: '2026-01-01T00:00:00Z' }
+      const attrs = { tier, form: 'answer', unknown: tier }
+      const { ticketId, requester } = await createIntake('teammate', attrs, true)
+      const conversation = await testDb.query.conversations.findFirst({
+        where: eq(conversations.visitorPrincipalId, requester.id),
+      })
+      expect(conversation?.customAttributes).toEqual({ tier })
+      expect((await ticketState(ticketId)).attributes).toEqual(attrs)
+    })
 
     it.each([false, true])(
       'stores client attributes as sent; a visitor ticket stays real whatever they claim (paired=%s)',

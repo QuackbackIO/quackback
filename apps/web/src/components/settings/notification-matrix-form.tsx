@@ -182,7 +182,9 @@ export function NotificationMatrixForm({
     let cancelled = false
     async function fetchPreferences() {
       try {
-        const result = await getNotificationPreferencesFn()
+        const result = await getNotificationPreferencesFn({
+          data: { workflows: surface === 'admin' },
+        })
         if (!cancelled) setPreferences(result)
       } catch (err) {
         if (!cancelled) {
@@ -230,6 +232,13 @@ export function NotificationMatrixForm({
     () => groups[0]?.group
   )
 
+  // Another page may have muted a workflow since this one opened. The server
+  // keeps the workflow keys a save leaves out, so send only the changed one.
+  const withoutWorkflows = (matrix?: NotificationMatrix): NotificationMatrix =>
+    Object.fromEntries(
+      Object.entries(matrix ?? {}).filter(([type]) => !type.startsWith('workflow.'))
+    )
+
   // Every change saves on toggle; a failure reverts the switch and the global
   // autosave handler shows the one toast.
   const save = useMutation({
@@ -237,7 +246,7 @@ export function NotificationMatrixForm({
     mutationFn: (input: { matrix: NotificationMatrix } | { emailMuted: boolean }) =>
       updateNotificationPreferencesFn({ data: input }),
     onMutate: () => ({ previous: preferences }),
-    onSuccess: (result) => setPreferences(result),
+    onSuccess: (result) => setPreferences({ ...result, workflows: preferences?.workflows }),
     onError: (_error, _input, context) => {
       if (context?.previous) setPreferences(context.previous)
     },
@@ -254,7 +263,7 @@ export function NotificationMatrixForm({
         [type]: { ...prevMatrix?.[type], [channel]: checked },
       }
       setPreferences({ ...preferences, matrix: nextMatrix })
-      save.mutate({ matrix: nextMatrix })
+      save.mutate({ matrix: withoutWorkflows(nextMatrix) })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [preferences]
@@ -401,6 +410,38 @@ export function NotificationMatrixForm({
           </TabsContent>
         ))}
       </Tabs>
+      {surface === 'admin' && !!preferences.workflows?.length && (
+        <Panel surface={surface}>
+          <h3 className="text-sm font-medium">
+            {intl.formatMessage({
+              id: 'portal.settings.notifications.workflows',
+              defaultMessage: 'Workflows',
+            })}
+          </h3>
+          {preferences.workflows.map(({ id, name }) => {
+            const key = 'workflow.' + id
+            return (
+              <div
+                key={id}
+                id={id}
+                className="flex items-center justify-between gap-4 py-2 text-sm"
+              >
+                <span>{name}</span>
+                <Switch
+                  aria-label={name}
+                  checked={preferences.matrix?.[key]?.inApp !== false}
+                  disabled={busy}
+                  onCheckedChange={(checked) => {
+                    const matrix = withoutWorkflows(preferences.matrix)
+                    matrix[key] = { inApp: checked, email: checked }
+                    save.mutate({ matrix })
+                  }}
+                />
+              </div>
+            )
+          })}
+        </Panel>
+      )}
     </div>
   )
 }

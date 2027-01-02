@@ -39,11 +39,15 @@ import { toViewerFile } from '@/components/shared/files/types'
 
 import { useCopilotTabGate } from '@/lib/client/hooks/use-copilot-tab-gate'
 import { formatSlaCountdown, dueCountdownTone } from '@/lib/shared/conversation/sla'
+import { ticketAnswerLabel } from '@/components/admin/conversation/inbox-labels'
 import { PriorityControl } from '@/components/admin/conversation/priority-control'
 import { ConversationTeamRow } from './conversation-team-row'
 import { AssigneeControl } from '@/components/admin/conversation/assignee-control'
 import { ConversationTagsEditor } from '@/components/admin/conversation/conversation-tags-editor'
-import { ConversationAttributesEditor } from '@/components/admin/conversation/conversation-attributes-editor'
+import {
+  ConversationAttributesEditor,
+  TicketFieldEditor,
+} from '@/components/admin/conversation/conversation-attributes-editor'
 import { StatusControl } from '@/components/admin/conversation/status-control'
 import { UnreachableBadge, CHANNEL_LABEL } from '@/components/admin/conversation/channel-badge'
 import { getChannelDescriptor, githubIssueRefFromUrl } from '@/lib/shared/channels'
@@ -72,18 +76,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { MENU_LABEL } from '@/components/ui/menu'
 import { DETAIL_DATE, DetailDate, DetailRow as Row } from '@/components/shared/detail-row'
-import { CalendarDate, useLocalDateFormatter } from '@/components/ui/local-date'
+import { CalendarDate, LocalDate, MOMENT_WITH_ZONE } from '@/components/ui/local-date'
+import { savedMoment } from '@/lib/shared/moment'
 import { TimeAgo } from '@/components/ui/time-ago'
+import { ticketOptionName } from '@/lib/shared/tickets'
 import { cn } from '@/lib/shared/utils'
 import { useFeatureFlags } from '@/lib/client/hooks/use-root-context'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { CsatSummary } from './csat-summary'
-import {
-  END_REASON_LABELS,
-  SLA_CHIP,
-  formatLabel,
-} from '@/components/admin/conversation/inbox-labels'
+import { END_REASON_LABELS, formatLabel } from '@/components/admin/conversation/inbox-labels'
 import { StatusIncidentLinkSection } from './status-incident-link'
 
 const RESOLVED_META = {
@@ -128,53 +130,9 @@ function AiOutcomePill({ outcome }: { outcome: AssistantInvolvementOutcome }) {
 }
 
 /**
- * A ticket's `dueAt` countdown, styled like `sla-chip.tsx`'s conversation SLA
- * chip (§2.7's "SLA due (dueAt countdown like the conversation SlaChip
- * idiom)") but reading the ticket's own bare `dueAt`/`resolvedAt` timestamps
- * directly — a ticket carries no policy/target metadata to drive the richer
- * `ConversationSlaDTO` shape. Renders nothing once resolved or with no due
- * date set, and only after mount (the label depends on "now").
- */
-function TicketDueChip({ dueAt, resolvedAt }: { dueAt: string | null; resolvedAt: string | null }) {
-  const intl = useOptionalIntl()
-  const formatDate = useLocalDateFormatter()
-  const [now, setNow] = useState<Date | null>(null)
-  useEffect(() => {
-    setNow(new Date())
-    const id = setInterval(() => setNow(new Date()), 30_000)
-    return () => clearInterval(id)
-  }, [])
-  if (!dueAt || resolvedAt || !now) return null
-
-  const remainingMs = new Date(dueAt).getTime() - now.getTime()
-  const tone = dueCountdownTone(remainingMs)
-  const overdue = tone === 'overdue'
-  const abs = Math.abs(remainingMs)
-
-  return (
-    <span
-      className={cn(
-        'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums',
-        TONE_CLASSES[tone]
-      )}
-      title={intl.formatMessage(
-        { id: 'admin.inbox.inboxDetailPanel.dueOn', defaultMessage: 'Due {date}' },
-        { date: formatDate(dueAt, DETAIL_DATE) }
-      )}
-    >
-      <ClockIcon className="h-3 w-3" aria-hidden />
-      {overdue
-        ? intl.formatMessage(SLA_CHIP.over, { time: formatSlaCountdown(abs) })
-        : formatSlaCountdown(abs)}
-    </span>
-  )
-}
-
-/**
  * The ticket card's SLA chip (support platform §4.6's ticket-anchored TTR
  * clock): the time-to-resolve countdown off the ticket's SLA stamp, with the
- * same tone ladder + 30s tick as `TicketDueChip` above (which stays as-is —
- * it reads the separate bare `dueAt` column, not the SLA stamp). Shows the
+ * same tone ladder as `sla-chip.tsx` and a 30s tick. Shows the
  * paused state while the ticket sits in a pending-category status under a
  * pauseOnPending policy (the DTO's status-derived `paused` flag), and renders
  * nothing once the clock has settled — the first resolution settles TTR
@@ -408,6 +366,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
     ...conversationPanelQueries.assistantActivity(conversation?.id as ConversationId),
     enabled: isVisible && !isTicketItem && !!conversation,
   })
+  const canEditTicketFields = usePermission(PERMISSIONS.TICKET_SET_STATUS)
   // The live registry (convergence Phase 4): the ticket card joins the type's
   // fields[] client-side to render the ticket's custom-field answers.
   const { data: registryTypes } = useQuery({
@@ -774,19 +733,6 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
                 </Row>
               </>
             )}
-            {ticket.dueAt && !ticket.resolvedAt && (
-              <Row
-                icon={ClockIcon}
-                label={intl.formatMessage({
-                  id: 'admin.inbox.inboxDetailPanel.due',
-                  defaultMessage: 'Due',
-                })}
-              >
-                <TicketDueChip dueAt={ticket.dueAt} resolvedAt={ticket.resolvedAt} />
-              </Row>
-            )}
-            {/* The SLA stamp's TTR countdown — separate from the bare `dueAt`
-                row above, which reads the ticket's own due_at column. */}
             {ticket.sla && !ticket.sla.resolvedAt && (
               <Row
                 icon={ClockIcon}
@@ -845,35 +791,36 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               </Row>
             )}
             {/* Custom-field rows (Phase 4): the type's fields render the
-                ticket's customAttributes answers under the standard
+                ticket's form answers under the standard
                 properties. Orphaned answers (their field left the schema) stay
                 stored but hidden — the retype rule never rewrites them. The
                 join is against the LIVE registry: an archived type keeps its
                 chip above but its field rows return with a restore. */}
             {ticketTypeFields.map((field) => {
-              const raw = ticket.customAttributes[field.key]
-              if (raw === undefined || raw === null || raw === '') return null
-              const display =
-                field.type === 'checkbox' ? (
-                  raw === true ? (
-                    intl.formatMessage({
-                      id: 'admin.inbox.inboxDetailPanel.yes',
-                      defaultMessage: 'Yes',
-                    })
-                  ) : (
-                    intl.formatMessage({
-                      id: 'admin.inbox.inboxDetailPanel.no',
-                      defaultMessage: 'No',
-                    })
-                  )
-                ) : field.type === 'date' && typeof raw === 'string' ? (
-                  <CalendarDate value={raw} options={DETAIL_DATE} />
-                ) : (
-                  String(raw)
-                )
+              const raw = (ticket.fieldValues ?? ticket.customAttributes)[field.key]
               return (
-                <Row key={field.key} icon={PuzzlePieceIcon} label={field.label}>
-                  <span className="text-sm font-medium text-foreground break-words">{display}</span>
+                <Row key={ticket.id + field.key} icon={PuzzlePieceIcon} label={field.label}>
+                  {canEditTicketFields ? (
+                    <TicketFieldEditor
+                      ticketId={ticket.id}
+                      field={field}
+                      value={raw}
+                      onChanged={onChanged}
+                    />
+                  ) : (
+                    <span className="text-sm font-medium text-foreground break-words">
+                      {field.type === 'date' && typeof raw === 'string' && raw ? (
+                        <CalendarDate value={raw} options={DETAIL_DATE} />
+                      ) : field.type === 'date_time' && savedMoment(raw) ? (
+                        <LocalDate date={savedMoment(raw)} options={MOMENT_WITH_ZONE} />
+                      ) : (
+                        ticketAnswerLabel(
+                          intl,
+                          typeof raw === 'string' ? ticketOptionName(field, raw) : raw
+                        )
+                      )}
+                    </span>
+                  )}
                 </Row>
               )
             })}
@@ -1104,6 +1051,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
             customAttributes={
               isTicketItem ? ticket!.customAttributes : conversation!.customAttributes
             }
+            legacyAttributeKeys={ticket?.legacyAttributeKeys}
             onChanged={onChanged}
             enabled={isVisible}
           />

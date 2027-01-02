@@ -28,3 +28,17 @@ describe('webhook surface ↔ catalogue (WO-9)', () => {
     }
   })
 })
+
+it('offers ticket.updated only to explicit subscribers and workflows', async () => {
+  const { getEventDefinition } = await import('../catalogue')
+  const { webhookMatches } = await import('../resolvers/webhook.resolver')
+  expect(getEventDefinition('ticket.updated')).toMatchObject({
+    entity: 'ticket',
+    requiredScope: 'read:chat',
+    exposure: { webhook: true, workflow: true, notification: null, activity: null, audit: false },
+  })
+  expect(WEBHOOK_EVENT_CONFIG.map((c) => c.id)).toContain('ticket.updated')
+  expect(webhookMatches({ events: ['ticket.created'], boardIds: null }, 'ticket.updated', [])).toBe(
+    false
+  )
+})

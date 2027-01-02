@@ -14,6 +14,9 @@ import type { ConversationId, TicketId, TicketTypeId } from '@quackback/ids'
 import type { Actor } from '@/lib/server/policy/types'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
 import type { TicketFormField } from '@/lib/shared/tickets'
+import { lines } from '../../ai/__tests__/capture-logs'
+
+vi.mock('@/lib/server/logger', () => import('../../ai/__tests__/capture-logs'))
 
 const mockIsFeatureEnabled = vi.fn()
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
@@ -197,6 +200,25 @@ describe('validateSuggestedValues — model output against the field schema (gat
     expect(result).toEqual({ ok: false })
   })
 
+  it('takes a time only with its zone', () => {
+    const fields = [field({ key: 'call', label: 'Call', type: 'date_time' })]
+    const parsed = buildSuggestionSchema(fields).parse({ call: '2026-03-14T15:00+01:00' })
+    expect(validateSuggestedValues(fields, parsed)).toEqual({
+      ok: true,
+      values: { call: '2026-03-14T14:00:00.000Z' },
+    })
+  })
+
+  it('leaves out a time with no zone and keeps the other answers', () => {
+    const fields = [
+      field({ key: 'call', label: 'Call', type: 'date_time' }),
+      field({ key: 'steps', label: 'Steps', type: 'text' }),
+    ]
+    expect(validateSuggestedValues(fields, { call: '2026-03-14T15:00', steps: 'Restart' })).toEqual(
+      { ok: true, values: { steps: 'Restart' } }
+    )
+  })
+
   it('rejects a malformed date', () => {
     expect(validateSuggestedValues(ALL_FIELD_TYPES, { due: 'next Friday' })).toEqual({ ok: false })
   })
@@ -297,6 +319,8 @@ describe('suggestTicketFieldValues', () => {
     mockChat.mockRejectedValue(new Error('provider 500'))
     const result = await suggestTicketFieldValues(CONVERSATION_ID, TICKET_TYPE_ID, ACTOR)
     expect(result).toEqual({ unavailable: true })
+    expect(lines.join()).toContain('ticket field suggestion completion failed')
+    expect(lines.join()).not.toContain('provider 500')
   })
 
   it('returns unavailable when the model output fails field validation (poisoned out-of-enum)', async () => {

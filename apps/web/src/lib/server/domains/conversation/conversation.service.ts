@@ -8,6 +8,14 @@
  *   - sendVisitorMessage: the conversation owner posts (senderType 'visitor').
  *   - sendAgentMessage:    a team member replies (senderType 'agent').
  */
+import { afterCommit } from '@/lib/server/workspaces/after-commit'
+import {
+  publishInternalMessage,
+  publishPairMessage,
+  stageMessageRemoval,
+} from './conversation.pair'
+import { insertAssistantNote } from './assistant-note'
+import { settleConversationSnooze } from './conversation.sla'
 import { afterReply } from '@/lib/server/messages/after-reply'
 import { fallbackAuthor, loadReplyProfiles } from '../principals/principal-display'
 import type { ConversationStatusOrigin } from '@/lib/server/events/types'
@@ -15,6 +23,7 @@ import { writeEventsToOutbox } from '@/lib/server/events/outbox-dispatch'
 import {
   db,
   eq,
+  gt,
   and,
   isNull,
   isNotNull,
@@ -23,7 +32,9 @@ import {
   sql,
   conversations,
   conversationMessages,
+  events,
   ticketConversations,
+  teams,
   principal,
   user,
   type Conversation,
@@ -33,8 +44,15 @@ import {
   type AssistantPendingActionSurface,
   type ConversationMessageMetadata,
 } from '@/lib/server/db'
-import { resolveBlockReply, type BlockReplyInput, type ResolvedBlockReply } from './block-reply'
-import { prepareConversationAssignee } from '../principals/inbox-assignment'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
+import {
+  isSurveyTap,
+  resolveBlockReply,
+  type VisitorReplyContent,
+  type BlockReplyInput,
+  type ResolvedBlockReply,
+} from './block-reply'
+import { lockWorkflowAssignee, prepareConversationAssignee } from '../principals/inbox-assignment'
 import { isTeamMember } from '@/lib/shared/roles'
 import type {
   ConversationAttachment,
@@ -44,11 +62,14 @@ import type {
   Transaction,
 } from '@/lib/server/db'
 import { recordTeamChange, teamSkipReason, type TeamWatch } from './routing/team-watch'
-import { getTeam, setRoundRobinCursor } from '@/lib/server/domains/teams'
+import { findTeam, getTeam, setRoundRobinCursor } from '@/lib/server/domains/teams'
 import { isBlocked } from '@/lib/server/domains/principals/blocking'
+import { isTypeId } from '@quackback/ids'
 import type {
   ConversationId,
   ConversationMessageId,
+  EvtId,
+  AssistantInvolvementId,
   PrincipalId,
   SegmentId,
   TeamId,
@@ -114,11 +135,7 @@ import {
   richMessageFallbackLabel,
   resolveMessageContent,
 } from '@/lib/server/messages/message-core'
-import {
-  lockConversationForPreview,
-  newestCustomerVisibleMessage,
-  previewOfStoredMessage,
-} from './conversation.preview'
+import { newestCustomerVisibleMessage, previewOfStoredMessage } from './conversation.preview'
 import { singleLineSubject } from '@quackback/email/subject'
 import { resolveAttachments, linkFilesToMessage } from '@/lib/server/domains/files/files.service'
 import {
@@ -146,7 +163,7 @@ import {
 } from './conversation.query'
 import {
   recordVisitorEvents,
-  emitConversationCreated,
+  recordTeammateOpening,
   emitMessageCreated,
   emitMessageNoteCreated,
   emitMessageDeleted,
@@ -157,7 +174,7 @@ import {
   emitConversationCsatCommentAdded,
   emitConversationCsatChanged,
 } from './conversation.webhooks'
-import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
+import type { SQL } from 'drizzle-orm'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
 import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
@@ -249,28 +266,15 @@ export async function captureVisitorContactEmail(
 }
 
 /**
- * Look up the block message a structured reply claims to answer, plus
- * whether it's already been answered, and resolve the canonical echo (or
- * null to degrade — see block-reply.ts's resolveBlockReply for every case).
- * A standalone read, not inside sendVisitorMessage's transaction: the
- * "already answered" check is best-effort — the run's atomic
- * waiting->running claim (workflow.engine.ts's resumeWorkflowRun), not this,
- * is the true arbiter of a losing double-tap (see block-reply.ts's module
- * doc) — so relaxing it to a plain read costs nothing real and keeps the
- * overwhelmingly common non-blockReply send from paying for a lookup it
- * never needs.
- *
- * Exported (SF3) so functions/conversation.ts's "prevent replies to closed
- * conversations" gate can run this SAME resolution before rejecting a send —
- * it needs to know whether a blockReply is a genuine match (not just present
- * on the payload) before letting it bypass that gate. sendVisitorMessage
- * below still re-resolves independently when it actually runs; the redundant
- * read only ever happens on that gate's narrow, opt-in, already-closed path.
+ * Resolve the same structured reply for the closed-conversation check
+ * and the send. A rating tap can be a retry. Check for its receipt only
+ * once the send holds the conversation lock and has verified the visitor.
  */
 export async function resolveVisitorBlockReply(
   conversationId: ConversationId,
-  input: BlockReplyInput
-): Promise<ResolvedBlockReply | null> {
+  input: BlockReplyInput,
+  message: VisitorReplyContent
+): Promise<(ResolvedBlockReply & { ratingTap?: true }) | null> {
   const [blockMessage] = await db
     .select({
       id: conversationMessages.id,
@@ -282,12 +286,11 @@ export async function resolveVisitorBlockReply(
     .where(eq(conversationMessages.id, input.inReplyToMessageId as ConversationMessageId))
     .limit(1)
 
-  // A blockReply may only ever answer a block posted on the SAME
-  // conversation it's arriving on — never an error, just degrades like any
-  // other invalid reference.
-  const belongsHere = blockMessage?.conversationId === conversationId
-  const [alreadyAnswered] = belongsHere
-    ? await db
+  if (blockMessage?.conversationId !== conversationId) return null
+  const ratingTap = isSurveyTap(input, message)
+  const [alreadyAnswered] = ratingTap
+    ? []
+    : await db
         .select({ id: conversationMessages.id })
         .from(conversationMessages)
         .where(
@@ -297,9 +300,30 @@ export async function resolveVisitorBlockReply(
           )
         )
         .limit(1)
-    : []
+  const answer = resolveBlockReply(blockMessage, !!alreadyAnswered, input)
+  return ratingTap && answer ? { ...answer, ratingTap: true } : answer
+}
 
-  return resolveBlockReply(belongsHere ? blockMessage : null, !!alreadyAnswered, input)
+/** The first tap wins even if two devices saw an unanswered survey.
+ * A link can correct the score later without rewriting that message. */
+async function savedSurveyReply(tx: Transaction, conversationId: ConversationId, promptId: string) {
+  const [answer] = await tx
+    .select()
+    .from(conversationMessages)
+    .where(
+      and(
+        eq(conversationMessages.conversationId, conversationId),
+        eq(conversationMessages.senderType, 'visitor'),
+        sql`${conversationMessages.metadata} #>> '{blockReply,kind}' = 'csat'`,
+        sql`${conversationMessages.metadata} #>> '{blockReply,inReplyToMessageId}' = ${promptId}`
+      )
+    )
+    .orderBy(conversationMessages.createdAt, conversationMessages.id)
+    .limit(1)
+  if (answer?.deletedAt || answer?.isInternal) {
+    throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
+  }
+  return answer
 }
 
 /**
@@ -310,7 +334,7 @@ export async function resolveVisitorBlockReply(
  * confirmed. Read from the account, never from what the caller passed, so no
  * channel can vouch for an address on the visitor's behalf.
  */
-async function confirmedAccountEmail(principalId: PrincipalId): Promise<string | null> {
+export async function confirmedAccountEmail(principalId: PrincipalId): Promise<string | null> {
   try {
     const [row] = await db
       .select({ email: user.email, emailVerified: user.emailVerified, type: principal.type })
@@ -355,13 +379,16 @@ export async function sendVisitorMessage(
   // reply BEFORE deriving `content` below — a valid resolution supplies its
   // own server-derived canonical echo (the client's own display text is
   // NEVER trusted) and forgoes any client-supplied rich doc; an invalid/
-  // stale/second one simply resolves to null and the rest of this function
-  // proceeds exactly as an ordinary free-text send (never an error). A
+  // stale reply becomes ordinary text, except for a retried survey tap. A
   // blockReply targeting no conversation at all (a brand-new thread) can
   // never be valid — nothing to have parked a block on yet.
   const resolvedBlockReply =
     input.blockReply && input.conversationId
-      ? await resolveVisitorBlockReply(input.conversationId, input.blockReply)
+      ? await resolveVisitorBlockReply(input.conversationId, input.blockReply, {
+          content: input.content,
+          attachments: input.attachments,
+          contentJson,
+        })
       : null
 
   const attachments = await resolveAttachments(input.attachments, {
@@ -438,6 +465,8 @@ export async function sendVisitorMessage(
   // A customer message on a conversation in Spam is kept, but the thread stays
   // closed and in Spam with no alerts — see isHeldInSpam.
   let heldInSpam = false
+  const matchedReply = resolvedBlockReply?.metadata.blockReply
+  if (matchedReply?.kind === 'csat') validateRating(matchedReply.rating, matchedReply.comment)
   const txResult = await db.transaction(async (tx) => {
     // Email capture updates the visitor as well as the conversation. Lock the
     // visitor first, as a merge or removal does, even for a new thread or a rating.
@@ -456,15 +485,13 @@ export async function sendVisitorMessage(
     }
     let conversation: Conversation
     if (input.conversationId) {
-      // Lock the chat before inserting, in the same order as visitor removal.
-      // A rating must not upgrade its lock while another insert holds KEY SHARE
-      // on the chat and waits to update it.
-      const isRating = resolvedBlockReply?.metadata.blockReply?.kind === 'csat'
+      // Lock before the message FK pins its author. Removal may already
+      // own this chat and need an exclusive lock to delete the author.
       const [existing] = await tx
         .select()
         .from(conversations)
         .where(eq(conversations.id, input.conversationId))
-        .for(isRating ? 'update' : 'no key update')
+        .for(matchedReply?.kind === 'csat' ? 'update' : 'no key update')
       if (!existing) {
         throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
       }
@@ -476,16 +503,56 @@ export async function sendVisitorMessage(
         }
         throw new ForbiddenError('FORBIDDEN', decision.reason)
       }
-      // Refuse before storing a reply so the block stays answerable after close.
-      if (isRating && existing.status !== 'closed') {
-        throw new ConflictError(
-          CSAT_CONVERSATION_OPEN,
-          'This conversation is still open. It can be rated once it is resolved.'
-        )
+      // A survey reply consumes the question. Check the customer's right
+      // to rate and read the latest close and score under the same lock that
+      // protects this message. A refusal must leave the question available.
+      conversation =
+        matchedReply?.kind === 'csat' ? await ratingConversation(existing.id, actor, tx) : existing
+      if (matchedReply?.kind === 'csat' && resolvedBlockReply?.ratingTap) {
+        const saved = await savedSurveyReply(tx, conversation.id, matchedReply.inReplyToMessageId)
+        if (saved) {
+          // Older sends committed the tap before its score. Only repair the
+          // original close, and never take a new score from a retry.
+          const reply = saved.metadata?.blockReply
+          if (
+            conversation.status === 'closed' &&
+            conversation.csatRating === null &&
+            conversation.resolvedAt &&
+            saved.createdAt >= conversation.resolvedAt &&
+            reply?.kind === 'csat'
+          ) {
+            const change = ratingChange(conversation, reply.rating, reply.comment)
+            change.values.csatSubmittedAt = saved.createdAt
+            const [updated] = await tx
+              .update(conversations)
+              .set(change.values)
+              .where(eq(conversations.id, conversation.id))
+              .returning()
+            const [origin] = await tx
+              .select({ id: events.eventId })
+              .from(events)
+              .where(
+                and(
+                  eq(events.type, 'message.created'),
+                  sql`${events.payload}->'message'->>'id' = ${saved.id}`,
+                  eq(events.entityId, conversation.id)
+                )
+              )
+              .limit(1)
+            const savedRating = await storeRatingEvents(
+              tx,
+              actor,
+              updated,
+              change,
+              origin?.id as EvtId | undefined
+            )
+            return { conversation: updated, message: saved, repeated: true as const, savedRating }
+          }
+          return { conversation, message: saved, repeated: true as const }
+        }
       }
-      conversation = existing
-      priorStatus = existing.status
-      heldInSpam = isHeldInSpam(existing)
+      priorStatus = conversation.status
+      heldInSpam = isHeldInSpam(conversation)
     } else {
       const start = canStartConversation(actor)
       if (!start.allowed) throw new ForbiddenError('FORBIDDEN', start.reason)
@@ -521,6 +588,7 @@ export async function sendVisitorMessage(
     const [message] = await tx
       .insert(conversationMessages)
       .values({
+        createdAt: messageCreatedAt,
         conversationId: conversation.id,
         principalId: author.principalId,
         senderType: 'visitor',
@@ -551,9 +619,14 @@ export async function sendVisitorMessage(
             !!resolvedBlockReply,
             getChannelDescriptor(conversation.channel)?.reopenOnReply ?? 'always'
           )
+    const rating =
+      matchedReply?.kind === 'csat'
+        ? ratingChange(conversation, matchedReply.rating, matchedReply.comment)
+        : undefined
     const [updated] = await tx
       .update(conversations)
       .set({
+        ...rating?.values,
         lastMessageAt: message.createdAt,
         lastMessagePreview: preview(content || fallbackLabel, attachments),
         // Visitor is active, so their side is read; a reply surfaces the thread.
@@ -582,7 +655,7 @@ export async function sendVisitorMessage(
           visitorNextStatus === 'closed'
             ? conversation.resolvedAt
             : resolvedAtForStatus(visitorNextStatus, message.createdAt),
-        updatedAt: message.createdAt,
+        updatedAt: rating ? new Date() : message.createdAt,
         ...(captureEmail ? { visitorEmail: captureEmail } : {}),
         // `channel` is the surface this conversation is CURRENTLY conducted on,
         // not the one it arrived on (that is `source`, which stays immutable
@@ -601,6 +674,8 @@ export async function sendVisitorMessage(
       .where(eq(conversations.id, conversation.id))
       .returning()
 
+    await settleConversationSnooze(tx, updated, conversation.status, new Date())
+
     // Also stash the captured email at the principal level so it survives across
     // conversations (reusable contact). Don't overwrite an existing address.
     if (captureEmail) {
@@ -618,16 +693,43 @@ export async function sendVisitorMessage(
       filedInInsert || heldInSpam
         ? undefined
         : await recordVisitorEvents(tx, actor, author, message, updated, created, considerAssistant)
+    // Keep the reply, score, timeline and both events behind one commit.
+    // The message event identifies this tap to a waiting follow-up.
+    const savedRating = rating
+      ? await storeRatingEvents(tx, actor, updated, rating, outbox?.messageEventId)
+      : undefined
     return {
       conversation: updated,
       message,
       releaseEvents: outbox?.release,
+      savedRating,
       answerDirectly: considerAssistant && !outbox?.deferred,
     }
   })
 
   const authored = await resolveAuthorAudiences(author)
   const visitorMessage = toMessageDTO(txResult.message, authored.customerAuthor)
+  const publishSavedRating = async () => {
+    if (!txResult.savedRating) return
+    // The send has committed. A realtime failure cannot undo it, and the
+    // saved events can still advance the workflow and AI report.
+    await publishRating(txResult.conversation, txResult.savedRating).catch((err) => {
+      log.warn(
+        { err, conversationId: txResult.conversation.id },
+        'publish saved chat rating failed'
+      )
+    })
+  }
+
+  // A repaired rating has its own notices. Never replay the visitor message.
+  if (txResult.repeated) {
+    await publishSavedRating()
+    return {
+      conversation: await conversationToDTO(txResult.conversation, 'visitor'),
+      message: visitorMessage,
+      created: false,
+    }
+  }
   const agentMessage = toMessageDTO(txResult.message, authored.supportAuthor)
 
   // Filed to Spam by a fixed rule in the insert: the thread is kept and
@@ -654,18 +756,11 @@ export async function sendVisitorMessage(
     conversationScopeOf(txResult.conversation)
   )
 
-  // A rating given in the thread is recorded now, whether or not a workflow
-  // run waits on the block. It reads the server-matched reply, never the
-  // client payload.
-  const matchedReply = resolvedBlockReply?.metadata.blockReply
-  if (matchedReply?.kind === 'csat') {
-    // Best-effort: a refused or failed rating never fails the message it came with.
-    try {
-      await recordCsat(txResult.conversation.id, matchedReply.rating, matchedReply.comment, actor)
-    } catch (err) {
-      log.warn({ err, conversationId: txResult.conversation.id }, 'csat block rating not recorded')
-    }
+  // These messages appear in the thread but skip the ticket reply signal below.
+  if (!opts.fromTicketThread && (heldInSpam || matchedReply?.kind === 'csat')) {
+    await publishPairMessage(agentMessage)
   }
+  await publishSavedRating()
 
   // A brand-new conversation: try auto-routing it to an active agent. Best-
   // effort (never blocks the send), and runs outside the transaction so a store
@@ -709,7 +804,7 @@ export async function sendVisitorMessage(
   // conversation (it cannot be paired yet), and for a rating, which answers a
   // close rather than replying.
   if (!created && !opts.fromTicketThread && matchedReply?.kind !== 'csat') {
-    void import('@/lib/server/domains/tickets/ticket-message.service')
+    await import('@/lib/server/domains/tickets/ticket-message.service')
       .then((m) => m.emitPairTicketReplied(txResult.conversation.id, actor, agentMessage))
       .catch((err) =>
         log.warn(
@@ -848,6 +943,9 @@ export async function startAgentConversation(
     )
   }
 
+  const authored = await resolveAuthorAudiences(agent)
+  // Events carry the name the customer saw (a personal key shows its creator).
+  const eventAuthor = withShownName(agent, authored.publicAuthor)
   const txResult = await db.transaction(async (tx) => {
     const [createdConv] = await tx
       .insert(conversations)
@@ -886,10 +984,11 @@ export async function startAgentConversation(
       .where(eq(conversations.id, createdConv.id))
       .returning()
 
-    return { conversation: updated, message }
+    // Save both events with the conversation, so a crash cannot skip its rules.
+    const releaseEvents = await recordTeammateOpening(tx, actor, eventAuthor, message, updated)
+    return { conversation: updated, message, releaseEvents }
   })
 
-  const authored = await resolveAuthorAudiences(agent)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor)
   // Agent-side DTO for the inbox stream; publishConversationUpdate strips
   // agent-only fields from the visitor's copy.
@@ -919,12 +1018,7 @@ export async function startAgentConversation(
     attachments,
   })
 
-  // Events carry the name the customer saw (a personal key shows its creator).
-  const eventAuthor = withShownName(agent, authored.publicAuthor)
-  void emitConversationCreated(actor, eventAuthor, txResult.conversation)
-  // isFirstMessage only matters for a VISITOR message (the team bell's
-  // anti-spam gate) — this is an agent-composed opening message, so false.
-  void emitMessageCreated(actor, eventAuthor, txResult.message, txResult.conversation, false)
+  await txResult.releaseEvents()
 
   return { conversation: agentDTO, message: messageDTO, created: true }
 }
@@ -1056,7 +1150,7 @@ export async function sendAgentMessage(
       .select()
       .from(conversations)
       .where(eq(conversations.id, conversationId))
-      .limit(1)
+      .for('no key update')
     if (!existing) {
       throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
     }
@@ -1082,6 +1176,7 @@ export async function sendAgentMessage(
         conversationId,
         principalId: agent.principalId,
         senderType: 'agent',
+        createdAt: messageCreatedAt,
         content,
         contentJson: safeContentJson,
         attachments: attachments.length > 0 ? attachments : null,
@@ -1125,6 +1220,8 @@ export async function sendAgentMessage(
       .where(eq(conversations.id, conversationId))
       .returning()
 
+    await settleConversationSnooze(tx, updated, existing.status, new Date())
+
     // A retry with the same receipt returns the saved reply without running
     // this send again. All events must be durable when that receipt appears.
     const messageDTO = toMessageDTO(message, authored.supportAuthor)
@@ -1162,7 +1259,7 @@ export async function sendAgentMessage(
       messageDTO,
       conversation: updated,
       claimed,
-      pairId: pair?.id,
+      pair,
       channelDelivery: message.metadata?.channelDelivery ?? null,
     }
   })
@@ -1176,7 +1273,7 @@ export async function sendAgentMessage(
     return sent
   }
 
-  const { messageDTO, conversation, pairId } = txResult
+  const { messageDTO, conversation, pair } = txResult
   // A transfer can change the participants while a reply is being prepared.
   const { visitorPrincipalId, assignedAgentPrincipalId } = conversation
   const participants =
@@ -1254,8 +1351,9 @@ export async function sendAgentMessage(
     )
   }
 
-  if (ticketService && pairId) {
-    await ticketService.finishPairAgentReply(pairId, actor, messageDTO)
+  if (opts?.card) await publishPairMessage(messageDTO)
+  if (ticketService && pair) {
+    await ticketService.finishPairAgentReply(pair, actor, messageDTO)
   }
   if (actor.principalType === 'user' && !opts?.card) {
     void afterReply(messageDTO.id, 'support try-out', async () => {
@@ -1294,7 +1392,7 @@ export async function sendAgentMessage(
 
 /**
  * Add an agent-only internal note. Never reaches the visitor: stored with
- * isInternal=true, published only to the agent inbox channel, excluded from
+ * isInternal=true, published only to teammates, excluded from
  * visitor read paths + unread counts, and it does not bump the visitor-facing
  * last-message preview. @mentions notify teammates.
  *
@@ -1310,7 +1408,7 @@ export async function addAgentNote(
   contentJson?: TiptapContent | null,
   attachments?: ConversationAttachment[],
   metadata?: ConversationMessageMetadata,
-  onInserted?: (tx: Transaction) => Promise<void>
+  onInserted?: (tx: Transaction, current: Conversation) => Promise<void>
 ): Promise<SendAgentMessageResult> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
@@ -1329,14 +1427,15 @@ export async function addAgentNote(
   // clean tree below.
   const safeContentJson = contentJson ? sanitizeTiptapContent(contentJson) : null
 
-  await loadConversationForWrite(conversationId, actor)
   // A queued workflow must commit the note, event and next step together.
   // Resolve the displayed author before opening that transaction.
   const queued = onInserted && { onInserted, author: await resolveAuthor(agent) }
   const message = await db.transaction(async (tx) => {
+    await loadConversationForWrite(conversationId, actor, undefined, tx)
     const [inserted] = await tx
       .insert(conversationMessages)
       .values({
+        createdAt: messageCreatedAt,
         conversationId,
         principalId: agent.principalId,
         senderType: 'agent',
@@ -1365,15 +1464,14 @@ export async function addAgentNote(
         current,
         tx
       )
-      await queued.onInserted(tx)
+      await queued.onInserted(tx, current)
     } else {
       await touch
     }
     return inserted
   })
 
-  // A note is always agent-only content (isInternal=true, inbox-channel-only
-  // broadcast below), so its DTO is shaped as an AgentConversationMessageDTO
+  // A note is always agent-only content, so its DTO is shaped as an AgentConversationMessageDTO
   // like sendAgentMessage's — a fresh note has no reactions/flags/suggestion/
   // translation yet, so those are known-empty rather than re-read from the DB.
   const noteAuthor = queued?.author ?? (await resolveAuthor(agent))
@@ -1402,8 +1500,7 @@ export async function addAgentNote(
     contentJson: safeContentJson,
   })
 
-  // Agent inbox only — the visitor's conversation channel never receives it.
-  publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  await publishInternalMessage(conversationId, messageDTO)
 
   // Reload so the published DTO reflects current status/assignment rather
   // than the pre-write snapshot (the admin client replaces its cached
@@ -1416,6 +1513,37 @@ export async function addAgentNote(
   return { conversation: conversationDTO, message: messageDTO }
 }
 
+type ConversationWriteOptions = SystemCascadeOptions & {
+  /** Check the locked row before applying a delayed workflow action. */
+  beforeWrite?: (current: Conversation) => void
+}
+
+// Keep the status, SLA and outbox under one lock. Publish after commit.
+async function guardedWrite(
+  id: ConversationId,
+  actor: Actor,
+  opts: ConversationWriteOptions | undefined,
+  change: (existing: Conversation, now: Date) => Partial<Conversation>
+) {
+  return db.transaction(async (tx) => {
+    const existing = await loadConversationForWrite(id, actor, opts, tx)
+    opts?.beforeWrite?.(existing)
+    const now = new Date()
+    const [updated] = await tx
+      .update(conversations)
+      .set({ ...change(existing, now), updatedAt: now })
+      .where(eq(conversations.id, id))
+      .returning()
+    await settleConversationSnooze(tx, updated, existing.status)
+    // A timed wake can leave a spam conversation open before Restore.
+    const restored = existing.endReason === 'spam' && updated.endReason === null
+    if (updated.status !== existing.status || restored) {
+      await emitConversationStatusChanged(actor, updated, existing.status, undefined, tx)
+    }
+    return { existing, updated }
+  })
+}
+
 /** Agent action: set a conversation's status (open / snoozed / closed). */
 export async function setConversationStatus(
   conversationId: ConversationId,
@@ -1423,12 +1551,16 @@ export async function setConversationStatus(
   actor: Actor,
   attribution?: SystemNoticeAttribution & ConversationStatusOrigin,
   lifecycle?: 'closed' | 'auto_closed',
-  opts?: SystemCascadeOptions & { beforeClose?: (tx: Transaction) => Promise<void> }
+  opts?: ConversationWriteOptions & {
+    beforeClose?: (tx: Transaction) => Promise<void>
+    tx?: Transaction
+  }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const { previous, updated } = await db.transaction(async (tx) => {
+  const save = async (tx: Transaction) => {
     const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+    opts?.beforeWrite?.(existing)
     if (status === 'closed') await opts?.beforeClose?.(tx)
     const previous = existing.status
     const now = new Date()
@@ -1440,7 +1572,12 @@ export async function setConversationStatus(
       .set({
         status,
         snoozedUntil: null,
-        resolvedAt: resolvedAtForStatus(status, now),
+        // A repeated Close is the same resolution. Leave the stored time
+        // untouched, including its precision and any legacy null.
+        resolvedAt:
+          status === 'closed' && previous === 'closed'
+            ? undefined
+            : resolvedAtForStatus(status, now),
         updatedAt: now,
         // Reopening (or snoozing) a thread in Spam takes it out of Spam, the
         // same way Restore does. Closing it again leaves the marker alone.
@@ -1449,29 +1586,60 @@ export async function setConversationStatus(
       .where(eq(conversations.id, conversationId))
       .returning()
     if (updated.status !== previous) {
-      // A confirmed close must stop waiting workflows even after a restart.
-      await emitConversationStatusChanged(actor, updated, previous, attribution, tx)
+      // A reply can reopen the chat before the worker sees the close.
+      // Record the boundary under the same lock that serializes replies.
+      let origin: ConversationStatusOrigin | undefined = attribution
+      if (
+        status === 'closed' &&
+        actor.principalType === 'service' &&
+        (attribution?.workflowRunId || !attribution?.assistantResolution)
+      ) {
+        const { publicReplyCount } = await import('../workflows/workflow-silence')
+        origin = {
+          ...attribution,
+          closeReplies: await publicReplyCount(tx, conversationId),
+        }
+      }
+      await settleConversationSnooze(tx, updated, previous)
+      await emitConversationStatusChanged(actor, updated, previous, origin, tx)
     }
-    return { previous, updated }
-  })
-  // Mark the lifecycle change in the transcript for both sides (author-less).
-  const closeCopy = channelCloseSystemCopy(updated.channel)
-  if (status !== previous) {
-    if (status === 'closed') {
-      await emitSystemMessage(
-        conversationId,
-        closeCopy.ended,
-        { kind: 'chat_ended' },
-        { workflowName: attribution?.workflowName }
-      )
-    } else if (previous === 'closed') {
-      await emitSystemMessage(
-        conversationId,
-        closeCopy.reopened,
-        { kind: 'chat_reopened' },
-        { workflowName: attribution?.workflowName }
-      )
-    }
+    const notice =
+      status === 'closed' && previous !== 'closed'
+        ? await storeSystemMessage(
+            tx,
+            conversationId,
+            channelCloseSystemCopy(updated.channel).ended,
+            { kind: 'chat_ended' },
+            { workflowName: attribution?.workflowName }
+          )
+        : null
+    return { previous, updated, notice }
+  }
+  const { previous, updated, notice } = opts?.tx ? await save(opts.tx) : await db.transaction(save)
+  const publish = async () => {
+    if (notice) await publishSystemMessage(conversationId, notice)
+    return publishStatusChange(updated, previous, actor, attribution, lifecycle)
+  }
+  if (opts?.tx) await afterCommit(publish)
+  else await publish()
+  return updated
+}
+
+async function publishStatusChange(
+  updated: Conversation,
+  previous: ConversationStatus,
+  actor: Actor,
+  attribution?: SystemNoticeAttribution,
+  lifecycle?: 'closed' | 'auto_closed'
+) {
+  const { id: conversationId, status } = updated
+  if (status !== previous && previous === 'closed') {
+    await emitSystemMessage(
+      conversationId,
+      channelCloseSystemCopy(updated.channel).reopened,
+      { kind: 'chat_reopened' },
+      { workflowName: attribution?.workflowName }
+    )
   }
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
@@ -1513,7 +1681,6 @@ export async function setConversationStatus(
       }
     )
   }
-  return updated
 }
 
 /**
@@ -1527,26 +1694,18 @@ export async function snoozeConversation(
   conversationId: ConversationId,
   until: Date | null,
   actor: Actor,
-  opts?: SystemCascadeOptions
+  opts?: ConversationWriteOptions
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
-  const previous = existing.status
-  const now = new Date()
-  const [updated] = await db
-    .update(conversations)
-    // Snoozing is never a resolution — clear resolvedAt if it was set (a closed
-    // thread snoozed back into the queue).
-    .set({ status: 'snoozed', snoozedUntil: until, resolvedAt: null, updatedAt: now })
-    .where(eq(conversations.id, conversationId))
-    .returning()
+  const { updated } = await guardedWrite(conversationId, actor, opts, () => ({
+    status: 'snoozed',
+    snoozedUntil: until,
+    resolvedAt: null,
+  }))
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   await emitSnoozeSystemMessage(conversationId, actor.principalId, until)
-  if (updated.status !== previous) {
-    void emitConversationStatusChanged(actor, updated, previous)
-  }
   return updated
 }
 
@@ -1561,26 +1720,49 @@ export async function sweepDueSnoozedConversations(
 ): Promise<{ woken: number }> {
   // `now` decides which timers are due; the row is stamped with the wall clock
   // either way, so a run "as of" a later time never writes a future updatedAt.
-  const due = await db
-    .update(conversations)
-    .set({ status: 'open', snoozedUntil: null, updatedAt: new Date() })
-    .where(
-      and(
-        eq(conversations.status, 'snoozed'),
-        isNotNull(conversations.snoozedUntil),
-        lte(conversations.snoozedUntil, now)
-      )
-    )
-    .returning()
   const actor = systemActor()
-  await Promise.all(
-    due.map(async (conversation) => {
+  let woken = 0
+  let cursor: ConversationId | undefined
+  for (;;) {
+    const previous = cursor
+    try {
+      const conversation = await db.transaction(async (tx) => {
+        const [due] = await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.status, 'snoozed'),
+              isNotNull(conversations.snoozedUntil),
+              lte(conversations.snoozedUntil, now),
+              cursor ? gt(conversations.id, cursor) : undefined
+            )
+          )
+          .orderBy(conversations.id)
+          .limit(1)
+          .for('no key update', { skipLocked: true })
+        if (!due) return null
+        // Leave a failed timer for the next sweep, even when its write rolls back.
+        cursor = due.id
+        const [row] = await tx
+          .update(conversations)
+          .set({ status: 'open', snoozedUntil: null, updatedAt: new Date() })
+          .where(eq(conversations.id, due.id))
+          .returning()
+        await settleConversationSnooze(tx, row, 'snoozed')
+        await emitConversationStatusChanged(actor, row, 'snoozed', undefined, tx)
+        return row
+      })
+      if (!conversation) break
+      woken++
       const dto = await conversationToDTO(conversation, 'agent')
       await publishConversationUpdate(conversation.id, dto)
-      void emitConversationStatusChanged(actor, conversation, 'snoozed')
-    })
-  )
-  return { woken: due.length }
+    } catch (err) {
+      if (cursor === previous) throw err
+      log.warn({ err, conversation_id: cursor }, 'snooze wake failed')
+    }
+  }
+  return { woken }
 }
 
 /** Max length of the optional free-text end-note (mirrors csatComment). */
@@ -1603,24 +1785,14 @@ export async function endConversation(
 ): Promise<ConversationDTO> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor)
+  const { existing, updated } = await guardedWrite(conversationId, actor, undefined, (_, now) => ({
+    status: 'closed',
+    resolvedAt: now,
+    endReason: reason,
+    endNote: note?.trim() ? note.trim().slice(0, MAX_END_NOTE_LENGTH) : null,
+    spamReason: reason === 'spam' ? 'manual' : null,
+  }))
   const previous = existing.status
-  const now = new Date()
-  const endNote = note?.trim() ? note.trim().slice(0, MAX_END_NOTE_LENGTH) : null
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      status: 'closed',
-      resolvedAt: now,
-      endReason: reason,
-      endNote,
-      // An agent's own spam filing is 'manual'; any other end clears a stale
-      // marker (a re-ended thread is a new human decision).
-      spamReason: reason === 'spam' ? 'manual' : null,
-      updatedAt: now,
-    })
-    .where(eq(conversations.id, conversationId))
-    .returning()
   // Mark the close in the transcript for both sides — but only on a real
   // open/pending → closed transition, mirroring setConversationStatus.
   if (previous !== 'closed') {
@@ -1631,7 +1803,6 @@ export async function endConversation(
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   if (previous !== 'closed') {
-    void emitConversationStatusChanged(actor, updated, previous)
     void import('@/lib/server/domains/channels')
       .then(({ requireChannelAdapter }) =>
         requireChannelAdapter(updated.channel).deliverLifecycleEvent('closed', {
@@ -1662,23 +1833,17 @@ export async function restoreConversationFromSpam(
 ): Promise<ConversationDTO> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor)
-  if (existing.endReason !== 'spam') {
-    throw new ValidationError('VALIDATION_ERROR', 'Conversation is not marked as spam')
-  }
-  const now = new Date()
-  const [updated] = await db
-    .update(conversations)
-    .set({
+  const { existing, updated } = await guardedWrite(conversationId, actor, undefined, (row, now) => {
+    if (row.endReason !== 'spam') {
+      throw new ValidationError('VALIDATION_ERROR', 'Conversation is not marked as spam')
+    }
+    return {
       status: 'open',
       resolvedAt: null,
       ...SPAM_MARKER_CLEARED,
-      ...(existing.inboundRoutingHeld ? { inboundRoutingHeld: false, waitingSince: now } : {}),
-      updatedAt: now,
-    })
-    .where(and(eq(conversations.id, conversationId), eq(conversations.endReason, 'spam')))
-    .returning()
-  if (!updated) throw new ValidationError('VALIDATION_ERROR', 'Conversation is not marked as spam')
+      ...(row.inboundRoutingHeld ? { inboundRoutingHeld: false, waitingSince: now } : {}),
+    }
+  })
   // Team-only marker: the customer already saw the thread end; the restore is
   // an inbox-hygiene event, not a customer-facing lifecycle change.
   await emitSystemMessage(conversationId, 'Conversation restored from spam', undefined, {
@@ -1686,7 +1851,6 @@ export async function restoreConversationFromSpam(
   })
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
-  void emitConversationStatusChanged(actor, updated, existing.status)
   if (
     existing.inboundRoutingHeld &&
     updated.inboundAddress &&
@@ -1736,27 +1900,32 @@ export async function autoFileConversationAsSpam(
   conversationId: ConversationId,
   filedBy: ConversationSpamFiledBy = 'ai_classifier'
 ): Promise<boolean> {
-  const existing = await loadConversationOr404(conversationId)
-  if (existing.status === 'closed' || existing.endReason !== null) return false
-  const now = new Date()
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      status: 'closed',
-      resolvedAt: now,
-      endReason: 'spam',
-      endNote: `Auto-filed by the spam filter (${CONVERSATION_SPAM_FILED_BY_LABELS[filedBy]})`,
-      spamReason: filedBy,
-      updatedAt: now,
-    })
-    .where(eq(conversations.id, conversationId))
-    .returning()
+  const updated = await db.transaction(async (tx) => {
+    const existing = await loadConversationOr404(conversationId, tx)
+    if (existing.status === 'closed' || existing.endReason !== null) return null
+    const now = new Date()
+    const [row] = await tx
+      .update(conversations)
+      .set({
+        status: 'closed',
+        resolvedAt: now,
+        endReason: 'spam',
+        endNote: `Auto-filed by the spam filter (${CONVERSATION_SPAM_FILED_BY_LABELS[filedBy]})`,
+        spamReason: filedBy,
+        updatedAt: now,
+      })
+      .where(eq(conversations.id, conversationId))
+      .returning()
+    await settleConversationSnooze(tx, row, existing.status)
+    await emitConversationStatusChanged(systemActor(), row, existing.status, undefined, tx)
+    return row
+  })
+  if (!updated) return false
   await emitSystemMessage(conversationId, 'Conversation auto-filed as spam', undefined, {
     internal: true,
   })
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
-  void emitConversationStatusChanged(systemActor(), updated, existing.status)
   log.info({ conversation_id: conversationId }, 'conversation auto-filed as spam')
   return true
 }
@@ -1810,7 +1979,7 @@ export interface SystemNoticeAttribution {
  * no business hearing about (an internal task spun off their conversation, an
  * assignment, a priority change, a snooze):
  * the row is stored `isInternal`, which every visitor read path filters, and
- * the broadcast goes to the agent inbox channel ONLY — the same two-part rule
+ * only teammates get the broadcast. This is the same two-part rule
  * `addAgentNote` follows, since channel separation and the read filter each
  * cover a path the other does not.
  *
@@ -1824,35 +1993,81 @@ export async function emitSystemMessage(
   systemEvent?: ConversationSystemEvent,
   opts?: { internal?: boolean; workflowName?: string }
 ): Promise<void> {
+  try {
+    const notice = await storeSystemMessage(db, conversationId, content, systemEvent, opts)
+    await publishSystemMessage(conversationId, notice)
+  } catch (err) {
+    log.warn({ err }, 'emit system message failed')
+  }
+}
+
+// Return the broadcast to the transaction owner. A rolled-back link must
+// never appear on the visitor's live timeline.
+export async function stageSystemMessage(
+  tx: Transaction,
+  conversationId: ConversationId,
+  content: string,
+  event: ConversationSystemEvent
+) {
+  const notice = await storeSystemMessage(tx, conversationId, content, event)
+  return () => publishSystemMessage(conversationId, notice)
+}
+
+type StoredSystemNotice = { message: ConversationMessage; internal: boolean }
+
+async function storeSystemMessage(
+  executor: Transaction | typeof db,
+  conversationId: ConversationId,
+  content: string,
+  systemEvent?: ConversationSystemEvent,
+  opts?: { internal?: boolean; workflowName?: string }
+): Promise<StoredSystemNotice> {
   const internal = opts?.internal === true
   const attributedEvent = systemEvent
     ? withWorkflowAttribution(systemEvent, opts?.workflowName)
     : systemEvent
+  const [message] = await executor
+    .insert(conversationMessages)
+    .values({
+      conversationId,
+      // Author-less: a system event isn't sent by a person.
+      principalId: null,
+      senderType: 'system',
+      content,
+      isInternal: internal,
+      createdAt: messageCreatedAt,
+      // The structured event lets clients localize the notice; `content` stays
+      // as the stored (English) fallback for legacy rows / unknown kinds.
+      metadata: attributedEvent ? { systemEvent: attributedEvent } : null,
+    })
+    .returning()
+  // Keep the requested audience with the notice through commit. A partial
+  // result from the insert must never widen a team-only broadcast.
+  return { message, internal }
+}
+
+async function publishSystemMessage(
+  conversationId: ConversationId,
+  { message, internal }: StoredSystemNotice
+) {
   try {
-    const [message] = await db
-      .insert(conversationMessages)
-      .values({
-        conversationId,
-        // Author-less: a system event isn't sent by a person.
-        principalId: null,
-        senderType: 'system',
-        content,
-        isInternal: internal,
-        // The structured event lets clients localize the notice; `content` stays
-        // as the stored (English) fallback for legacy rows / unknown kinds.
-        metadata: attributedEvent ? { systemEvent: attributedEvent } : null,
-      })
-      .returning()
-    const messageDTO = toMessageDTO(message, null)
-    const event = { kind: 'message' as const, conversationId, message: messageDTO }
-    if (internal) {
-      publishAgentConversationEvent(event)
-    } else {
-      publishConversationEvent(conversationId, event)
-    }
+    const event = { kind: 'message' as const, conversationId, message: toMessageDTO(message, null) }
+    if (internal || message.isInternal) publishAgentConversationEvent(event)
+    else publishConversationEvent(conversationId, event)
+    await publishPairMessage(event.message)
   } catch (err) {
-    log.warn({ err }, 'emit system message failed')
+    // These notices are already committed. A disconnected inbox can reload them.
+    log.warn({ err }, 'publish system message failed')
   }
+}
+
+async function assignmentName(executor: Transaction | typeof db, agentPrincipalId: PrincipalId) {
+  const [agent] = await executor
+    .select({ displayName: principal.displayName })
+    .from(principal)
+    .where(eq(principal.id, agentPrincipalId))
+    .limit(1)
+  return agent?.displayName ?? 'an agent'
 }
 
 /**
@@ -1868,12 +2083,7 @@ async function emitAssignmentSystemMessage(
 ): Promise<void> {
   let name = 'an agent'
   try {
-    const [agent] = await db
-      .select({ displayName: principal.displayName })
-      .from(principal)
-      .where(eq(principal.id, agentPrincipalId))
-      .limit(1)
-    name = agent?.displayName ?? name
+    name = await assignmentName(db, agentPrincipalId)
   } catch {
     // Fall back to the generic name; the notice still posts.
   }
@@ -2014,7 +2224,7 @@ export async function routeAfterWorkflows(
     conversation.assignedAgentPrincipalId
   )
     return
-  await assignRoutedConversation(conversation, { fallback: true })
+  await assignRoutedConversation(conversation, { fallback: source })
 }
 
 /** Best-effort auto-assign for any channel's new-conversation path. */
@@ -2039,7 +2249,12 @@ async function assignRoutedConversation(
   {
     prev = conversationScopeOf(conversation),
     fallback,
-  }: { prev?: ScopedRow; fallback?: boolean } = {}
+    handoff,
+  }: {
+    prev?: ScopedRow
+    fallback?: 'email' | 'handoff'
+    handoff?: { involvementId: AssistantInvolvementId; lease: SQL }
+  } = {}
 ): Promise<PrincipalId | null> {
   // Test threads belong to the teammate trying them out; they never take a
   // colleague's routing slot.
@@ -2050,19 +2265,70 @@ async function assignRoutedConversation(
   // Atomic claim: only assign while it still has no owner (none, or a
   // removed teammate), so concurrent routing (a racing first message, or two
   // agents going offline) can't double-assign.
-  const [assigned] = await db
-    .update(conversations)
-    .set({ assignedAgentPrincipalId: assignedPrincipalId, updatedAt: new Date() })
-    .where(
-      and(
-        eq(conversations.id, conversation.id),
-        fallback || (conversation.channel === 'email' && !conversation.assignedTeamId)
-          ? and(isNull(conversations.assignedTeamId), eq(conversations.status, 'open'))
-          : undefined,
-        hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+  const claim = (executor: Transaction | typeof db) =>
+    executor
+      .update(conversations)
+      .set({ assignedAgentPrincipalId: assignedPrincipalId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(conversations.id, conversation.id),
+          fallback || (conversation.channel === 'email' && !conversation.assignedTeamId)
+            ? and(isNull(conversations.assignedTeamId), eq(conversations.status, 'open'))
+            : undefined,
+          handoff ? sql`exists(select 1 from job_queue where ${handoff.lease})` : undefined,
+          hasNoCurrentOwnerSql(conversations.assignedAgentPrincipalId)
+        )
       )
+      .returning()
+  // Both handoff paths retry only while the chat is unassigned. Keep
+  // the notice and event in the same transaction as the owner.
+  if (handoff || fallback === 'handoff') {
+    const result = await db.transaction(async (tx) => {
+      const [now] = await tx
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, conversation.id))
+        .for('no key update')
+      if (now?.status !== 'open' || now.assignedTeamId !== conversation.assignedTeamId) return null
+      // Only the direct handoff holds a lease on an AI turn.
+      if (handoff) {
+        const { getLatestInvolvement } = await import('../assistant/assistant.involvement')
+        const latest = await getLatestInvolvement(now.id, tx)
+        if (latest?.id !== handoff.involvementId || latest.status !== 'handed_off') return null
+      }
+      const [assigned] = await claim(tx)
+      if (!assigned) return null
+
+      const name = await assignmentName(tx, assignedPrincipalId)
+      const notice = await storeSystemMessage(
+        tx,
+        assigned.id,
+        `Conversation assigned to ${name}`,
+        { kind: 'assigned', agentName: name },
+        { internal: true }
+      )
+      await writeEventsToOutbox(tx, (collect) =>
+        emitConversationAssigned(
+          systemActor(),
+          assigned,
+          null,
+          assigned.assignedTeamId ?? null,
+          collect
+        )
+      )
+      return { assigned, notice }
+    })
+    if (!result) return null
+    await publishSystemMessage(result.assigned.id, result.notice)
+    await publishConversationUpdate(
+      result.assigned.id,
+      await conversationToDTO(result.assigned, 'agent'),
+      prev
     )
-    .returning()
+    return assignedPrincipalId
+  }
+
+  const [assigned] = await claim(db)
   if (!assigned) return null
   await emitAssignmentSystemMessage(assigned.id, assignedPrincipalId)
   await publishConversationUpdate(assigned.id, await conversationToDTO(assigned, 'agent'), prev)
@@ -2091,21 +2357,30 @@ async function recordAssignment(
   )
 }
 
+type AssignmentOptions = ConversationWriteOptions & {
+  onTarget?: (tx: Transaction, missing: 'missing_agent' | 'missing_team' | null) => Promise<void>
+}
+
 /** Agent action: (re)assign a conversation, or pass null to unassign. */
 export async function assignConversation(
   conversationId: ConversationId,
   agentPrincipalId: PrincipalId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & { expectedAgentId?: PrincipalId | null; unlessClosed?: boolean }
+  opts?: AssignmentOptions & { expectedAgentId?: PrincipalId | null; unlessClosed?: boolean }
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
   const checkAssignee = agentPrincipalId
     ? await prepareConversationAssignee(agentPrincipalId, actor)
     : null
-  const { existing, updated, wake } = await db.transaction(async (tx) => {
+  const { existing, updated } = await db.transaction(async (tx) => {
+    const target =
+      agentPrincipalId && opts?.onTarget
+        ? await lockWorkflowAssignee(tx, agentPrincipalId)
+        : undefined
     const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+    opts?.beforeWrite?.(existing)
 
     if (opts?.unlessClosed && existing.status === 'closed') return { existing }
     if (
@@ -2115,8 +2390,13 @@ export async function assignConversation(
       return { existing }
     // Re-selecting the current assignee (or unassigning an unassigned thread) is
     // a no-op: no system message, no events, no triage-wake.
-    if ((existing.assignedAgentPrincipalId ?? null) === agentPrincipalId) return { existing }
-    if (checkAssignee) await checkAssignee(tx)
+    const same = (existing.assignedAgentPrincipalId ?? null) === agentPrincipalId
+    if (checkAssignee && opts?.onTarget) {
+      const missing = await checkAssignee(tx, target)
+      if (missing || !same) await opts.onTarget(tx, missing ?? null)
+      if (missing) return { existing }
+    } else if (checkAssignee && !same) await checkAssignee(tx)
+    if (same) return { existing }
     // A non-assignee (re)assigning a snoozed thread wakes it into the open queue.
     const wake = shouldWakeSnoozedOnTriage(
       existing.status,
@@ -2132,8 +2412,12 @@ export async function assignConversation(
       })
       .where(eq(conversations.id, conversationId))
       .returning()
+    if (wake) {
+      await settleConversationSnooze(tx, row, existing.status)
+      await emitConversationStatusChanged(actor, row, existing.status, undefined, tx)
+    }
     await recordAssignment(tx, actor, existing, row)
-    return { existing, updated: row, wake }
+    return { existing, updated: row }
   })
   if (!updated) return existing
   const dto = await conversationToDTO(updated, 'agent')
@@ -2141,7 +2425,6 @@ export async function assignConversation(
   if (agentPrincipalId) {
     await emitAssignmentSystemMessage(conversationId, agentPrincipalId, attribution)
   }
-  if (wake) void emitConversationStatusChanged(actor, updated, existing.status)
   return updated
 }
 
@@ -2160,7 +2443,7 @@ export async function assignTeam(
   teamId: TeamId | null,
   actor: Actor,
   attribution?: SystemNoticeAttribution,
-  opts?: SystemCascadeOptions & {
+  opts?: AssignmentOptions & {
     onlyIfUnassigned?: boolean
     onlyIfNoTeam?: boolean
     teamWatch?: TeamWatch
@@ -2173,6 +2456,20 @@ export async function assignTeam(
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
+  async function missingTeam(tx: Transaction) {
+    if (!teamId || !opts?.onTarget) return false
+    // Round-robin can also update the team cursor in this transaction.
+    const [target] = await tx
+      .select({ id: teams.id })
+      .from(teams)
+      .where(and(eq(teams.id, teamId), isNull(teams.deletedAt)))
+      .for('no key update')
+    if (target) return false
+    if (!isTypeId(teamId, 'team')) throw new NotFoundError('TEAM_NOT_FOUND', 'Team not found')
+    await opts.onTarget(tx, 'missing_team')
+    return true
+  }
+
   async function skip(tx: Transaction, current: Conversation) {
     if (opts?.teamWatch?.afterWait) {
       const reason = await teamSkipReason(tx, current, opts.teamWatch, !!opts.onlyIfNoTeam)
@@ -2181,7 +2478,11 @@ export async function assignTeam(
         return true
       }
     } else if (opts?.onlyIfNoTeam && current.assignedTeamId) return true
-    if ((current.assignedTeamId ?? null) === teamId) return true
+    if ((current.assignedTeamId ?? null) === teamId) {
+      // Re-selecting this owner would otherwise claim assignment priority.
+      await missingTeam(tx)
+      return true
+    }
     if (opts?.unlessClosed && current.status === 'closed') return true
     if (
       opts?.onlyIfUnassigned &&
@@ -2201,8 +2502,10 @@ export async function assignTeam(
       return { existing: current, skipped: await skip(tx, current) }
     })
     if (skipped) return existing
-    team = await getTeam(teamId)
+    // Distribution is tentative. A workflow decides under the final lock.
+    team = opts?.onTarget ? await findTeam(teamId) : await getTeam(teamId)
     if (
+      team &&
       !opts?.keepAgent &&
       (opts?.expectedAgentId === undefined ||
         existing.assignedAgentPrincipalId === opts.expectedAgentId)
@@ -2215,6 +2518,7 @@ export async function assignTeam(
   const commit = (pick: PrincipalId | null) =>
     db.transaction(async (tx) => {
       const existing = await loadConversationForWrite(conversationId, actor, opts, tx)
+      opts?.beforeWrite?.(existing)
       if (
         (await skip(tx, existing)) ||
         (pick &&
@@ -2223,6 +2527,8 @@ export async function assignTeam(
       )
         return { existing }
 
+      if (await missingTeam(tx)) return { existing }
+      await opts?.onTarget?.(tx, null)
       const wake = shouldWakeSnoozedOnTriage(
         existing.status,
         actor.principalId,
@@ -2247,13 +2553,17 @@ export async function assignTeam(
           throw new RotationWriteError('Round-robin cursor write failed', { cause })
         }
       }
+      if (wake) {
+        await settleConversationSnooze(tx, row, existing.status)
+        await emitConversationStatusChanged(actor, row, existing.status, undefined, tx)
+      }
       await recordAssignment(tx, actor, existing, row)
       await recordTeamChange(tx, row, opts?.teamWatch?.runId)
-      return { existing, updated: row, wake }
+      return { existing, updated: row }
     })
   // Preserve the team-only fallback. Only a cursor failure can take
   // this path, after the attempted assignment has rolled back.
-  const { existing, updated, wake } = await commit(distributedAgentId).catch((err: unknown) => {
+  const { existing, updated } = await commit(distributedAgentId).catch((err: unknown) => {
     if (!(err instanceof RotationWriteError)) throw err
     log.warn({ err: err.cause, team_id: teamId }, 'team distribution failed')
     distributedAgentId = null
@@ -2272,7 +2582,6 @@ export async function assignTeam(
     await emitAssignmentSystemMessage(conversationId, distributedAgentId, attribution)
   }
 
-  if (wake) void emitConversationStatusChanged(actor, updated, existing.status)
   return updated
 }
 
@@ -2377,33 +2686,24 @@ export async function setConversationPriority(
   conversationId: ConversationId,
   priority: ConversationPriority,
   actor: Actor,
-  opts?: SystemCascadeOptions
+  opts?: ConversationWriteOptions
 ): Promise<Conversation> {
   const decision = canActAsAgent(actor)
   if (!decision.allowed) throw new ForbiddenError('FORBIDDEN', decision.reason)
-  const existing = await loadConversationForWrite(conversationId, actor, opts)
-  // A non-assignee triaging a snoozed thread wakes it back into the open queue.
-  const wake = shouldWakeSnoozedOnTriage(
-    existing.status,
-    actor.principalId,
-    existing.assignedAgentPrincipalId
-  )
-  const [updated] = await db
-    .update(conversations)
-    .set({
-      priority,
-      ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}),
-      updatedAt: new Date(),
-    })
-    .where(eq(conversations.id, conversationId))
-    .returning()
+  const { existing, updated } = await guardedWrite(conversationId, actor, opts, (row) => {
+    const wake = shouldWakeSnoozedOnTriage(
+      row.status,
+      actor.principalId,
+      row.assignedAgentPrincipalId
+    )
+    return { priority, ...(wake ? { status: 'open' as const, snoozedUntil: null } : {}) }
+  })
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   if (updated.priority !== existing.priority) {
     await emitPriorityChangeSystemMessage(conversationId, actor.principalId, updated.priority)
     void emitConversationPriorityChanged(actor, updated, existing.priority)
   }
-  if (wake) void emitConversationStatusChanged(actor, updated, existing.status)
   return updated
 }
 
@@ -2488,11 +2788,19 @@ export async function deleteConversationMessage(
       : undefined
   const lockForDelete = async (tx: Transaction) => {
     if (githubCommentId) return lockGitHubMessageForChange(tx, message, parent, actor, 'delete')
-    const locked = await lockConversationForPreview(tx, conversationId)
-    if (!locked || !canDeleteMessage(actor, authored, locked).allowed) {
+    // A starting workflow locks the conversation, then the message. Take
+    // them in the same order here, or the two can deadlock.
+    // Recheck the parent under the lock, including access through a paired ticket.
+    const locked = await assertMessageParentVisible(message, actor, tx)
+    if (locked.kind !== 'conversation')
       throw new NotFoundError('MESSAGE_NOT_FOUND', 'Message not found')
-    }
-    return locked
+    const allowed = canDeleteMessage(
+      actor,
+      { ...authored, parent: permissionParentOf(locked) },
+      locked.conversation
+    )
+    if (!allowed.allowed) throw new ForbiddenError('FORBIDDEN', allowed.reason)
+    return locked.conversation
   }
   if (githubCommentId) {
     const { deleteGitHubIssueComment } =
@@ -2504,28 +2812,28 @@ export async function deleteConversationMessage(
   // The delete and the preview it may move land together. Only a
   // customer-visible message can be the one the preview shows (notes and
   // system lines never write it), so only its delete recomputes it.
-  const movedPreview = await db.transaction(async (tx) => {
+  const removal = await db.transaction(async (tx) => {
     const locked = await lockForDelete(tx)
-    const deleted = await tx
-      .update(conversationMessages)
-      .set({
-        deletedAt: new Date(),
-        deletedByPrincipalId: actor.principalId,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(conversationMessages.id, messageId), isNull(conversationMessages.deletedAt)))
-      .returning({ id: conversationMessages.id })
-    if (deleted.length === 0 || message.isInternal || message.senderType === 'system') return null
+    const publishRemoval = await stageMessageRemoval(
+      tx,
+      conversationId,
+      messageId,
+      actor.principalId
+    )
+    if (!publishRemoval) return null
+    if (message.isInternal || message.senderType === 'system') return { publishRemoval }
     const latest = await newestCustomerVisibleMessage(tx, conversationId)
     const nextPreview = latest ? previewOfStoredMessage(latest) : null
-    if (nextPreview === locked.lastMessagePreview) return null
+    if (nextPreview === locked.lastMessagePreview) return { publishRemoval }
     const [updated] = await tx
       .update(conversations)
       .set({ lastMessagePreview: nextPreview, updatedAt: new Date() })
       .where(eq(conversations.id, conversationId))
       .returning()
-    return updated ?? null
+    return { publishRemoval, movedPreview: updated }
   })
+  if (!removal) return
+  const { publishRemoval, movedPreview } = removal
   // Open inboxes get the new preview before the deletion event that makes
   // them refetch their lists.
   if (movedPreview) {
@@ -2550,6 +2858,8 @@ export async function deleteConversationMessage(
   if (!message.isInternal) {
     void emitMessageDeleted(actor, message, conversation)
   }
+
+  publishRemoval()
 }
 
 /**
@@ -2569,6 +2879,45 @@ function nextCsatRating(
 /** The word for a 1 to 5 rating, as the team reads it. */
 function csatWord(rating: number): string {
   return CSAT_WORDS[rating - 1] ?? `${rating}`
+}
+
+// A retry sees the new score and cannot reconstruct the old one. Write
+// its private timeline entry while the previous value is still locked.
+async function storeCsatNotices(
+  tx: Transaction,
+  row: Conversation,
+  previousRating: number | null,
+  commentChanged: boolean
+): Promise<StoredSystemNotice[]> {
+  const notices: StoredSystemNotice[] = []
+  const rating = row.csatRating
+  if (rating !== null && rating !== previousRating) {
+    const content =
+      previousRating === null
+        ? `The customer rated this conversation ${csatWord(rating)} (${rating} out of 5)`
+        : `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(rating)} (${rating} out of 5)`
+    notices.push(
+      await storeSystemMessage(
+        tx,
+        row.id,
+        content,
+        { kind: 'csat_submitted', rating },
+        { internal: true }
+      )
+    )
+  }
+  if (commentChanged && row.csatComment) {
+    notices.push(
+      await storeSystemMessage(
+        tx,
+        row.id,
+        `The customer commented: "${row.csatComment}"`,
+        undefined,
+        { internal: true }
+      )
+    )
+  }
+  return notices
 }
 
 /** The code recordCsat refuses a rating with while the conversation is open. */
@@ -2597,137 +2946,144 @@ export async function recordCsat(
   rating: number | undefined,
   comment: string | undefined,
   actor: Actor,
-  opts: { allowChange?: boolean } = {}
+  opts: {
+    allowChange?: boolean
+    beforeWrite?: (
+      current: Pick<Conversation, 'status' | 'resolvedAt' | 'csatRating' | 'csatSubmittedAt'>
+    ) => void
+  } = {}
 ): Promise<void> {
-  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
-    throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
-  }
-  if (rating === undefined && !comment?.trim()) {
-    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
-  }
-  const conversation = await assertConversationVisible(conversationId, actor)
-  // Only the visitor who owns the conversation can rate it.
-  if (actor.principalId !== conversation.visitorPrincipalId) {
-    throw new ForbiddenError('FORBIDDEN', 'Only the visitor can rate this conversation')
-  }
-  // The widget submits twice (rating first, then an optional comment), and the
-  // two POSTs aren't ordered. Only write csatComment when a comment is actually
-  // supplied, so a rating-only call can never null a comment that the follow-up
-  // already saved (or that arrives in either order).
-  const trimmedComment = comment?.trim() ? comment.trim().slice(0, 2000) : undefined
+  validateRating(rating, comment)
+  await ratingConversation(conversationId, actor)
 
   // Lock the row and read its pre-update CSAT state in the same transaction so
   // the once-per-survey decisions are atomic. The widget fires the rating POST
   // without awaiting it, so a racing comment POST must serialize behind this
   // SELECT ... FOR UPDATE instead of both seeing a null rating and each emitting
   // conversation.csat_submitted.
-  const { updated, isFirstSubmission, commentJustAdded, previousRating, commentChanged } =
-    await db.transaction(async (tx) => {
-      const [prev] = await tx
-        .select({
-          status: conversations.status,
-          csatRating: conversations.csatRating,
-          csatComment: conversations.csatComment,
-          csatSubmittedAt: conversations.csatSubmittedAt,
-        })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId))
-        .for('update')
-      if (prev && prev.status !== 'closed') {
-        throw new ConflictError(
-          CSAT_CONVERSATION_OPEN,
-          'This conversation is still open. It can be rated once it is resolved.'
-        )
-      }
-      const next = nextCsatRating(prev?.csatRating ?? null, rating, {
-        replace: !!opts.allowChange && trimmedComment === undefined,
+  const { updated, savedRating } = await db.transaction(async (tx) => {
+    const [prev] = await tx
+      .select({
+        status: conversations.status,
+        resolvedAt: conversations.resolvedAt,
+        csatRating: conversations.csatRating,
+        csatComment: conversations.csatComment,
+        csatSubmittedAt: conversations.csatSubmittedAt,
       })
-      if (next === null) {
-        throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
-      }
-      const [row] = await tx
-        .update(conversations)
-        .set({
-          // A survey's score and submission time are established by the first
-          // successful call. Follow-up/retried calls may add the optional comment
-          // but cannot make reporting diverge from the once-only submitted event.
-          csatRating: next,
-          ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
-          csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(conversations.id, conversationId))
-        .returning()
-      // Each public webhook fires on the single call that completes its meaning:
-      // csat_submitted on the first submission (the rating is banked instantly),
-      // csat_comment_added when a comment first lands. Deciding from the locked
-      // prev state keeps each event to once per survey under concurrent POSTs.
-      return {
-        updated: row,
-        isFirstSubmission: prev?.csatRating == null,
-        commentJustAdded: trimmedComment !== undefined && prev?.csatComment == null,
-        previousRating: prev?.csatRating ?? null,
-        commentChanged: trimmedComment !== undefined && trimmedComment !== prev?.csatComment,
-      }
-    })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for('update')
+    if (!prev) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+    opts.beforeWrite?.(prev)
+    const change = ratingChange(prev, rating, comment, opts.allowChange)
+    const [updated] = await tx
+      .update(conversations)
+      .set({ ...change.values, updatedAt: new Date() })
+      .where(eq(conversations.id, conversationId))
+      .returning()
+    const savedRating = await storeRatingEvents(tx, actor, updated, change)
+    return { updated, savedRating }
+  })
+  await publishRating(updated, savedRating)
+}
 
+function validateRating(rating: number | undefined, comment: string | undefined) {
+  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
+    throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
+  }
+  if (rating === undefined && !comment?.trim()) {
+    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
+  }
+}
+
+async function ratingConversation(conversationId: ConversationId, actor: Actor, tx?: Transaction) {
+  const conversation = await assertConversationVisible(conversationId, actor, tx)
+  if (actor.principalId !== conversation.visitorPrincipalId) {
+    throw new ForbiddenError('FORBIDDEN', 'Only the visitor can rate this conversation')
+  }
+  return conversation
+}
+
+/** Compute both the update and its once-only notifications from the
+ * locked row, whether this is a standalone rating or a reply in chat. */
+function ratingChange(
+  previous: Pick<Conversation, 'status' | 'csatRating' | 'csatComment' | 'csatSubmittedAt'>,
+  rating: number | undefined,
+  comment: string | undefined,
+  allowChange = false
+) {
+  if (previous.status !== 'closed') {
+    throw new ConflictError(
+      CSAT_CONVERSATION_OPEN,
+      'This conversation is still open. It can be rated once it is resolved.'
+    )
+  }
+  const trimmedComment = comment?.trim().slice(0, 2000) || undefined
+  const next = nextCsatRating(previous.csatRating, rating, {
+    replace: allowChange && trimmedComment === undefined,
+  })
+  if (next === null) {
+    throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
+  }
+
+  return {
+    values: {
+      csatRating: next,
+      ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
+      csatSubmittedAt: previous.csatSubmittedAt ?? new Date(),
+    },
+    commentJustAdded: trimmedComment !== undefined && previous.csatComment == null,
+    previousRating: previous.csatRating,
+    commentChanged: trimmedComment !== undefined && trimmedComment !== previous.csatComment,
+  }
+}
+
+async function storeRatingEvents(
+  tx: Transaction,
+  actor: Actor,
+  updated: Conversation,
+  change: ReturnType<typeof ratingChange>,
+  messageEventId?: EvtId
+) {
+  const { previousRating, commentChanged, commentJustAdded } = change
+  if (previousRating === null)
+    await emitConversationCsatSubmitted(actor, updated, tx, messageEventId)
+  else if (previousRating !== updated.csatRating)
+    await emitConversationCsatChanged(actor, updated, previousRating, tx)
+  if (commentJustAdded) await emitConversationCsatCommentAdded(actor, updated, tx)
+  const timelineMessages = await storeCsatNotices(tx, updated, previousRating, commentChanged)
+  return { previousRating, timelineMessages }
+}
+
+async function publishRating(
+  updated: Conversation,
+  { previousRating, timelineMessages }: Awaited<ReturnType<typeof storeRatingEvents>>
+) {
+  const conversationId = updated.id
   // Surface the rating to the agent inbox live (agent-only fields stripped for
   // the visitor). This fires on every call so a follow-up comment still lands.
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
-  // Emit after the transaction commits so a rolled-back write never webhooks.
-  // A change to a rating on file raises csat_changed below.
-  if (isFirstSubmission) void emitConversationCsatSubmitted(actor, updated)
-  if (commentJustAdded) void emitConversationCsatCommentAdded(actor, updated)
 
-  // The rating is team-visible signal the visitor already knows they gave, so
-  // the thread marker is internal-only and only posts once per survey.
+  // The inbox must never see a notice for a rolled-back rating.
+  for (const notice of timelineMessages) await publishSystemMessage(conversationId, notice)
+
   const stored = updated.csatRating ?? 0
-  if (isFirstSubmission) {
-    await emitSystemMessage(
-      conversationId,
-      `The customer rated this conversation ${csatWord(stored)} (${stored} out of 5)`,
-      { kind: 'csat_submitted', rating: stored },
-      { internal: true }
-    )
-  } else if (previousRating !== null && previousRating !== stored) {
-    void emitConversationCsatChanged(actor, updated, previousRating)
-    await emitSystemMessage(
-      conversationId,
-      `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(stored)} (${stored} out of 5)`,
-      { kind: 'csat_submitted', rating: stored },
-      { internal: true }
-    )
+  if (previousRating !== null && previousRating !== stored && updated.csatSubmittedAt) {
     // A changed score follows the same outcome rule as a first one, so the AI
     // agent's resolution never stays confirmed by a rating since taken back.
     try {
       const { reconcileResolutionAfterCsatChange } =
         await import('@/lib/server/domains/assistant/assistant.involvement')
-      await reconcileResolutionAfterCsatChange(
-        conversationId,
-        stored,
-        updated.csatSubmittedAt ?? new Date()
-      )
+      await reconcileResolutionAfterCsatChange(conversationId, stored, updated.csatSubmittedAt)
+      return
     } catch (err) {
       log.warn({ err }, 'reconcile assistant resolution after csat change failed')
     }
   }
-  // The comment is the useful part of a low score, so the team reads it in
-  // the thread rather than only in a webhook.
-  if (commentChanged && updated.csatComment) {
-    await emitSystemMessage(
-      conversationId,
-      `The customer commented: "${updated.csatComment}"`,
-      undefined,
-      { internal: true }
-    )
-  }
 
-  // Mirror the CSAT rating onto Quackback AI's involvement when it was the last handler
-  // (best-effort — never fails the rating; the assistant domain owns it). The
-  // resolved_confirmed trigger rides the csat_submitted event instead: the
-  // assistant reaction in events/event-reactions.ts confirms the involvement off the
-  // first submission, keeping cross-domain outcome logic on the bus.
+  // First submissions leave confirmation to the worker. Keep the score
+  // visible promptly. The saved event can recover both writes on restart.
   void import('@/lib/server/domains/assistant/assistant.orchestrator')
     .then((m) => m.attributeCsatIfLastHandler(conversationId, stored))
     .catch((err) => log.warn({ err }, 'attribute csat to assistant involvement failed'))
@@ -2925,9 +3281,16 @@ export async function isPairedWithCustomerTicket(conversationId: ConversationId)
 }
 
 interface AppendAssistantReplyOpts {
+  beforeWrite?: (current: Conversation) => void
   waiting: boolean
   /** A queued workflow advances past the reply in this same transaction. */
-  onInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
+  onInserted?: (
+    tx: Transaction,
+    messageId: ConversationMessageId,
+    current: Conversation
+  ) => Promise<void>
+  /** Runs once the insert commits, before the fallible realtime updates. */
+  onCommitted?: () => void
   onlyIf?: (tx: Transaction) => Promise<boolean>
   citations?: ConversationMessageCitation[]
   contentJson?: TiptapContent | null
@@ -2986,9 +3349,13 @@ export async function appendAssistantReply(
 ): Promise<ConversationMessageDTO | null> {
   const isWorkflowBlock = Boolean(opts.metadata?.block)
   const txResult = await db.transaction(async (tx) => {
-    const select = tx.select().from(conversations).where(eq(conversations.id, conversationId))
-    const [existing] = opts.onlyIf ? await select.for('update') : await select.limit(1)
+    const [existing] = await tx
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .for(opts.onlyIf || opts.beforeWrite ? 'update' : 'no key update')
     if (!existing) throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
+    opts.beforeWrite?.(existing)
     if (opts.onlyIf && !(await opts.onlyIf(tx))) return null
     const [message] = await tx
       .insert(conversationMessages)
@@ -2996,6 +3363,7 @@ export async function appendAssistantReply(
         conversationId,
         principalId: author.principalId,
         senderType: 'agent',
+        createdAt: messageCreatedAt,
         content,
         contentJson: opts.contentJson ?? null,
         citations: opts.citations?.length ? opts.citations : null,
@@ -3031,24 +3399,23 @@ export async function appendAssistantReply(
       })
       .where(eq(conversations.id, conversationId))
       .returning()
-    // A recovered workflow skips committed blocks. Its message event must
-    // survive the same commit as the reply and any progress or input wait.
-    if (isWorkflowBlock) {
-      await writeEventsToOutbox(tx, (collect) =>
-        emitMessageCreated(
-          assistantActor(author.principalId),
-          author,
-          message,
-          updated,
-          false,
-          collect
-        )
+    await settleConversationSnooze(tx, updated, existing.status, new Date())
+    // Recovery skips committed replies, including assistant handoffs.
+    await writeEventsToOutbox(tx, (collect) =>
+      emitMessageCreated(
+        assistantActor(author.principalId),
+        author,
+        message,
+        updated,
+        false,
+        collect
       )
-    }
-    await opts.onInserted?.(tx, message.id)
+    )
+    await opts.onInserted?.(tx, message.id, updated)
     return { conversation: updated, message }
   })
   if (!txResult) return null
+  opts.onCommitted?.()
   if (opts.answer) {
     void import('@/lib/server/domains/onboarding/try-it').then((m) =>
       m.markTriedForTestConversation(
@@ -3080,6 +3447,7 @@ export async function appendAssistantReply(
     { conversationUpdated },
     conversationScopeOf(txResult.conversation)
   )
+  await publishPairMessage(messageDTO)
   // A translated workflow message carries the original it was translated
   // from. Like a teammate's translated reply, an open inbox thread gets it on
   // an inbox-only message_updated event, so "Show original" appears live and
@@ -3095,22 +3463,13 @@ export async function appendAssistantReply(
       conversationScopeOf(txResult.conversation)
     )
   }
-  if (!isWorkflowBlock) {
-    void emitMessageCreated(
-      assistantActor(author.principalId),
-      author,
-      txResult.message,
-      txResult.conversation,
-      false
-    )
-  }
   return messageDTO
 }
 
 /**
  * Post an agent-only internal note (authored by Quackback AI) recording why it handed
  * off, so the teammate who picks the conversation up has context at a glance.
- * Inbox channel only — it never reaches the visitor, mirroring `addNote`.
+ * Only teammates see it, as with `addAgentNote`.
  */
 export async function appendAssistantHandoffNote(
   conversationId: ConversationId,
@@ -3120,8 +3479,9 @@ export async function appendAssistantHandoffNote(
     attempted: string[]
     recommendedNextStep: string
   },
-  author: ConversationAuthorInput
-): Promise<void> {
+  author: ConversationAuthorInput,
+  tx: Transaction
+) {
   const sentence = (value: string) => value.trim().replace(/[.!?]+$/u, '')
   const why = HANDOFF_REASON_LABELS[packet.reason] ?? packet.reason.replace(/_/g, ' ')
   const attempted = packet.attempted.map(sentence).filter(Boolean)
@@ -3133,9 +3493,10 @@ export async function appendAssistantHandoffNote(
   ]
     .filter((part): part is string => part !== null)
     .join(' ')
-  const [message] = await db
+  const [message] = await tx
     .insert(conversationMessages)
     .values({
+      createdAt: messageCreatedAt,
       conversationId,
       principalId: author.principalId,
       senderType: 'agent',
@@ -3144,12 +3505,12 @@ export async function appendAssistantHandoffNote(
     })
     .returning()
   const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
-  publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  return () => publishInternalMessage(conversationId, messageDTO)
 }
 
 /**
  * Post an agent-only internal note (authored by Quackback AI) announcing a write-tool
- * proposal awaiting a teammate's approval. Inbox channel only, mirroring
+ * proposal awaiting a teammate's approval. Team only, mirroring
  * `appendAssistantHandoffNote`; the note is a point-in-time snapshot, the
  * pending action row (not this message) drives the actual approve/reject.
  */
@@ -3158,19 +3519,14 @@ export async function appendAssistantPendingActionNote(
   pendingAction: AssistantPendingActionSurface,
   author: ConversationAuthorInput
 ): Promise<void> {
-  const [message] = await db
-    .insert(conversationMessages)
-    .values({
-      conversationId,
-      principalId: author.principalId,
-      senderType: 'agent',
-      isInternal: true,
-      content: `Waiting for a teammate to confirm: ${pendingAction.summary}`,
-      metadata: { assistantPendingAction: pendingAction },
-    })
-    .returning()
+  const message = await insertAssistantNote(
+    conversationId,
+    author.principalId,
+    `Waiting for a teammate to confirm: ${pendingAction.summary}`,
+    { assistantPendingAction: pendingAction }
+  )
   const messageDTO = toMessageDTO(message, authorFromInput(author), author.principalId)
-  publishAgentConversationEvent({ kind: 'message', conversationId, message: messageDTO })
+  await publishInternalMessage(conversationId, messageDTO)
 }
 
 /** "This request timed out…" customer-visible notice when a pending action expires unattended. */
@@ -3185,82 +3541,44 @@ export async function emitAssistantActionExpiredSystemMessage(
 }
 
 /**
- * Execute a hand-off Quackback AI decided on: record the structured reason on the
- * conversation for the receiving human, keep it open, and route it to a
- * teammate via the existing auto-assign strategy (Quackback AI never opens a stream, so
- * it is never a routing candidate). If nobody is routable it stays in the
- * unassigned queue with the wait clock running.
+ * Part of the assistant's handoff transaction. The caller publishes only
+ * after commit. Routing and classification can continue on a new worker.
  */
-export async function executeAssistantHandoff(
+export async function stageAssistantHandoff(
+  tx: Transaction,
   conversationId: ConversationId,
-  reason: string,
-  author: ConversationAuthorInput
-): Promise<void> {
-  await loadConversationOr404(conversationId)
-  const [updated] = await db
+  assistantId: PrincipalId
+) {
+  const existing = await loadConversationOr404(conversationId, tx)
+  const [updated] = await tx
     .update(conversations)
     .set({
       status: 'open',
-      // A conversation the assistant holds is released so routing can place
-      // it with a teammate; a teammate's assignment stays as it is.
-      assignedAgentPrincipalId: sql`CASE WHEN ${eq(conversations.assignedAgentPrincipalId, author.principalId)} THEN NULL ELSE ${conversations.assignedAgentPrincipalId} END`,
+      assignedAgentPrincipalId: sql`CASE WHEN ${eq(conversations.assignedAgentPrincipalId, assistantId)} THEN NULL ELSE ${conversations.assignedAgentPrincipalId} END`,
       updatedAt: new Date(),
     })
     .where(eq(conversations.id, conversationId))
     .returning()
-  try {
-    const { ensureAssistantEscalationReasonAttribute } =
-      await import('@/lib/server/domains/conversation-attributes/conversation-attribute.service')
-    const { setConversationAttribute } =
-      await import('@/lib/server/domains/conversation-attributes/set-attribute.service')
-    await ensureAssistantEscalationReasonAttribute()
-    await setConversationAttribute({ conversationId }, 'assistant_escalation_reason', reason, 'ai')
-  } catch (err) {
-    log.warn({ err, conversationId }, 'failed to write escalation reason attribute')
-  }
-  // A visitor-visible transition marker so the customer clearly sees the shift
-  // from Quackback AI to the human team (localized on the client via systemEvent.kind).
-  await emitSystemMessage(conversationId, 'Connecting you to the team', {
+  await settleConversationSnooze(tx, updated, existing.status)
+  const notice = await storeSystemMessage(tx, conversationId, 'Connecting you to the team', {
     kind: 'assistant_handoff',
   })
-  // Give handoff rules first choice. Their worker runs normal routing
-  // afterwards if the conversation still needs a destination.
-  const { hasLiveWorkflowForTrigger } =
-    await import('@/lib/server/domains/workflows/workflow.service')
-  const deferRouting = await hasLiveWorkflowForTrigger('assistant.handed_off')
-  const assigned = deferRouting ? null : await assignRoutedConversation(updated)
-  // assignRoutedConversation broadcasts the assigned DTO itself on success; when
-  // routing declines (or a workflow owns the handoff), still surface the update.
-  if (!assigned) {
-    await publishConversationUpdate(updated.id, await conversationToDTO(updated, 'agent'))
+  return {
+    team: updated.assignedTeamId,
+    publish: async () => {
+      await publishSystemMessage(conversationId, notice)
+      // Routing may already have completed on another worker.
+      const current = await loadConversationOr404(conversationId)
+      await publishConversationUpdate(conversationId, await conversationToDTO(current, 'agent'))
+    },
   }
-  // AI attribute classification (AI-ATTRIBUTES-PARITY-SPEC.md Phase 1) runs
-  // BEFORE the event dispatches below, so a workflow condition on
-  // assistant.handed_off sees freshly classified attribute values rather than
-  // a stale (or never-set) one. Flag-gated and non-blocking inside the
-  // service itself; a failure here must never block the hand-off, hence the
-  // defensive catch even though the service already never throws.
-  try {
-    await classifyConversationAttributes(conversationId, { trigger: 'handoff' })
-  } catch (err) {
-    log.warn({ err, conversationId }, 'pre-handoff attribute classification failed')
-  }
-  // Let workflows/webhooks react to the hand-off — Quackback AI (the assistant service
-  // principal) performed it, so the actor mirrors other service-authored events.
-  // The caller already holds Quackback AI's identity; no principal lookup needed here.
-  try {
-    await dispatchAssistantHandedOff(
-      buildEventActor({
-        principalId: author.principalId,
-        displayName: author.displayName ?? undefined,
-      }),
-      conversationId,
-      reason,
-      deferRouting
-    )
-  } catch (err) {
-    // If we couldn't persist the handoff, there may never be a worker to route it.
-    log.warn({ err, conversationId }, 'Could not queue handoff. Checking for a destination')
-    if (deferRouting) await routeAfterWorkflows(conversationId, 'handoff')
-  }
+}
+
+export async function routeHandoff(
+  conversation: Conversation,
+  involvementId: AssistantInvolvementId,
+  lease: SQL
+) {
+  if (await currentOwnerOf(conversation.assignedAgentPrincipalId)) return
+  await assignRoutedConversation(conversation, { handoff: { involvementId, lease } })
 }

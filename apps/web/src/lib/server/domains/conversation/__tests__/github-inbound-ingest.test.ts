@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import {
   createId,
+  type ConversationId,
   type IntegrationId,
   type PrincipalId,
   type TeamId,
@@ -18,6 +19,8 @@ process.env.SECRET_KEY ||= 'x'.repeat(32)
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  and,
+  events,
   teams,
   channelAccounts,
   conversations,
@@ -35,6 +38,10 @@ import {
   eq,
 } from '@/lib/server/db'
 
+vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
+  getOfficeHoursSchedule: vi.fn(async () => ({ enabled: false, timezone: 'UTC', intervals: [] })),
+}))
+
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -49,16 +56,26 @@ vi.mock('../conversation.webhooks', async (orig) => ({
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationUpdate: vi.fn(),
   publishConversationEvent: vi.fn(),
+  publishConversationOnlyEvent: vi.fn(),
   publishConversationMessage: vi.fn(),
   publishAgentConversationEvent: vi.fn(),
+  publishTicketEvent: vi.fn(),
 }))
 
+vi.mock('@/lib/server/domains/channels/github-deliver', () => ({
+  deleteGitHubIssueComment: vi.fn(),
+}))
+
+import { deleteGitHubIssueComment } from '@/lib/server/domains/channels/github-deliver'
+import { deleteConversationMessage } from '../conversation.service'
 import { ingestGitHubChannelEvent } from '../conversation.github-inbound'
 import { githubThreadKey } from '@/lib/server/domains/channels/github-thread'
 import { recomputeTicketFirstResponse } from '@/lib/server/domains/tickets/ticket-first-response'
 import {
   publishAgentConversationEvent,
   publishConversationMessage,
+  publishConversationOnlyEvent,
+  publishTicketEvent,
 } from '@/lib/server/realtime/conversation-channels'
 
 const fixture = await createDbTestFixture({
@@ -94,6 +111,21 @@ async function seedConnection() {
     })
     .returning()
   return { account, integration }
+}
+
+async function pairTicket(conversationId: ConversationId) {
+  const [status] = await testDb
+    .insert(ticketStatuses)
+    .values({ name: 'New', slug: `gh-${suffix()}` })
+    .returning()
+  const [ticket] = await testDb
+    .insert(tickets)
+    .values({ title: 'Widget is broken', statusId: status.id, type: 'customer' })
+    .returning()
+  await testDb
+    .insert(ticketConversations)
+    .values({ ticketId: ticket.id, conversationId, ticketType: 'customer' })
+  return ticket
 }
 
 function issuePayload(over: {
@@ -184,6 +216,52 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
     })
     const rows = await testDb.select().from(conversations)
     expect(rows).toHaveLength(0)
+  })
+
+  it.each(['created', 'closed', 'reopened'])('resumes a snoozed clock on %s', async (action) => {
+    const { integration } = await seedConnection()
+    const ingest = (change: string) =>
+      ingestGitHubChannelEvent({
+        body: JSON.stringify(
+          issuePayload({
+            action: change,
+            comment: change === 'created' ? { id: 557, login: 'reader', body: 'Hello' } : undefined,
+          })
+        ),
+        eventName: change === 'created' ? 'issue_comment' : 'issues',
+        integration: { id: integration.id, config: integration.config },
+      })
+    await ingest('opened')
+    const [conv] = await testDb.select().from(conversations)
+    await testDb
+      .update(conversations)
+      .set({ status: 'snoozed' })
+      .where(eq(conversations.id, conv.id))
+    const { createSlaPolicy } = await import('../../sla/sla-policy.service')
+    const { applySlaToConversation, loadSlaApplied } = await import('../../sla/sla.service')
+    const { reconcileSnoozePauses } = await import('../../sla/sla.pause-reconcile')
+    const policy = await createSlaPolicy({
+      name: suffix(),
+      firstResponseTargetSecs: 3600,
+      timeToCloseTargetSecs: 7200,
+    })
+    await applySlaToConversation(conv.id, policy.id, new Date(Date.now() - 60000))
+    await ingest(action)
+    const stamp = await loadSlaApplied(conv.id)
+    const [updated] = await testDb.select().from(conversations).where(eq(conversations.id, conv.id))
+    expect(updated.status).toBe(action === 'closed' ? 'closed' : 'open')
+    expect(stamp?.pausedAt).toBeNull()
+    expect(stamp?.firstResponseDueAt).toBe(
+      new Date(updated.updatedAt!.getTime() + 3600000).toISOString()
+    )
+    if (action === 'closed') expect(stamp?.resolvedAt).toBe(updated.resolvedAt?.toISOString())
+    const changes = await testDb
+      .select()
+      .from(events)
+      .where(and(eq(events.entityId, conv.id), eq(events.type, 'conversation.status_changed')))
+    expect(changes).toEqual([])
+    await reconcileSnoozePauses(conv.id, new Date())
+    expect(await loadSlaApplied(conv.id)).toEqual(stamp)
   })
 
   it('comment on a github-native issue appends without reopening a closed conversation', async () => {
@@ -325,7 +403,66 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
     expect(await testDb.select().from(conversations)).toHaveLength(0)
   })
 
-  it('issue_comment.edited updates the matching body and publishes message_updated', async () => {
+  it('pushes each comment change to the paired ticket once across repeated deliveries', async () => {
+    const { integration } = await seedConnection()
+    const ingest = (action: string, body: string) =>
+      ingestGitHubChannelEvent({
+        body: JSON.stringify(
+          issuePayload({
+            action,
+            comment: action === 'opened' ? undefined : { id: 558, login: 'reader', body },
+          })
+        ),
+        eventName: action === 'opened' ? 'issues' : 'issue_comment',
+        integration,
+      })
+    await ingest('opened', '')
+    const [conversation] = await testDb.select().from(conversations)
+    const { id: ticketId } = await pairTicket(conversation.id)
+    vi.clearAllMocks()
+    await ingest('created', 'Hello')
+    await ingest('created', 'Hello')
+    const [reply] = (await testDb.select().from(conversationMessages)).filter(
+      (row) => row.metadata?.githubCommentId === '558'
+    )
+    await Promise.all([ingest('edited', 'Changed'), ingest('edited', 'Changed')])
+    await Promise.all([ingest('deleted', ''), ingest('deleted', '')])
+    await ingest('edited', 'Late')
+    await ingest('created', 'Hello')
+
+    expect.soft(publishAgentConversationEvent).toHaveBeenCalledTimes(2)
+    expect.soft(publishConversationOnlyEvent).toHaveBeenCalledWith(conversation.id, {
+      kind: 'message_edited',
+      conversationId: conversation.id,
+      message: expect.objectContaining({ id: reply.id, content: 'Changed' }),
+    })
+    expect.soft(publishConversationOnlyEvent).toHaveBeenCalledWith(conversation.id, {
+      kind: 'message_deleted',
+      conversationId: conversation.id,
+      messageId: reply.id,
+    })
+    expect(vi.mocked(publishTicketEvent).mock.calls).toEqual([
+      [
+        ticketId,
+        {
+          kind: 'ticket_message',
+          ticketId,
+          message: expect.objectContaining({ id: reply.id, content: 'Hello' }),
+        },
+      ],
+      [
+        ticketId,
+        {
+          kind: 'ticket_message_updated',
+          ticketId,
+          message: expect.objectContaining({ id: reply.id, content: 'Changed' }),
+        },
+      ],
+      [ticketId, { kind: 'message_deleted', ticketId, messageId: reply.id }],
+    ])
+  })
+
+  it('keeps a comment edit and updates the inbox when the paired ticket lookup fails', async () => {
     const { integration } = await seedConnection()
     const integrationRef = { id: integration.id as IntegrationId, config: integration.config }
     await ingestGitHubChannelEvent({
@@ -343,6 +480,8 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
       eventName: 'issue_comment',
       integration: integrationRef,
     })
+    const pair = await import('../../tickets/pair-thread.service')
+    vi.spyOn(pair, 'resolvePairTicketIdForConversation').mockRejectedValueOnce(new Error('offline'))
     await ingestGitHubChannelEvent({
       body: JSON.stringify(
         issuePayload({
@@ -434,39 +573,42 @@ describe.skipIf(!fixture.available)('github channel ingest (real DB, rolled back
         createdAt,
       })
     }
-    // The conversation became a customer ticket.
-    const [status] = await testDb
-      .insert(ticketStatuses)
-      .values({ name: 'New', slug: `gh-${suffix()}` })
-      .returning()
-    const [ticket] = await testDb
-      .insert(tickets)
-      .values({ title: 'Widget is broken', statusId: status.id, type: 'customer' })
-      .returning()
-    await testDb
-      .insert(ticketConversations)
-      .values({ ticketId: ticket.id, conversationId: conversation.id, ticketType: 'customer' })
+    const ticket = await pairTicket(conversation.id)
     await recomputeTicketFirstResponse(ticket.id)
     const readFirstResponse = async () =>
       (await testDb.select().from(tickets).where(eq(tickets.id, ticket.id)))[0].firstResponseAt
     expect(await readFirstResponse()).toEqual(firstAt)
 
-    for (const [commentId, expected] of [
-      ['901', secondAt],
-      ['902', null],
-    ] as const) {
-      await ingestGitHubChannelEvent({
+    const remove = (id: number) =>
+      ingestGitHubChannelEvent({
         body: JSON.stringify(
           issuePayload({
             action: 'deleted',
-            comment: { id: Number(commentId), login: 'acme-ops', body: 'gone' },
+            comment: { id, login: 'acme-ops', body: 'gone' },
           })
         ),
         eventName: 'issue_comment',
         integration: integrationRef,
       })
-      expect(await readFirstResponse()).toEqual(expected)
-    }
+    const [first] = (await testDb.select().from(conversationMessages)).filter(
+      (row) => row.metadata?.githubCommentId === '901'
+    )
+    // The callback lands while the local delete is waiting for delivery.
+    vi.mocked(deleteGitHubIssueComment).mockImplementationOnce(() => remove(901))
+    await deleteConversationMessage(first.id, {
+      principalId: teammate,
+      principalType: 'user',
+      role: 'member',
+      segmentIds: new Set(),
+    })
+    expect(await readFirstResponse()).toEqual(secondAt)
+    expect(
+      vi
+        .mocked(publishTicketEvent)
+        .mock.calls.filter(([, event]) => event.kind === 'message_deleted')
+    ).toEqual([[ticket.id, { kind: 'message_deleted', ticketId: ticket.id, messageId: first.id }]])
+    await remove(902)
+    expect(await readFirstResponse()).toBeNull()
   })
 
   it('issue_comment.edited with no matching row does not create a conversation', async () => {

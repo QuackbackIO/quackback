@@ -10,9 +10,12 @@ import {
   user,
   principal,
   posts,
+  workflows,
+  sql,
   postVotes,
   postComments,
   eq,
+  inArray,
   and,
   isNull,
   count,
@@ -91,6 +94,7 @@ export interface NotificationPreferences {
   emailNewComment: boolean
   emailMuted: boolean
   matrix?: NotificationMatrix
+  workflows?: { id: string; name: string }[]
 }
 
 // ============================================
@@ -232,15 +236,37 @@ export const getUserRoleFn = createServerFn({ method: 'GET' }).handler(
 /**
  * Get notification preferences.
  */
-export const getNotificationPreferencesFn = createServerFn({ method: 'GET' }).handler(
-  async (): Promise<NotificationPreferences> => {
+export const getNotificationPreferencesFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ workflows: z.boolean() }).optional())
+  .handler(async ({ data }): Promise<NotificationPreferences> => {
     log.debug('get notification preferences')
     const principalId = await requirePrincipalId()
-    const preferences = await getNotificationPreferences(principalId)
+    const preferences: NotificationPreferences = await getNotificationPreferences(principalId)
+    if (data?.workflows) {
+      const rows = await db
+        .select({ id: workflows.id, name: workflows.name })
+        .from(workflows)
+        .innerJoin(
+          principal,
+          and(
+            eq(principal.id, principalId),
+            eq(principal.type, 'user'),
+            inArray(principal.role, ['admin', 'member'])
+          )
+        )
+        .where(
+          and(
+            isNull(workflows.deletedAt),
+            eq(workflows.status, 'live'),
+            sql`${workflows.graph} @> '{"nodes":[{"action":{"type":"notify_teammates"}}]}'::jsonb`
+          )
+        )
+        .orderBy(workflows.name)
+      preferences.workflows = rows
+    }
     log.debug('notification preferences fetched')
     return preferences
-  }
-)
+  })
 
 /**
  * Update notification preferences.

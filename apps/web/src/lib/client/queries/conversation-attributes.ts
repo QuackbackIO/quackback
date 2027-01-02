@@ -3,9 +3,11 @@
  * settings page (full registry incl. archived), the inbox panel editor, and
  * the macro/workflow definition pickers (live definitions only).
  */
+import type { TicketId } from '@quackback/ids'
 import { queryOptions } from '@tanstack/react-query'
 import {
   listConversationAttributesFn,
+  listTicketAttributeDefinitionsFn,
   attributeValueCountsFn,
 } from '@/lib/server/functions/conversation-attributes'
 
@@ -15,10 +17,13 @@ export type ConversationAttributeItem = Awaited<
 
 export const conversationAttributeQueries = {
   /** Live (non-archived) definitions, for pickers + the inbox editor. */
-  live: () =>
+  live: (ticketId?: TicketId) =>
     queryOptions({
-      queryKey: ['admin', 'conversation-attributes', 'live'],
-      queryFn: () => listConversationAttributesFn(),
+      queryKey: ['admin', 'conversation-attributes', 'live', ...(ticketId ? [ticketId] : [])],
+      queryFn: () =>
+        ticketId
+          ? listTicketAttributeDefinitionsFn({ data: { ticketId } })
+          : listConversationAttributesFn(),
       staleTime: 60_000,
     }),
   /** The full registry (archived included), for the settings page. */

@@ -42,6 +42,7 @@ import {
 import { BoltIcon, ChevronDownIcon } from '@heroicons/react/24/solid'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { inboundAddressRules } from '@/lib/shared/workflows/inbound-address'
+import { plainList } from '@/lib/shared/i18n'
 import { workflowsQuery } from '@/lib/client/queries/workflows'
 import { workflowEffectivenessQuery } from '@/lib/client/queries/workflow-reporting'
 import {
@@ -436,8 +437,17 @@ export function WorkflowsManager({
   const createFromTemplate = (template: WorkflowTemplate) => {
     setCreation(null)
     refuseOr(() => {
+      const graph = structuredClone(template.payload.graph)
+      for (const node of graph.nodes) {
+        if (
+          template.notificationMessage &&
+          node.type === 'action' &&
+          node.action.type === 'notify_teammates'
+        )
+          node.action.message = intl.formatMessage(template.notificationMessage)
+      }
       create.mutate(
-        { ...template.payload, name: intl.formatMessage(template.title) },
+        { ...template.payload, graph, name: intl.formatMessage(template.title) },
         {
           onSuccess: (wf) => goToBuilder(wf.id),
           onError: (error) => {
@@ -805,6 +815,8 @@ function rowSetup(workflow: WorkflowDTO): { branchOptions: number; other: number
     workflow.class,
     audience && typeof audience === 'object' ? { audience: audience as GraphCondition } : undefined
   )
+  if (workflow.triggerType === 'date.reached' && !workflow.triggerSettings?.dateField)
+    counts.other++
   if (!counts.branchOptions && !counts.other && !hasWorkflowActions(tree.value.steps))
     counts.other++
   return counts
@@ -959,6 +971,23 @@ function WorkflowRow({
             <span className="mt-1 flex items-center gap-1 text-xs text-warning">
               <ExclamationTriangleIcon className="size-3.5 shrink-0" />
               {needsSetup}
+            </span>
+          )}
+          {workflow.archivedFields && (
+            <span className="mt-1 flex items-center gap-1 text-xs text-warning">
+              <ExclamationTriangleIcon className="size-3.5 shrink-0" />
+              {intl.formatMessage(
+                {
+                  id: 'admin.automation.workflows.fieldArchived',
+                  defaultMessage: 'Field archived: {fields}',
+                },
+                {
+                  fields: plainList(
+                    intl,
+                    workflow.archivedFields.map((field) => field.label)
+                  ),
+                }
+              )}
             </span>
           )}
         </div>

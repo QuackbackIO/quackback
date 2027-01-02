@@ -10,7 +10,11 @@
  */
 import { db, eq, and, isNull, asc, ticketTypes, type TicketTypeEntity } from '@/lib/server/db'
 import { isValidTypeId, type TicketTypeId } from '@quackback/ids'
-import { validateTicketIntakeValues, type TicketIntakeType } from '@/lib/shared/tickets'
+import {
+  liveTicketFields,
+  validateTicketIntakeValues,
+  type TicketIntakeType,
+} from '@/lib/shared/tickets'
 import { ValidationError } from '@/lib/shared/errors'
 
 /** The intake picker's candidate set: live, intake-visible CUSTOMER types. */
@@ -44,7 +48,8 @@ export async function getIntakeType(id: TicketTypeId): Promise<TicketTypeEntity 
 }
 
 /** Project a registry row to the intake wire shape (portal + Messenger New-
- *  Ticket forms): customer-visible fields only, order-sorted. */
+ *  Ticket forms): customer-visible fields only, order-sorted. Earlier option
+ *  names stay with the team; the server still accepts them on submit. */
 export function ticketTypeToIntakeDTO(row: TicketTypeEntity): TicketIntakeType {
   return {
     id: row.id,
@@ -52,7 +57,10 @@ export function ticketTypeToIntakeDTO(row: TicketTypeEntity): TicketIntakeType {
     icon: row.icon,
     color: row.color,
     isDefault: row.isDefault,
-    fields: row.fields.filter((f) => f.visibleToCustomer).sort((a, b) => a.order - b.order),
+    fields: liveTicketFields(row.fields)
+      .filter((f) => f.visibleToCustomer)
+      .sort((a, b) => a.order - b.order)
+      .map(({ optionAliases: _, ...field }) => field),
   }
 }
 
@@ -94,7 +102,7 @@ export async function resolveIntakeCreate(
   }
   if (!type) return { ticketTypeId: null, customAttributes: undefined }
 
-  const form = type.fields.filter((f) => f.visibleToCustomer)
+  const form = liveTicketFields(type.fields).filter((f) => f.visibleToCustomer)
   const result = validateTicketIntakeValues(form, fieldValues ?? {})
   if (!result.ok) {
     throw new ValidationError(

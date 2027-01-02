@@ -84,6 +84,7 @@ export function InspectorPanel({
   tree,
   selection,
   stepIssues,
+  officeTimezone,
   triggerType,
   onChangeTriggerType,
   triggerSettings,
@@ -100,6 +101,7 @@ export function InspectorPanel({
   tree: WorkflowTree | null
   selection: BuilderSelection
   stepIssues: ReadonlyMap<string, MessageDescriptor>
+  officeTimezone?: string
   triggerType: string
   onChangeTriggerType: (v: string) => void
   triggerSettings: TriggerSettingsDraft
@@ -148,6 +150,7 @@ export function InspectorPanel({
         />
         <div className="p-3">
           <TriggerEditor
+            officeTimezone={officeTimezone}
             triggerType={triggerType}
             onChangeTriggerType={onChangeTriggerType}
             triggerSettings={triggerSettings}
@@ -298,6 +301,7 @@ export function InspectorPanel({
         <ActionEditor
           action={step.action}
           triggerType={triggerType}
+          officeTimezone={officeTimezone}
           onChange={(action) => onUpdateStep((s) => (s.kind === 'action' ? { ...s, action } : s))}
         />
       </div>

@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import type { TicketTypeId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { ticketFieldId } from '@/lib/shared/workflows/fields'
 import { TICKET_TYPES } from '@/lib/shared/db-types'
 import {
   ticketTypeIdSchema,
@@ -69,6 +70,18 @@ export const updateTicketTypeFn = createServerFn({ method: 'POST' })
     const svc = await import('@/lib/server/domains/tickets/ticket-type.service')
     const { id, ...patch } = data
     return svc.ticketTypeToDTO(await svc.updateTicketType(id as TicketTypeId, patch))
+  })
+
+/** What uses one field of a type, read before archiving it. */
+export const ticketFieldUsageFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: ticketTypeIdSchema, key: z.string().min(1).max(64) }))
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.TICKET_MANAGE_TYPES })
+    const { fieldUsage } = await import('@/lib/server/domains/workflows/workflow-field-usage')
+    return fieldUsage([ticketFieldId(data.id, data.key)], {
+      principalId: ctx.principal.id,
+      permissions: ctx.permissions,
+    })
   })
 
 export const archiveTicketTypeFn = createServerFn({ method: 'POST' })

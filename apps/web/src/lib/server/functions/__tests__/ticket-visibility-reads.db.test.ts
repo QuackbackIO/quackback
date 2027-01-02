@@ -103,6 +103,8 @@ import {
   settings,
   teamMembers,
   teams,
+  ticketActivity,
+  ticketTypes,
   ticketConversations,
   tickets,
   ticketLinks,
@@ -122,7 +124,9 @@ import {
 } from '../tickets'
 import { exportConversationTranscriptFn } from '../conversation'
 import { getConversationTicketLinkFn } from '../inbox'
-import { setConversationAttributeValueFn } from '../conversation-attributes'
+import { QueryClient } from '@tanstack/react-query'
+import { conversationAttributeQueries } from '@/lib/client/queries/conversation-attributes'
+import { setConversationAttributeValueFn, setTicketFieldValueFn } from '../conversation-attributes'
 import { loadAgentConversationPanels } from '../conversation-panels'
 import { getTicketEmbedForViewer } from '@/lib/server/domains/tickets/ticket-embed.service'
 import { listInboxItems } from '@/lib/server/domains/inbox/inbox.query'
@@ -275,6 +279,88 @@ describe('ticket reads check visibility (real DB, rolled back)', () => {
     const visible = await w.ticket(w.teamX)
     const page = await listTicketMessagesFn({ data: { ticketId: visible } })
     expect(page.messages.map((m) => m.content)).toEqual(['Acme cannot sign in'])
+  })
+
+  it('a ticket-only teammate can load the editor and edit a visible ticket without conversation access', async () => {
+    const w = await seedWorld()
+    const { ticketId, conversationId } = await w.pair(w.teamX)
+    const hidden = await w.ticket(w.teamY)
+    const key = `tier_${suffix()}`
+    await testDb
+      .insert(conversationAttributeDefinitions)
+      .values({ key, label: 'Tier', fieldType: 'text' })
+    await testDb
+      .update(conversations)
+      .set({
+        subject: 'Private subject',
+        customAttributes: { [key]: { v: 'one', src: 'workflow' }, private: 'hidden' },
+      })
+      .where(eq(conversations.id, conversationId))
+    session.actor = { ...w.actor, permissions: new Set([PERMISSIONS.TICKET_VIEW]) }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const definitions = (id?: TicketId) => client.fetchQuery(conversationAttributeQueries.live(id))
+    expect(await definitions(ticketId)).toContainEqual(expect.objectContaining({ key }))
+    await expect(definitions(hidden)).rejects.toMatchObject(TICKET_NOT_FOUND)
+    await expect(definitions()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    const dto = await getTicketFn({ data: { ticketId } })
+    expect(dto.customAttributes).toEqual({ [key]: { v: 'one', src: 'workflow' } })
+    expect(JSON.stringify(dto)).not.toContain(conversationId)
+    expect(JSON.stringify(dto)).not.toContain('Private subject')
+    const edit = () => setConversationAttributeValueFn({ data: { ticketId, key, value: 'two' } })
+    await expect(edit()).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    session.actor = {
+      ...w.actor,
+      permissions: new Set([PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_SET_STATUS]),
+    }
+    expect(await edit()).toEqual({
+      customAttributes: { [key]: expect.objectContaining({ v: 'two', src: 'teammate' }) },
+    })
+    expect((await getTicketFn({ data: { ticketId } })).customAttributes[key]).toMatchObject({
+      v: 'two',
+    })
+  })
+
+  it('gates field edits on the visible ticket and keeps the label when its editor is erased', async () => {
+    const w = await seedWorld()
+    const ticketId = await w.ticket(w.teamX)
+    const [type] = await testDb
+      .insert(ticketTypes)
+      .values({
+        category: 'customer',
+        slug: createId('ticket_type'),
+        name: 'Request',
+        fields: [
+          {
+            key: 'browser',
+            label: 'Browser',
+            type: 'select',
+            options: ['One', 'Two'],
+            order: 0,
+            required: false,
+            visibleToCustomer: true,
+          },
+        ],
+      })
+      .returning()
+    await testDb.update(tickets).set({ ticketTypeId: type!.id }).where(eq(tickets.id, ticketId))
+    const edit = (id: TicketId) =>
+      setTicketFieldValueFn({ data: { ticketId: id, key: 'browser', value: 'Two' } })
+    session.actor = { ...w.actor, permissions: new Set([PERMISSIONS.TICKET_VIEW]) }
+    await expect(edit(ticketId)).rejects.toMatchObject({ code: 'FORBIDDEN' })
+    session.actor = {
+      ...w.actor,
+      permissions: new Set([PERMISSIONS.TICKET_VIEW, PERMISSIONS.TICKET_SET_STATUS]),
+    }
+    await expect(edit(await w.ticket(w.teamY))).rejects.toMatchObject(TICKET_NOT_FOUND)
+    expect((await edit(ticketId)).fieldValues).toEqual({ browser: 'Two' })
+    const history = () =>
+      testDb.select().from(ticketActivity).where(eq(ticketActivity.ticketId, ticketId))
+    expect(await history()).toMatchObject([{ principalId: w.teammate, type: 'field.changed' }])
+    await testDb.update(ticketTypes).set({ fields: [] }).where(eq(ticketTypes.id, type!.id))
+    await testDb.delete(principal).where(eq(principal.id, w.teammate))
+    expect(await history()).toMatchObject([
+      { principalId: null, metadata: { key: 'browser', label: 'Browser', from: null, to: 'Two' } },
+    ])
   })
 
   it('a ticket attribute write on a hidden ticket is NotFound and changes nothing', async () => {

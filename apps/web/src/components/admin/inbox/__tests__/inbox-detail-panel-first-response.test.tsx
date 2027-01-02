@@ -81,7 +81,10 @@ afterEach(() => {
   restoreRuntimeLocale()
 })
 
-function renderPanel(type: 'customer' | 'back_office' | 'tracker') {
+function renderPanel(
+  type: 'customer' | 'back_office' | 'tracker',
+  values: Partial<TicketDTO> = {}
+) {
   setRuntimeLocale('en-US', 'UTC')
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(ticketKeys.types(), [{ id: TYPE_ID, fields: [] }])
@@ -90,7 +93,7 @@ function renderPanel(type: 'customer' | 'back_office' | 'tracker') {
       <QueryClientProvider client={client}>
         <InboxDetailPanel
           item={{ kind: 'ticket', id: ticket.id }}
-          ticket={{ ...ticket, type } as TicketDTO}
+          ticket={{ ...ticket, type, ...values } as TicketDTO}
           onChanged={() => {}}
           onSelectItem={() => {}}
           onTrackAsFeedback={() => {}}
@@ -116,4 +119,10 @@ describe('InboxDetailPanel first response row', () => {
     // The rows around it stay.
     expect(screen.getByText('Opened')).toBeTruthy()
   })
+})
+
+it('leaves out the old due date', () => {
+  renderPanel('customer', { dueAt: '2026-09-21T10:00:00.000Z' })
+  expect(screen.getByText('Opened')).toBeTruthy()
+  expect(screen.queryByText('Due')).toBeNull()
 })

@@ -9,7 +9,9 @@
  *
  * Control API (tests, via e2e/support/fake-ai-client.ts):
  *   POST   /__fake/rules              add a rule (see FakeAiRule)
- *   DELETE /__fake/rules?marker=...   drop the rules for one marker
+ *   DELETE /__fake/rules?marker=...   drop the rules and release held answers for one marker
+ *   GET /__fake/held?marker=...       check for an in-flight assistant answer
+ *   POST /__fake/held?marker=...      let that answer proceed without clearing its rule
  *   GET    /__fake/requests?contains=...&endpoint=chat|embeddings
  *   GET    /__fake/health
  *
@@ -33,6 +35,8 @@ import { supportEnv } from '../env'
 export interface FakeAiRule {
   /** Text that must appear in the request (any message, any role, or embedding input). */
   marker: string
+  /** Require this text too, e.g. the conversation's unique marker in a classifier prompt. */
+  alsoContains?: string
   /** Assistant text to answer with. */
   reply?: string
   /** Assistant text = JSON.stringify(json), for structured-output callers. */
@@ -45,6 +49,10 @@ export interface FakeAiRule {
   error?: string
   /** Wait this long before answering (stall). */
   delayMs?: number
+  /** Hold the assistant's streaming request until releaseAnswer(marker). */
+  holdAnswer?: boolean
+  /** Pause the post-handoff classifier without holding the customer answer. */
+  holdClassification?: boolean
   /** Use the rule at most this many times, then fall through. */
   times?: number
 }
@@ -73,6 +81,8 @@ const DEFAULT_DIMENSIONS = 1536
 
 interface StoredRule extends FakeAiRule {
   uses: number
+  held?: Promise<void>
+  releaseAnswer?: () => void
 }
 
 function textOfContent(content: unknown): string {
@@ -142,6 +152,7 @@ export function createFakeAi() {
     for (let i = rules.length - 1; i >= 0; i--) {
       const rule = rules[i]
       if (!text.includes(rule.marker)) continue
+      if (rule.alsoContains !== undefined && !text.includes(rule.alsoContains)) continue
       if (rule.times !== undefined && rule.uses >= rule.times) continue
       return rule
     }
@@ -233,6 +244,19 @@ export function createFakeAi() {
       matched: rule?.marker ?? null,
     }
 
+    if (
+      (rule?.holdAnswer && stream && Array.isArray(body.tools) && body.tools.length) ||
+      (rule?.holdClassification && text.includes('Attributes to classify:'))
+    ) {
+      rule.held ??= new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Held answer was never released')), 30000)
+        rule.releaseAnswer = () => {
+          clearTimeout(timeout)
+          resolve()
+        }
+      })
+      await rule.held
+    }
     const delayMs = text.includes(STALL_MARKER) ? STALL_MS : (rule?.delayMs ?? 0)
     if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
 
@@ -299,13 +323,36 @@ export function createFakeAi() {
       if (!rule || typeof rule.marker !== 'string' || rule.marker.length < 4) {
         return Response.json({ error: 'marker (4+ chars) is required' }, { status: 400 })
       }
+      if (
+        rule.alsoContains !== undefined &&
+        (typeof rule.alsoContains !== 'string' || rule.alsoContains.length < 4)
+      ) {
+        return Response.json({ error: 'alsoContains must be 4+ chars' }, { status: 400 })
+      }
       rules.push({ ...rule, uses: 0 })
       return Response.json({ ok: true, rules: rules.length })
     }
     if (path === '/__fake/rules' && request.method === 'DELETE') {
       const marker = url.searchParams.get('marker')
-      for (let i = rules.length - 1; i >= 0; i--) if (rules[i].marker === marker) rules.splice(i, 1)
+      for (let i = rules.length - 1; i >= 0; i--) {
+        if (rules[i].marker !== marker) continue
+        rules[i].releaseAnswer?.()
+        rules.splice(i, 1)
+      }
       return Response.json({ ok: true })
+    }
+    if (path === '/__fake/held') {
+      const held = rules.filter(
+        (r) => r.marker === url.searchParams.get('marker') && r.releaseAnswer
+      )
+      if (request.method === 'POST') {
+        if (!held.length) return Response.json({ error: 'No answer pending' }, { status: 404 })
+        for (const r of held) {
+          r.releaseAnswer?.()
+          delete r.releaseAnswer
+        }
+      }
+      return Response.json(held.length > 0)
     }
     if (path === '/__fake/requests' && request.method === 'GET') {
       const contains = url.searchParams.get('contains')

@@ -6,8 +6,9 @@
  * helpers only, no server imports, so the admin bundle can import this
  * directly.
  */
+import type { SortField } from '../conversation/field-sort'
 import { isValidTypeId } from '@quackback/ids'
-import type { ConversationId, TicketId } from '@quackback/ids'
+import type { ConversationId, TicketId, TicketTypeId } from '@quackback/ids'
 import type { ConversationDTO, ConversationStatus } from '@/lib/shared/conversation/types'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
 import type { TicketDTO } from '@/lib/server/domains/tickets/ticket.types'
@@ -63,6 +64,7 @@ export interface LinkedTicketSummary {
   title: string
   statusName: string
   statusCategory: TicketStatusCategory
+  ticketTypeId: TicketTypeId | null
 }
 
 /** A conversation's paired ticket that the viewer cannot open: it exists, and
@@ -82,7 +84,7 @@ export function isHiddenTicketLink(
 }
 
 /** The wire shape for one unified inbox row. */
-export type InboxItemDTO =
+export type InboxItemDTO = { sortField?: SortField } & (
   | {
       kind: 'conversation'
       conversation: ConversationDTO
@@ -94,6 +96,7 @@ export type InboxItemDTO =
       searchSnippet: TermSegment[] | null
     }
   | { kind: 'ticket'; ticket: TicketDTO; unreadCount: number }
+)
 
 // ---------------------------------------------------------------------------
 // Triage facet

@@ -124,7 +124,7 @@ export const tickets = pgTable(
     // rows (apps/web domains/tickets/ticket-first-response.ts), never stamped
     // by a status, assignee or priority change;
     // waiting_since is when the requester started waiting (drives waiting sorts);
-    // due_at is the SLA target; resolved_at is set on close, cleared on reopen.
+    // due_at is unused, nothing sets it, and is kept only for the API; resolved_at is set on close, cleared on reopen.
     firstResponseAt: timestamp('first_response_at', { withTimezone: true }),
     waitingSince: timestamp('waiting_since', { withTimezone: true }),
     dueAt: timestamp('due_at', { withTimezone: true }),

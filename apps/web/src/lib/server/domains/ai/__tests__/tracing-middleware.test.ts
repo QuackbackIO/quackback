@@ -223,11 +223,14 @@ describe('createAssistantTracingMiddleware', () => {
     }
   })
 
-  it('marks the root span errored and records the infra exception on onError', () => {
+  it('marks the span errored without recording provider text or a stack', () => {
     const { tracer, spans } = makeTestTracer()
     const mw = createAssistantTracingMiddleware(ATTRS, tracer)
-    const c = ctx()
-    const err = new Error('502 bad gateway')
+    const c = { ...ctx(), provider: 'https://user:private-token@llm.invalid' }
+    const err = Object.assign(new Error(SECRET_ANSWER), {
+      statusCode: 502,
+      requestID: 'req_0123456789abcdef0123456789abcdef',
+    })
 
     mw.onStart!(c)
     mw.onError!(c, { error: err, duration: 3 } as ErrorInfo)
@@ -235,7 +238,15 @@ describe('createAssistantTracingMiddleware', () => {
     const root = spans.find((s) => s.name === 'assistant.turn')!
     expect(root.ended).toBe(true)
     expect(root.status?.code).toBe(2) // SpanStatusCode.ERROR
-    expect(root.exceptions).toContain(err)
+    expect.soft(JSON.stringify(root)).not.toContain('private-token')
+    expect(root.exceptions).toEqual([])
+    expect(JSON.parse(root.status!.message!)).toEqual({
+      class: 'upstream_5xx',
+      status: 502,
+      name: 'Error',
+      request_id: err.requestID,
+    })
+    expect(JSON.stringify(root)).not.toContain(SECRET_ANSWER)
   })
 
   it('closes an open tool span if the turn ends before onAfterToolCall', () => {

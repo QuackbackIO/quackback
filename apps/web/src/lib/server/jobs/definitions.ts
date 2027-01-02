@@ -107,10 +107,11 @@ export interface JobDefinition {
   cron?: string
   /**
    * Run the slot in progress when a scheduler first sees this cron, instead of
-   * adopting it and waiting for the next one. For a daily job whose missed run
-   * costs more than a repeat: a loop started for a workspace that woke from
-   * dormancy (or after a restart) would otherwise wait up to a day. The slot's
-   * dedupe key still makes it a no-op when the slot already ran.
+   * adopting it and waiting for the next one. For a job whose missed run costs
+   * more than a repeat, because the next is a day away or its work expires
+   * first: a loop started for a workspace that woke from dormancy (or after a
+   * restart) would otherwise wait for the next slot. The slot's dedupe key
+   * still makes it a no-op when the slot already ran.
    */
   runOnFirstPass?: boolean
   /**
@@ -135,6 +136,14 @@ export interface JobDefinition {
    * the job's own outcome is already decided.
    */
   onFailure?: (job: ClaimedJob, error: unknown, permanent: boolean) => Promise<void>
+}
+
+// Waiting for a prerequisite is not a delivery attempt.
+export class RescheduleJobError extends Error {
+  constructor(readonly runAt: Date) {
+    super('Job deferred')
+    this.name = 'RescheduleJobError'
+  }
 }
 
 /** A confirmed provider rejection can impose a minimum delay before the next attempt. */
@@ -167,8 +176,8 @@ export class WaitingRetryError extends Error {
  * remain.
  */
 export class TerminalJobError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'TerminalJobError'
   }
 }
@@ -389,8 +398,23 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    name: 'workflow-date',
+    cron: '* * * * *',
+    concurrency: 1,
+    fleetConcurrency: 4,
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-date-sweep').then((m) => m.runDateSweep),
+    cronEnabled: () =>
+      import('@/lib/server/domains/workflows/workflow-date-sweep').then((m) => m.hasDateWorkflow()),
+  },
+  {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
+    // A parked workspace is woken a few minutes before a deadline. Its loop must
+    // not wait for the next slot, which can come after the deadline: the warning
+    // that a deadline is near is sent only before it.
+    runOnFirstPass: true,
     maxAttempts: 3,
     handler: () =>
       import('@/lib/server/domains/workflows/workflow-sweep-queue').then((m) => m.runWorkflowSweep),
@@ -1027,6 +1051,42 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // A decision already visible to the customer must survive a worker
+    // restart. This queue never invokes the assistant for another answer.
+    name: 'assistant-handoff',
+    concurrency: 8,
+    maxAttempts: 5,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/conversation/assistant-handoff-queue').then(
+        (m) => m.runAssistantHandoff
+      ),
+  },
+  {
+    name: 'workflow-notification',
+    concurrency: 4,
+    maxAttempts: 4,
+    retryBackoffMs: 1000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-notification').then(
+        (m) => m.runWorkflowNotification
+      ),
+  },
+  {
+    name: 'workflow-email',
+    concurrency: 4,
+    maxAttempts: 10,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-email-queue').then((m) => m.runWorkflowEmail),
+  },
+  {
     // Provider latency must not block the serial workflow dispatcher. Do
     // not repeat an unconfirmed model request after losing a worker.
     name: 'workflow-assistant-turn',
@@ -1065,6 +1125,43 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     failedRetentionMs: 7 * DAY_MS,
     handler: () =>
       import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
+  },
+  {
+    // Runs on tickets with no conversation. Only workers that know a run can be
+    // on a ticket may claim these three; an older one would drop or end them.
+    // Serial for the same reason as workflow-dispatch.
+    name: 'workflow-ticket',
+    concurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-dispatch-queue').then(
+        (m) => m.runWorkflowDispatch
+      ),
+  },
+  {
+    name: 'workflow-ticket-wait',
+    concurrency: 4,
+    maxAttempts: 3,
+    retryBackoffMs: 5_000,
+    retentionMs: 7 * DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-wait-queue').then((m) => m.runWorkflowWait),
+  },
+  {
+    name: 'workflow-ticket-notification',
+    concurrency: 4,
+    maxAttempts: 4,
+    retryBackoffMs: 1_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 30 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/workflows/workflow-notification').then(
+        (m) => m.runWorkflowNotification
+      ),
   },
   {
     // Only workers that understand a score saved with a wait claim this queue.
@@ -1225,8 +1322,16 @@ function disabledJobs(): { paused: ReadonlySet<string>; unknown: string[] } {
   // Respect existing operator pauses when work moves to a dedicated queue.
   const extra = []
   if (result.paused.has('workflow-dispatch'))
-    extra.push('workflow-sla-warning', 'workflow-assistant-turn')
-  if (result.paused.has('workflow-wait')) extra.push('workflow-rating')
+    extra.push(
+      'workflow-date',
+      'workflow-sla-warning',
+      'workflow-assistant-turn',
+      'workflow-email',
+      'workflow-notification',
+      'workflow-ticket',
+      'workflow-ticket-notification'
+    )
+  if (result.paused.has('workflow-wait')) extra.push('workflow-rating', 'workflow-ticket-wait')
   if (!extra.length) return result
   const paused = new Set(result.paused)
   for (const name of extra) if (known.includes(name)) paused.add(name)
@@ -1281,6 +1386,11 @@ export function maxAttemptsFor(def: JobDefinition): number {
 
 export function concurrencyFor(def: JobDefinition): number {
   return def.concurrency ?? DEFAULT_CONCURRENCY
+}
+
+/** Does this queue have a schedule? Some such queues also take rows a request writes. */
+export function isScheduled(def: JobDefinition): boolean {
+  return def.cron !== undefined || def.dynamicSchedules !== undefined
 }
 
 /** The process-wide cap for a queue; unlimited when the definition sets none. */

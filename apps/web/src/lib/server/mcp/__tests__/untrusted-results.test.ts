@@ -89,6 +89,9 @@ vi.mock('@/lib/server/domains/tickets/ticket.service', () => ({
 vi.mock('@/lib/server/domains/tickets/ticket.dto', () => ({
   ticketRowToDTO: () => mocks.getTicket(),
 }))
+vi.mock('@/lib/server/domains/tickets/ticket-field-list', () => ({
+  listTicketFields: async () => [],
+}))
 vi.mock('@/lib/server/domains/tickets/ticket-message.service', () => ({
   listTicketMessages: mocks.listTicketMessages,
 }))
@@ -859,6 +862,7 @@ describe('author names of teammates who have left the team', () => {
           createdAt: ISO1,
           updatedAt: ISO2,
           reopenedCount: 0,
+          fields: [],
         },
         messages: messagesBody(agentMessages()),
         hasMore: false,
@@ -1246,6 +1250,7 @@ describe('tickets', () => {
           createdAt: ISO1,
           updatedAt: ISO2,
           reopenedCount: 0,
+          fields: [],
         },
         messages: [
           {

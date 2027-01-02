@@ -16,13 +16,15 @@ import type {
   TicketId,
   TicketStatusId,
 } from '@quackback/ids'
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import { coerceTicketTypeId } from '@/lib/shared/tickets'
 import { conversationIdOf, type ConversationPriority } from '@/lib/shared/conversation/types'
 import {
+  viewFiltersToListParams,
+  type ConversationViewAttributeRule,
   isConversationSort,
   defaultConversationSort,
   explicitConversationSort,
-  type ConversationSort,
   type ConversationViewDTO,
 } from '@/lib/shared/conversation/views'
 import {
@@ -45,7 +47,11 @@ import {
   SavedMessagesColumn,
   type SavedMessageTarget,
 } from '@/components/admin/conversation/saved-messages-column'
-import { BulkActionBar, type BulkMenuId } from '@/components/admin/conversation/bulk-action-bar'
+import {
+  BulkActionBar,
+  type BulkFieldControl,
+  type BulkMenuId,
+} from '@/components/admin/conversation/bulk-action-bar'
 import { InboxCommandBar } from '@/components/admin/conversation/inbox-command-bar'
 import { ShortcutHelpPanel } from '@/components/admin/conversation/shortcut-help-panel'
 import { DETAIL_PANEL_MEDIA_QUERY } from '@/lib/client/conversation/detail-panel'
@@ -54,6 +60,7 @@ import {
   useBulkConversationUpdate,
   type BulkConversationAction,
   type BulkConversationSummary,
+  unsentReplies,
 } from '@/lib/client/mutations/conversation-bulk'
 import type { InboxActionId } from '@/lib/shared/conversation/inbox-actions'
 import {
@@ -67,6 +74,7 @@ import { CONVERSATION_TAGS_KEY } from '@/lib/client/hooks/use-conversation-tags'
 import { assignConversationTeamFn } from '@/lib/server/functions/teams'
 import { bulkUpdateTicketsFn, type BulkTicketActionInput } from '@/lib/server/functions/tickets'
 import {
+  applyTicketDetail,
   useAssignTicket,
   useSetTicketPriority,
   useSetTicketStatus,
@@ -95,6 +103,7 @@ import {
   normalizeTriageFacet,
   normalizeInboxChannel,
   facetToStatusFilter,
+  refreshAfterTicketUpdate,
   buildInboxListParams,
   usesUnifiedInboxList,
   ticketTypeForView,
@@ -105,7 +114,7 @@ import {
 import { catchUpLanguage } from '@/lib/client/conversation/catch-up-language'
 import { reconcileCachedThread } from '@/lib/client/conversation/reconcile-cached-thread'
 import { applyConversationReadToLists } from '@/lib/client/conversation/inbox-read'
-import { itemRefId } from '@/lib/client/conversation/inbox-cache'
+import { itemRefId, selectedTickets } from '@/lib/client/conversation/inbox-cache'
 import { coalescedJitter } from '@/lib/client/coalesced-jitter'
 import { createOwnSendEchoHold } from '@/components/conversation/thread-echo'
 import {
@@ -148,6 +157,30 @@ import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // URL is the source of truth for open item + filters (refresh-safe, shareable).
 // `?c=` is the legacy alias for `?i=`, accepted forever.
+// This runs in the script every page loads, so check the shape by hand. The
+// server validates each rule again before it reads the list.
+const URL_DATE_OPERATORS = ['before', 'after', 'on', 'in_next_days']
+const URL_FIELD_OPERATORS = ['eq', 'neq', 'contains', 'not_contains', 'gt', 'gte', 'lt', 'lte']
+function isUrlFieldRule(rule: unknown): rule is ConversationViewAttributeRule {
+  if (!rule || typeof rule !== 'object') return false
+  const { field, key, ticketTypeId, operator, value } = rule as Record<string, unknown>
+  const ofTicket =
+    field === 'ticket_field' &&
+    typeof ticketTypeId === 'string' &&
+    !!coerceTicketTypeId(ticketTypeId)
+  if ((!ofTicket && field !== 'attribute') || typeof key !== 'string') return false
+  if (operator === 'is_set' || operator === 'is_empty') return true
+  if (URL_DATE_OPERATORS.includes(operator as string)) {
+    return Number.isInteger(value) || /^\d{4}-\d\d-\d\d$/.test(String(value))
+  }
+  return (
+    ofTicket &&
+    URL_FIELD_OPERATORS.includes(operator as string) &&
+    ['string', 'number', 'boolean'].includes(typeof value) &&
+    value !== ''
+  )
+}
+
 function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
   const rawI = typeof search.i === 'string' ? search.i : undefined
   const rawC = typeof search.c === 'string' ? search.c : undefined
@@ -188,7 +221,7 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
         ? search.viewId
         : undefined,
     // Inbox ordering; only a canonical sort is accepted (else the default).
-    sort: isConversationSort(search.sort) ? search.sort : undefined,
+    sort: isConversationSort(search.sort) || isFieldSort(search.sort) ? search.sort : undefined,
     // The triage facet (open/waiting/closed/all), accepting the legacy
     // 'snoozed' value as 'waiting'.
     status: normalizeTriageFacet(search.status),
@@ -211,6 +244,10 @@ function validateInboxSearch(search: Record<string, unknown>): InboxSearch {
           ? String(search.q)
           : undefined,
     channel: normalizeInboxChannel(search.channel),
+    dates:
+      Array.isArray(search.dates) && search.dates.length && search.dates.every(isUrlFieldRule)
+        ? search.dates
+        : undefined,
     // Carries the shared `?post=` modal target (the admin layout mounts the
     // modal) so clicking an embedded post in a conversation opens it without leaving the
     // inbox. Validated to a real post id; a junk value is dropped.
@@ -325,6 +362,8 @@ export const Route = createFileRoute('/admin/inbox')({
     const search = validateInboxSearch(location.search as Record<string, unknown>)
     const nav = navFromSearch(search, { conversations: !!flags?.supportInbox })
     const facet: InboxTriageFacet = search.status ?? 'open'
+    const dateRules =
+      search.dates && inboxScopeHasRefinements(nav) ? { rules: search.dates } : undefined
     const priority = search.priority ?? 'all'
     const searchTerm = (search.q ?? '').trim()
     const sort = search.sort ?? defaultConversationSort(!!searchTerm)
@@ -356,7 +395,7 @@ export const Route = createFileRoute('/admin/inbox')({
               searchTerm,
               company,
               sort,
-              undefined,
+              dateRules,
               search.ttype,
               search.channel
             )
@@ -373,7 +412,7 @@ export const Route = createFileRoute('/admin/inbox')({
             searchTerm,
             company,
             sort,
-            undefined,
+            dateRules ? viewFiltersToListParams(dateRules) : undefined,
             search.ai,
             search.channel
           )
@@ -488,6 +527,7 @@ function patchTicketInInboxLists(queryClient: QueryClient, ticket: TicketDTO): v
               title: ticket.title,
               statusName: ticket.status.name,
               statusCategory: ticket.status.category,
+              ticketTypeId: ticket.ticketType?.id ?? null,
             },
           }
         }
@@ -522,6 +562,7 @@ function InboxPage() {
     ttype: urlTicketType,
     q: urlQ,
     channel: urlChannel,
+    dates: urlDates,
     company: urlCompany,
     ai: urlAi,
     post: urlPost,
@@ -563,6 +604,7 @@ function InboxPage() {
       ),
     [urlTag, urlSegment, urlTeam, urlViewId, urlView, conversationsEnabled]
   )
+  const { data: navViews } = useConversationViews()
   // Per-scope memory: each scope (view / tag / segment, keyed by inboxNavKey)
   // remembers the item last open in it, so returning to a scope resumes where
   // you left off instead of carrying a now-out-of-scope thread across or
@@ -575,20 +617,24 @@ function InboxPage() {
   // resumes that scope's last-open item (or clears to the empty state when
   // there's nothing remembered).
   const setNav = useCallback(
-    (item: InboxNavItem) =>
+    (item: InboxNavItem, savedSort?: boolean) =>
       updateSearch({
         view: item.kind === 'view' ? item.view : undefined,
         tag: item.kind === 'tag' ? item.tagId : undefined,
         segment: item.kind === 'segment' ? item.segmentId : undefined,
         team: item.kind === 'team' ? item.teamId : undefined,
         viewId: item.kind === 'custom' ? item.viewId : undefined,
+        ...(item.kind === 'custom' &&
+          (savedSort ||
+            isFieldSort(urlSort) ||
+            navViews?.find((v) => v.id === item.viewId)?.filters.fieldSort) && { sort: undefined }),
         // A scope without refinements has no company control, so the filter
         // does not follow the agent into it.
-        ...(!inboxScopeHasRefinements(item) && { company: undefined }),
+        ...(!inboxScopeHasRefinements(item) && { company: undefined, dates: undefined }),
         i: scopeMemory.current.get(inboxNavKey(item)),
         m: undefined,
       }),
-    [updateSearch]
+    [updateSearch, navViews, urlSort]
   )
 
   const facet: InboxTriageFacet = urlStatus ?? 'open'
@@ -620,13 +666,6 @@ function InboxPage() {
     updateSearch({ q: search || undefined })
   }, [search, updateSearch])
 
-  // Only a sort OTHER than the list's implicit default reaches the URL, and a
-  // searched list's implicit default is relevance — so pinning "Most recent"
-  // while searching is an explicit choice that has to be recorded.
-  const setSort = useCallback(
-    (s: ConversationSort) => updateSearch({ sort: explicitConversationSort(s, !!search) }),
-    [updateSearch, search]
-  )
   // The active selection, discriminated by kind (a conversation or a ticket).
   const selectedRef = useMemo(() => (urlI ? inboxItemRefFromId(urlI) : null), [urlI])
   const selectedId: string | null = selectedRef?.id ?? null
@@ -664,7 +703,6 @@ function InboxPage() {
   const { data: navTags } = useConversationTagsWithCounts()
   const { data: navSegments } = useInboxSegmentsWithCounts()
   const { data: navTeams } = useInboxTeams()
-  const { data: navViews } = useConversationViews()
   const scopeLabel = scopeLabelFor(
     (m) => intl.formatMessage(m),
     nav,
@@ -681,9 +719,57 @@ function InboxPage() {
   const activeView: ConversationViewDTO | undefined =
     nav.kind === 'custom' ? navViews?.find((v) => v.id === nav.viewId) : undefined
   const showRefinements = inboxScopeHasRefinements(nav)
+  const showTickets = useFeatureFlag('supportTickets')
+  const permissions = usePermissions()
+  const canListTypes = showTickets && permissions.has(PERMISSIONS.TICKET_VIEW)
+  const isTicketScope = nav.kind === 'view' && isTicketNavView(nav.view)
+  const { data: liveTypes } = useQuery({
+    ...ticketQueries.types(),
+    enabled: canListTypes,
+  })
+  const registryTypes = canListTypes ? liveTypes : undefined
+  const ticketTypeOptions = useMemo(() => {
+    if (!isTicketScope) return undefined
+    const scopeCategory =
+      nav.kind === 'view' && nav.view !== 'tickets_all' && isTicketNavView(nav.view)
+        ? ticketTypeForView(nav.view)
+        : undefined
+    return (registryTypes ?? []).filter((t) => !scopeCategory || t.category === scopeCategory)
+  }, [isTicketScope, nav, registryTypes])
+
+  const canListAttributes = permissions.has(PERMISSIONS.CONVERSATION_VIEW)
+  const { data: liveAttributes } = useQuery({
+    ...conversationAttributeQueries.live(),
+    enabled: canListAttributes,
+  })
+  const attributes = canListAttributes ? liveAttributes : undefined
+  const dateFilter = useMemo(
+    () => ({
+      ticketTypes: ticketTypeOptions ?? registryTypes,
+      attributes,
+      fields:
+        attributes?.filter((def) => def.fieldType === 'date' || def.fieldType === 'date_time') ??
+        [],
+      rules: urlDates ?? [],
+      onChange: (rules: ConversationViewAttributeRule[]) =>
+        updateSearch({ dates: rules.length ? rules : undefined, i: undefined, m: undefined }),
+    }),
+    [attributes, urlDates, updateSearch, ticketTypeOptions, registryTypes]
+  )
   // Ordering: URL sort wins; else a custom view's saved sort; else the list's
   // implicit default (relevance while searching, most-recent otherwise).
-  const sort: ConversationSort = urlSort ?? activeView?.sort ?? defaultConversationSort(!!search)
+  const saved = activeView?.filters.fieldSort
+  const sort: InboxOrder =
+    urlSort ?? (isFieldSort(saved) ? saved : activeView?.sort) ?? defaultConversationSort(!!search)
+
+  // Even the implicit default can override a saved field sort.
+  const setSort = useCallback(
+    (s: InboxOrder) =>
+      updateSearch({
+        sort: isFieldSort(s) || saved ? s : explicitConversationSort(s, !!search),
+      }),
+    [updateSearch, search, saved]
+  )
 
   // Custom-view dialog (create / edit), reachable from the nav "+" and per-view
   // menu. The route owns it so a save can select the new view.
@@ -730,8 +816,7 @@ function InboxPage() {
   // the `assignTicketMutation`/etc comment below) — so `refreshInbox` below
   // stays their one call. The SSE handler is pickier: it reuses the reducer's
   // own predicates to invalidate only when an event could actually have
-  // moved that surface, and patches `ticket_updated` directly instead of
-  // invalidating at all (see `patchTicketInInboxLists`).
+  // moved that surface. A ticket patch alone covers an unfiltered activity list.
   const refreshInboxList = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: conversationKeys.agentConversations() })
     void queryClient.invalidateQueries({ queryKey: inboxKeys.items() })
@@ -800,8 +885,8 @@ function InboxPage() {
   useEffect(() => () => scopeRefetch.cancel(), [scopeRefetch])
 
   const removals = useMemo(
-    () => createInboxRemovalHandler(queryClient, refreshInboxCounts),
-    [queryClient, refreshInboxCounts]
+    () => createInboxRemovalHandler(queryClient, refreshInboxCounts, refreshInboxList),
+    [queryClient, refreshInboxCounts, refreshInboxList]
   )
   useEffect(() => () => removals.cancel(), [removals])
 
@@ -863,23 +948,22 @@ function InboxPage() {
       refreshIfCompanionLost(evt)
       // A ticket's live properties (status/assignee/priority/stage/type) name
       // their own cache keys precisely, so this patches them directly instead
-      // of invalidating anything: the detail cache any open thread/panel
+      // of refetching the ticket: the detail cache any open thread/panel
       // reads (`inboxQueries.ticketDetail`, keyed under `ticketKeys.detail`,
       // regardless of whether THIS ticket is the active item — it may be the
       // active conversation's linked ticket instead), and the matching row(s)
-      // in every cached item-list page (`patchTicketInInboxLists`). No
-      // membership/order invalidation follows for this event — the patch IS
-      // the up-to-date row.
+      // in every cached item-list page (`patchTicketInInboxLists`). The patch
+      // updates the ticket but cannot decide field ordering or view membership.
       if (evt.kind === 'ticket_updated') {
         // Seed the event DTO, then reapply after any in-flight detail prefetch
         // so its older snapshot cannot overwrite this and stay fresh for 60s.
-        queryClient.setQueryData(ticketKeys.detail(evt.ticket.id), evt.ticket)
-        reconcileCachedThread<TicketDTO>(
-          queryClient,
-          ticketKeys.detail(evt.ticket.id),
-          () => evt.ticket
+        applyTicketDetail(queryClient, evt.ticket)
+        reconcileCachedThread<TicketDTO>(queryClient, ticketKeys.detail(evt.ticket.id), (cached) =>
+          cached && cached.updatedAt > evt.ticket.updatedAt ? cached : evt.ticket
         )
         patchTicketInInboxLists(queryClient, evt.ticket)
+        // A saved view or field filter can use the property that just changed.
+        if (refreshAfterTicketUpdate(nav, sort, urlDates)) refreshInboxList()
       } else if (evt.kind === 'read' && evt.side === 'agent') {
         // An agent-side read moves only the row's unread badge, so the row is
         // patched in each cached list; a list the patch cannot be sure of
@@ -935,7 +1019,11 @@ function InboxPage() {
             queryKey: conversationKeys.agentConversationFiles(conversationId),
           })
         }
-      } else if (evt.kind === 'ticket_message' || evt.kind === 'ticket_message_updated') {
+      } else if (
+        evt.kind === 'ticket_message' ||
+        evt.kind === 'ticket_message_updated' ||
+        (evt.kind === 'message_deleted' && 'ticketId' in evt)
+      ) {
         reconcileCachedThread<TicketThreadCache>(
           queryClient,
           ticketKeys.thread(evt.ticketId),
@@ -965,7 +1053,7 @@ function InboxPage() {
     companyId: urlCompany as CompanyId | undefined,
     sort,
     ticketTypeId: urlTicketType,
-    activeViewFilters: activeView?.filters,
+    activeViewFilters: showRefinements && urlDates ? { rules: urlDates } : activeView?.filters,
     aiBucket: nav.kind === 'view' && nav.view === 'quinn' ? urlAi : undefined,
     isSaved,
     streamConnected,
@@ -984,29 +1072,10 @@ function InboxPage() {
   // closed-category status for a ticket target (§3.4). Gated on the same flag
   // as the Tickets nav section — mirrors TicketDetail's existing assumption
   // that any agent who can reach a ticket item holds ticket.view.
-  const showTickets = useFeatureFlag('supportTickets')
   const { data: ticketStatusList } = useQuery({
     ...ticketQueries.statuses(),
     enabled: showTickets,
   })
-
-  // The tickets-branch registry-type dropdown (convergence Phase 4): options
-  // come from the live registry, scoped to the active tickets view's category
-  // (the "All tickets" scope offers every type). Only fetched on a tickets
-  // scope — the dropdown renders nowhere else.
-  const isTicketScope = nav.kind === 'view' && isTicketNavView(nav.view)
-  const { data: registryTypes } = useQuery({
-    ...ticketQueries.types(),
-    enabled: showTickets && isTicketScope,
-  })
-  const ticketTypeOptions = useMemo(() => {
-    if (!isTicketScope) return undefined
-    const scopeCategory =
-      nav.kind === 'view' && nav.view !== 'tickets_all' && isTicketNavView(nav.view)
-        ? ticketTypeForView(nav.view)
-        : undefined
-    return (registryTypes ?? []).filter((t) => !scopeCategory || t.category === scopeCategory)
-  }, [isTicketScope, nav, registryTypes])
 
   // Whether the detail panel's Copilot tab exists for this viewer right now —
   // the SAME gate InboxDetailPanel renders the tab from (useCopilotTabGate:
@@ -1136,7 +1205,7 @@ function InboxPage() {
   // Reset the selection when the visible list changes (scope / facet / priority
   // / company / search) — the checked ids belong to the previous list. The
   // first-mount clear is harmless (the selection starts empty).
-  const selectionScopeKey = `${inboxNavKey(nav)}|${facet}|${priorityFilter}|${urlCompany ?? ''}|${search}`
+  const selectionScopeKey = `${inboxNavKey(nav)}|${facet}|${priorityFilter}|${JSON.stringify(urlDates)}|${urlCompany ?? ''}|${search}`
   useEffect(() => {
     clearSelection()
   }, [selectionScopeKey, clearSelection])
@@ -1201,9 +1270,20 @@ function InboxPage() {
       if (conversationIds.length === 0) return
       try {
         const res = await bulk.mutateAsync({ conversationIds, action })
-        summarize(verb, res.succeeded.length, res.failed.length)
-        if (res.failed.length === 0) clearSelection()
-        else setBulkMenu(null)
+        const unsent = new Set(unsentReplies(res))
+        summarize(verb, conversationIds.length - unsent.size, unsent.size)
+        if (unsent.size === 0) clearSelection()
+        else {
+          setBulkMenu(null)
+          // Drop the chats that got the reply, so running the macro again
+          // cannot send it twice. The selection may have changed meanwhile.
+          if (action.type === 'macro') {
+            const tried = new Set<string>(conversationIds)
+            setSelectedIds(
+              (prev) => new Set([...prev].filter((id) => unsent.has(id) || !tried.has(id)))
+            )
+          }
+        }
       } catch {
         toast.error(
           intl.formatMessage({
@@ -1362,6 +1442,56 @@ function InboxPage() {
     [applyVerb, priorityTicketMutation]
   )
 
+  // Fields are set on tickets only, and only on a selection: the open ticket
+  // has them in its own panel.
+  const applyField = useCallback<BulkFieldControl['onApply']>(
+    async (change) => {
+      setBulkMenu(null)
+      try {
+        // The list can change while the menu is open. Never skip a row silently.
+        const { ticketIds, complete } = selectedTickets(selectedIds, items)
+        if (!complete) throw new Error('a selected row has no ticket in the list')
+        const { succeeded, failed } = await bulkUpdateTicketsFn({
+          data: { ticketIds, action: { type: 'set_field', ...change } },
+        })
+        summarize('Updated', succeeded.length, failed.length)
+        refreshInbox()
+        for (const id of ticketIds)
+          void queryClient.invalidateQueries({ queryKey: ticketKeys.detail(id) })
+        // An attribute of a linked ticket is its conversation's too.
+        for (const item of items) {
+          if (item.kind === 'conversation' && item.linkedTicket) {
+            const { conversation, linkedTicket } = item
+            if (!ticketIds.includes(linkedTicket.id)) continue
+            void queryClient.invalidateQueries({
+              queryKey: conversationKeys.agentThread(conversation.id),
+            })
+          }
+        }
+        if (failed.length === 0) clearSelection()
+      } catch {
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.inbox.inbox.bulkActionFailed',
+            defaultMessage: 'Bulk action failed',
+          })
+        )
+      }
+    },
+    [selectedIds, items, summarize, refreshInbox, queryClient, clearSelection, intl]
+  )
+  const canSetFields = permissions.has(PERMISSIONS.TICKET_SET_STATUS)
+  const bulkField = useMemo((): BulkFieldControl | undefined => {
+    const { ticketIds, typeId, complete } = selectedTickets(selectedIds, items)
+    if (!canSetFields || ticketIds.length === 0) return undefined
+    return {
+      disabled: !complete,
+      ticketFields: registryTypes?.find((type) => type.id === typeId)?.fields ?? [],
+      ticketId: canListAttributes ? undefined : ticketIds[0],
+      onApply: applyField,
+    }
+  }, [selectedIds, items, registryTypes, canSetFields, canListAttributes, applyField])
+
   // Snooze has no ticket-row equivalent (§2.5: the status axis stands in for
   // it) — the bulk bar disables its trigger whenever the target includes a
   // ticket (`hasTicketTarget`), so this only ever runs against conversation ids.
@@ -1429,7 +1559,7 @@ function InboxPage() {
             conversationIds: [conversationId],
             action: { type: 'macro', macroId },
           })
-          if (res.failed.length > 0) throw new Error(res.failed[0].reason)
+          if (unsentReplies(res).length > 0) throw new Error(res.failed[0].reason)
         },
         { success: SOLO.replySent, error: SOLO.macroReplyFailed }
       )
@@ -1687,7 +1817,7 @@ function InboxPage() {
   // handlers stable so a list or thread update does not render them again.
   const runInboxAction = useStableCallback(onInboxAction)
   const openSavedView = useStableCallback((viewId: ConversationViewId) =>
-    setNav({ kind: 'custom', viewId })
+    setNav({ kind: 'custom', viewId }, true)
   )
   const selectCreatedTicket = useStableCallback((id: TicketId) => setSelectedId(id))
   const clearCloseBlocked = useCallback(() => setCloseBlocked(null), [])
@@ -1752,6 +1882,8 @@ function InboxPage() {
         onEditView={openEditView}
       />
       <ConversationViewDialog
+        attributes={attributes}
+        ticketTypes={registryTypes}
         open={viewDialogOpen}
         onOpenChange={setViewDialogOpen}
         editing={editingView}
@@ -1774,9 +1906,11 @@ function InboxPage() {
           nav={nav}
           onSelectNav={setNav}
           scopeLabel={scopeLabel}
+          archivedFields={activeView?.archivedFields}
           showRefinements={showRefinements}
           headerSlot={listHeaderSlot}
           onMove={hasSelection ? undefined : moveSelection}
+          dateFilter={dateFilter}
           companyFilter={companyFilter}
           searchInput={searchInput}
           onSearchInput={setSearchInput}
@@ -1877,6 +2011,7 @@ function InboxPage() {
           onTag={applyTag}
           onMacro={applyMacroReply}
           onClose={applyClose}
+          field={bulkField}
           disableSnooze={hasTicketTarget}
           disableTag={hasTicketTarget}
           disableMacro={hasTicketTarget}

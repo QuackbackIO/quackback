@@ -11,6 +11,7 @@
 import { formatSlaCountdown } from '../../../src/lib/shared/conversation/sla'
 import { test, expect } from '../../support/fixtures'
 import { pollFor, supportDb } from '../../support/db'
+import { runEventKinds } from '../../support/automation'
 import { runSweep } from '../../support/sweeps'
 import { sink } from '../../support/webhook-sink-client'
 import { createSupportApiKey } from '../../utils/db-helpers'
@@ -272,16 +273,23 @@ test.describe('apply and hand over', () => {
           triggerType: 'conversation.created',
           onlyFor: customer.email,
           steps: [
+            {
+              id: 'ticket',
+              type: 'action',
+              action: { type: 'apply_sla', policyId: policy.id, target: 'ticket' },
+            },
             { id: 'apply', type: 'action', action: { type: 'apply_sla', policyId: policy.id } },
           ],
         },
-        async () => {
+        async ({ id }) => {
           const started = await startEmailConversation(request, marker, { customer })
           await waitForStamp(
             started.uuid,
             'the workflow policy stamp',
             (s) => s.policyId === policy.id
           )
+          const [run] = await workflowRuns(id)
+          expect(await runEventKinds(run.id)).toContain('ticket_skipped:no_ticket')
           return started
         }
       )

@@ -19,8 +19,13 @@ const h = vi.hoisted(() => ({
   release: vi.fn(async () => undefined),
   complete: vi.fn(async () => undefined),
   fail: vi.fn(async () => undefined),
+  recordStats: vi.fn(async () => undefined),
   findFirstWebhook: vi.fn(),
   decryptWebhookSecret: vi.fn(),
+}))
+
+const statsTx = vi.hoisted(() => ({
+  update: () => ({ set: () => ({ where: h.recordStats }) }),
 }))
 
 // Mock the db import before importing the handler
@@ -28,11 +33,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: {
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn(() => Promise.resolve()),
-      })),
-    })),
+    transaction: (write: (tx: typeof statsTx) => unknown) => write(statsTx),
     query: {
       webhooks: {
         findFirst: (...args: unknown[]) => h.findFirstWebhook(...args),
@@ -158,6 +159,19 @@ describe('Webhook Handler', () => {
       expect(init.headers['X-Quackback-Event']).toBe('post.created')
       expect(init.headers['X-Quackback-Signature']).toMatch(/^sha256=/)
       expect(h.complete).toHaveBeenCalledOnce()
+      expect(h.release).not.toHaveBeenCalled()
+      expect(h.fail).not.toHaveBeenCalled()
+    })
+
+    it('keeps a successful delivery when only the statistics update fails', async () => {
+      h.safeFetch.mockResolvedValue(resp(200))
+      h.recordStats.mockRejectedValueOnce(new Error('update rolled back'))
+
+      const res = await webhookHook.run!(event, target, config, { jobId: 'stats-failed' })
+      expect(res).toEqual({ success: true })
+      expect(h.safeFetch).toHaveBeenCalledOnce()
+      expect(h.complete).toHaveBeenCalledBefore(h.recordStats)
+      expect(h.recordStats).toHaveBeenCalledOnce()
       expect(h.release).not.toHaveBeenCalled()
       expect(h.fail).not.toHaveBeenCalled()
     })

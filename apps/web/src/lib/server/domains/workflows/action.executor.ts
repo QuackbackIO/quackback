@@ -52,18 +52,16 @@
  * `set_ticket_status` resolves the conversation's linked CUSTOMER ticket
  * (getLinkedCustomerTicket, the same join the unified detail panel reads) and
  * calls the tickets domain's setTicketStatus with a locally widened actor
- * (ticketActionActor) — no linked ticket throws, which the engine logs as
- * action_failed and continues past, the same policy add_tag/apply_sla already
- * get on a bad ref. Loop safety: setTicketStatus fires ticket.status_changed,
+ * (ticketActionActor). Workflows check the link before starting a write.
+ * Loop safety: setTicketStatus fires ticket.status_changed,
  * and event-trigger.ts's mapping for it does NOT set `allowServiceActor`, so
  * the human-actor gate blocks this action from ever re-triggering a
  * ticket.status_changed workflow. `convert_to_ticket` is a no-op success
  * ('already a ticket') when the conversation already has a linked customer
  * ticket; otherwise it creates one (title from the conversation's subject or
  * its first visitor message, requester the conversation's visitor) via the
- * tickets domain's createTicketCore directly (bypasses createTicket's own
- * permission gate by design — see createTicketCore's doc) and links it via
- * ticket-conversation-link.service's linkTicketToConversation. Both are
+ * tickets domain's createTicketCore. The new ticket and its link commit
+ * together. The link checks ticket creation and conversation scope. Both are
  * class-agnostic fire-and-continue side effects, like close/add_note.
  */
 import type {
@@ -72,6 +70,7 @@ import type {
   TeamId,
   ConversationTagId,
   SlaPolicyId,
+  TicketId,
   ConversationMessageId,
   TicketStatusId,
   TicketTypeId,
@@ -80,6 +79,7 @@ import type {
 } from '@quackback/ids'
 import type {
   StatusIncidentStatus,
+  Conversation,
   ConversationPriority,
   WorkflowBlockPayload,
   WorkflowBlockButtonOption,
@@ -95,6 +95,7 @@ import {
   asc,
   isNull,
   conversations,
+  ticketConversations,
   conversationMessages,
   INTERACTIVE_BLOCK_KINDS,
   CSAT_FACES,
@@ -103,15 +104,21 @@ import type { TiptapContent } from '@/lib/shared/db-types'
 import type { Actor } from '@/lib/server/policy/types'
 import type { ConversationAttributeSource } from '@/lib/shared/conversation/attribute-values'
 import { boundedServiceActor } from '@/lib/server/policy/service-actor'
+import { notifyTeammates } from './workflow-notification'
+import type { NotifyTeammatesAction, SetFieldAction } from './workflow.schemas'
 import type { Owners } from './workflow-assignment'
 import type { TeamSkip, TeamWatch } from '../conversation/routing/team-watch'
 import { TICKET_ACTION_PERMISSIONS } from './workflow-actor-permissions'
 
 import * as conversationService from '@/lib/server/domains/conversation/conversation.service'
 import * as tagService from '@/lib/server/domains/conversation/conversation-tag.service'
+import { loadConversationForWrite } from '@/lib/server/domains/conversation/conversation-visibility'
 import { applySlaToConversation } from '@/lib/server/domains/sla/sla.service'
 import { applySlaToTicket } from '@/lib/server/domains/sla/ticket-sla.service'
-import { setConversationAttribute } from '@/lib/server/domains/conversation-attributes/set-attribute.service'
+import {
+  CUSTOMER_ATTRIBUTE_LOCKED_CODE,
+  setConversationAttribute,
+} from '@/lib/server/domains/conversation-attributes/set-attribute.service'
 import { ensureAssistantPrincipal } from '@/lib/server/domains/assistant/assistant.principal'
 import {
   isConversationRated,
@@ -119,24 +126,26 @@ import {
   mayAskForCsat,
 } from '@/lib/server/domains/conversation/csat-request.service'
 import { resolveWorkflowVariables, type WorkflowVariables } from './workflow-variables'
+import { lockConversation } from './workflow-lock-order'
 import { logRunEvent } from './workflow-run-events'
+import type { AssistantWait } from './workflow-wait-queue'
 import { WorkflowRequestOutcomeUnknown } from './workflow-failure'
 import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
+import { queueWorkflowBlock } from './workflow-email-queue'
 import { logger } from '@/lib/server/logger'
 import {
   DEFAULT_REPLY_TIME,
   resolveReplyTime,
   type ReplyTime,
 } from '@/lib/shared/widget/reply-time'
-import { ConflictError, NotFoundError } from '@/lib/shared/errors'
+import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import * as ticketService from '@/lib/server/domains/tickets/ticket.service'
 import {
   resolveTicketTypeForCreate,
   resolveCategoryDefaultType,
 } from '@/lib/server/domains/tickets/ticket-type.service'
-import { linkTicketToConversation } from '@/lib/server/domains/tickets/ticket-conversation-link.service'
 import { getLinkedCustomerTicket } from '@/lib/server/domains/inbox/inbox.query'
 
 const log = logger.child({ component: 'workflow-action-executor' })
@@ -157,6 +166,27 @@ function ticketActionActor(actor: Actor): Actor {
  * `set_ticket_status` reaches the writer, which checks the run's own actor.
  */
 const LINKED_TICKET_LOOKUP_ACTOR: Actor = boundedServiceActor(new Set())
+
+async function linkedTicketId({ conversationId, onTarget }: WorkflowContext) {
+  if (!onTarget)
+    return (await getLinkedCustomerTicket(conversationId, LINKED_TICKET_LOOKUP_ACTOR))?.id
+
+  // A conversion or manual link takes the same conversation lock first.
+  return db.transaction(async (tx) => {
+    await lockConversation(tx, conversationId)
+    const [link] = await tx
+      .select({ id: ticketConversations.ticketId })
+      .from(ticketConversations)
+      .where(
+        and(
+          eq(ticketConversations.conversationId, conversationId),
+          eq(ticketConversations.ticketType, 'customer')
+        )
+      )
+    await onTarget(tx, link ? null : 'no_ticket')
+    return link?.id
+  })
+}
 
 /** send_block's own dependencies, pre-resolved once for an entire plan (SF8
  *  perf fix) rather than re-fetched per action: workflow.engine.ts's
@@ -191,8 +221,17 @@ export interface BlockTranslationTarget {
  *  only need these two, plus the run id a block-sending action stamps onto
  *  its posted message. */
 export interface WorkflowContext {
+  /** Record the decision while the writer still holds the target lock. */
+  onTarget?: (
+    tx: Transaction,
+    missing: 'missing_agent' | 'missing_team' | 'no_ticket' | null
+  ) => Promise<void>
   /** A background rule may only write fields that still match its snapshot. */
-  assignment?: { expected: Owners; keepAgent: boolean; unlessClosed?: boolean }
+  assignment?: { expected: Owners; keepAgent: boolean }
+  /** Applies to handoff routing even when the rule has no owner snapshot. */
+  guardClosedAssignment?: boolean
+  /** Set when a handoff started or resumed this run. */
+  fromAssistantHandoff?: boolean
   /** A newly arrived email must never displace a teammate's later triage. */
   initialTeamAssignment?: boolean
   /** This segment is responding to a submitted workflow rating. */
@@ -205,6 +244,7 @@ export interface WorkflowContext {
   /** The workflow run applying this action, when there is one (never set for
    *  a macro). Block-sending actions stamp it into metadata.block.runId. */
   runId?: string
+  workflowCause?: Partial<import('@/lib/server/events/envelope').EventContext>
   /** The run's own workflowId/subjectPrincipalId, threaded through by the
    *  engine (workflow.engine.ts's applyPlanAndSettle passes workflow.id and
    *  the run's subjectPrincipalId alongside runId) so a ledger write
@@ -229,14 +269,31 @@ export interface WorkflowContext {
   onBlockInserted?: (tx: Transaction, messageId: ConversationMessageId) => Promise<void>
   /** The engine parks the wait and queues this turn together. */
   deferAssistant?: boolean
+  /** The next wait identifies one batch of blocks or a deferred assistant turn. */
+  assistantWaitSeq?: number
   beforeClose?: (tx: Transaction) => Promise<void>
-  onNoteInserted?: (tx: Transaction) => Promise<void>
+  beforeWrite?: (
+    current: Pick<Conversation, 'status' | 'resolvedAt' | 'csatRating' | 'csatSubmittedAt'>
+  ) => void
+  onSlaDecision?: (tx: Transaction, skipped: boolean) => Promise<void>
+  lockFieldRun?: (tx: Transaction) => Promise<void>
+  ticketNotification?: boolean
+  onNotification?: (tx: Transaction, delivered: boolean) => Promise<void>
+  onFieldDecision?: (tx: Transaction, skip?: 'no_ticket' | 'wrong_type' | 'empty') => Promise<void>
+  onActionInserted?: (tx: Transaction, current: Conversation) => Promise<void>
   /** Set only by a macro run (`applyMacroActions`), which checked the item
    *  once at its start: the conversation writers then skip their per-item
    *  check, so a later action still applies after an earlier one moved the
    *  item out of the actor's scope. A workflow run never sets it. */
   systemCascade?: boolean
 }
+
+/** What a step that also works on a ticket with no conversation runs against. */
+export type SubjectContext = Omit<WorkflowContext, 'conversationId'> &
+  (
+    | { conversationId: ConversationId; ticketId?: undefined }
+    | { conversationId: null; ticketId: TicketId }
+  )
 
 /** What `send_block` posts, per block kind — the unresolved template as
  *  authored (a raw `{token}` is resolved at apply time, never stored). */
@@ -257,7 +314,7 @@ export type BlockSendSpec =
       kind: 'collect'
       body: TiptapContent
       attributeKey: string
-      fieldType: 'text' | 'number' | 'select' | 'date'
+      fieldType: 'text' | 'number' | 'select' | 'date' | 'date_time'
       options?: WorkflowBlockAttributeOption[]
       required: boolean
     }
@@ -292,12 +349,12 @@ export type WorkflowAction =
   // disjoint-targets rule): 'conversation' (the default, and the only behavior
   // pre-target graphs know) stamps the conversation clocks; 'ticket' stamps
   // the policy's time-to-resolve clock onto the conversation's linked
-  // CUSTOMER ticket — a no-op success when none is linked, unlike
-  // set_ticket_status's throw-if-none (an SLA that has nothing to anchor to
-  // is not a misconfiguration worth failing the run over).
+  // CUSTOMER ticket. Workflows skip both ticket writes without a link.
   | { type: 'apply_sla'; policyId: SlaPolicyId; target?: 'conversation' | 'ticket' }
   // `src` overrides the actor-derived default provenance (see the module doc);
   // omitted for every pre-existing caller (macros, plain workflow actions).
+  | (NotifyTeammatesAction & { nodeId?: string })
+  | (SetFieldAction & { today?: string })
   | { type: 'set_attribute'; key: string; value: unknown; src?: ConversationAttributeSource }
   | { type: 'send_webhook'; url: string; nodeId?: string }
   // Phase C conversational block layer — engine-only (the graph walker is the
@@ -310,9 +367,6 @@ export type WorkflowAction =
   | { type: 'record_csat'; rating: number; comment?: string }
   // Plain-text v1 internal note — see the module doc's `add_note` paragraph.
   | { type: 'add_note'; body: string }
-  // Ticket actions (ticket-actions extension) — see this module's doc for
-  // the resolve-the-linked-ticket-then-throw-if-none policy both share, and
-  // ticketActionActor's doc for why they run under a locally widened actor.
   | { type: 'set_ticket_status'; statusId: TicketStatusId }
   // Optional ticketTypeId (Phase 4): absent = the customer-category default
   // type; existing graphs convert exactly as before.
@@ -346,6 +400,7 @@ export type StatusWorkflowAction =
 export interface ActionResult {
   assigned?: Partial<Owners>
   assignmentSkipped?: 'closed' | TeamSkip
+  slaSkipped?: 'closed'
   /** A short label of what happened, or null for a deferred no-op. */
   label: string | null
   /** Set only by `send_block`: the id of the message it posted, so the engine
@@ -531,9 +586,17 @@ async function sendBlock(
     displayName: assistantConfig.config.identity.name,
     avatarUrl: assistantConfig.config.identity.avatarUrl,
   }
+  const waitSeq = ctx.assistantWaitSeq
   const blockOpts = {
+    ...(ctx.beforeWrite ? { beforeWrite: ctx.beforeWrite } : {}),
     ...(ctx.afterRating && block.kind === 'message' ? { ratingReply: true } : {}),
-    ...(onInserted ? { onInserted } : {}),
+    onInserted:
+      waitSeq && block.kind !== 'csat'
+        ? async (tx: Transaction, id: ConversationMessageId, chat: Conversation) => {
+            await queueWorkflowBlock(tx, chat, runId, waitSeq, id)
+            await onInserted?.(tx, id)
+          }
+        : onInserted,
     // Our own turn just spoke; nobody is "waiting on us" until the customer
     // replies again (which sets waitingSince through the ordinary visitor
     // send path) — same as Quackback AI's normal (non-handover) answer.
@@ -633,6 +696,8 @@ export async function deliverWorkflowWebhook(
   if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
 }
 
+class AlreadyRated extends Error {}
+
 export async function applyAction(
   action: WorkflowAction,
   ctx: WorkflowContext
@@ -642,7 +707,10 @@ export async function applyAction(
   // notice, so the thread names the firing workflow on that notice.
   const attribution = ctx.workflowName ? { workflowName: ctx.workflowName } : undefined
   // Forwarded as given: only a macro run sets it (see WorkflowContext).
-  const writeOpts = { systemCascade: ctx.systemCascade }
+  const writeOpts = {
+    systemCascade: ctx.systemCascade,
+    ...(ctx.beforeWrite ? { beforeWrite: ctx.beforeWrite } : {}),
+  }
   switch (action.type) {
     case 'assign_agent': {
       const updated = await conversationService.assignConversation(
@@ -650,17 +718,16 @@ export async function applyAction(
         action.principalId,
         actor,
         attribution,
-        ctx.assignment
-          ? {
-              ...writeOpts,
-              expectedAgentId: ctx.assignment.expected.agent,
-              unlessClosed: ctx.assignment.unlessClosed,
-            }
-          : writeOpts
+        {
+          ...writeOpts,
+          ...(ctx.onTarget ? { onTarget: ctx.onTarget } : {}),
+          ...(ctx.assignment ? { expectedAgentId: ctx.assignment.expected.agent } : {}),
+          ...(ctx.guardClosedAssignment ? { unlessClosed: true } : {}),
+        }
       )
-      if (!ctx.assignment) return label('assigned')
-      if (ctx.assignment.unlessClosed && updated.status === 'closed')
+      if (ctx.guardClosedAssignment && updated.status === 'closed')
         return { label: null, assignmentSkipped: 'closed' }
+      if (!ctx.assignment) return label('assigned')
       return updated.assignedAgentPrincipalId === action.principalId
         ? { label: 'assigned', assigned: { agent: action.principalId } }
         : label(null)
@@ -675,6 +742,8 @@ export async function applyAction(
         attribution,
         {
           ...writeOpts,
+          ...(ctx.onTarget ? { onTarget: ctx.onTarget } : {}),
+          ...(ctx.guardClosedAssignment ? { unlessClosed: true } : {}),
           ...(ctx.initialTeamAssignment ? { onlyIfUnassigned: true } : {}),
           ...(ctx.keepTeam ? { onlyIfNoTeam: true } : {}),
           ...(ctx.teamWatch
@@ -692,7 +761,6 @@ export async function applyAction(
                 expectedTeamId: ctx.assignment.expected.team,
                 expectedAgentId: ctx.assignment.expected.agent,
                 keepAgent: ctx.assignment.keepAgent,
-                unlessClosed: ctx.assignment.unlessClosed,
                 onDistributed: (id: PrincipalId) => {
                   assigned.agent = id
                 },
@@ -700,7 +768,7 @@ export async function applyAction(
             : {}),
         }
       )
-      if (ctx.assignment?.unlessClosed && updated.status === 'closed')
+      if (ctx.guardClosedAssignment && updated.status === 'closed')
         return { label: null, assignmentSkipped: 'closed' }
       if (skipped) return { label: null, assignmentSkipped: skipped }
       // A first assignment that found the conversation already owned changed
@@ -709,11 +777,20 @@ export async function applyAction(
       return ctx.assignment ? { label: 'assigned to team', assigned } : label('assigned to team')
     }
     case 'add_tag':
-      await tagService.attachTag(conversationId, action.tagId)
-      return label('tagged')
-    case 'remove_tag':
-      await tagService.detachTag(conversationId, action.tagId)
-      return label('untagged')
+    case 'remove_tag': {
+      const add = action.type === 'add_tag'
+      const write = add ? tagService.attachTag : tagService.detachTag
+      const { beforeWrite } = ctx
+      if (beforeWrite) {
+        await db.transaction(async (tx) => {
+          beforeWrite(await loadConversationForWrite(conversationId, actor, writeOpts, tx))
+          await write(conversationId, action.tagId, tx)
+        })
+      } else {
+        await write(conversationId, action.tagId)
+      }
+      return label(add ? 'tagged' : 'untagged')
+    }
     case 'set_priority':
       await conversationService.setConversationPriority(
         conversationId,
@@ -760,29 +837,49 @@ export async function applyAction(
       return label('reopened')
     case 'apply_sla': {
       if (action.target === 'ticket') {
-        // Ticket-anchored TTR: stamp the policy's time-to-resolve clock onto
-        // the conversation's linked CUSTOMER ticket. No linked ticket is a
-        // no-op success (see WorkflowAction's doc) — and a policy without a
-        // TTR target no-ops inside applySlaToTicket, so both "nothing to
-        // anchor to" cases degrade quietly instead of failing the run.
-        const linked = await getLinkedCustomerTicket(conversationId, LINKED_TICKET_LOOKUP_ACTOR)
-        if (!linked) return label(null)
-        await applySlaToTicket(linked.id, action.policyId)
+        const ticketId = await linkedTicketId(ctx)
+        if (!ticketId) return label(null)
+        await applySlaToTicket(ticketId, action.policyId)
         return label('SLA applied to ticket')
       }
-      await applySlaToConversation(conversationId, action.policyId)
+      if (ctx.fromAssistantHandoff) {
+        const applied = await applySlaToConversation(conversationId, action.policyId, undefined, {
+          fromAssistantHandoff: true,
+          onDecision: ctx.onSlaDecision,
+        })
+        if (!applied) return { label: null, slaSkipped: 'closed' }
+      } else {
+        await applySlaToConversation(conversationId, action.policyId)
+      }
       return label('SLA applied')
+    }
+    case 'set_field': {
+      const { setWorkflowField } = await import('./workflow-field')
+      return setWorkflowField(action, ctx)
     }
     case 'set_attribute':
       // Provenance: an explicit src (the graph walker's collect resume) wins;
       // otherwise it follows the actor — the engine's synthetic service actor
       // is a workflow write, a human actor (macro) is the invoking teammate.
-      await setConversationAttribute(
-        { conversationId },
-        action.key,
-        action.value,
-        action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate')
-      )
+      try {
+        await setConversationAttribute(
+          { conversationId },
+          action.key,
+          action.value,
+          action.src ?? (actor.principalType === 'service' ? 'workflow' : 'teammate'),
+          undefined,
+          { principalId: actor.principalId, workflowId: ctx.workflowId, cause: ctx.workflowCause }
+        )
+      } catch (err) {
+        // The customer answered, but the field already has a value or was
+        // archived since. Their answer is not saved, and they still get the rest
+        // of the workflow.
+        const unsaved =
+          err instanceof ValidationError &&
+          (err.code === CUSTOMER_ATTRIBUTE_LOCKED_CODE || err.code === 'ATTRIBUTE_ARCHIVED')
+        if (action.src !== 'customer' || !unsaved) throw err
+        return label(`${action.key} not changed`)
+      }
       return label(`set ${action.key}`)
     case 'send_webhook': {
       // EVENTING-V2 WO-10: outbound webhook action. Delivered through safeFetch
@@ -836,6 +933,14 @@ export async function applyAction(
         .runAssistantTurnForConversation(conversationId, {
           surface: 'workflow_step',
           stepInstructions: action.instructions,
+          ...(ctx.runId && ctx.assistantWaitSeq
+            ? {
+                workflowWait: {
+                  runId: ctx.runId as AssistantWait['runId'],
+                  waitSeq: ctx.assistantWaitSeq,
+                },
+              }
+            : {}),
         })
         .catch((err) => log.warn({ err, conversationId }, 'let_assistant_answer turn failed'))
       return label('handed to assistant')
@@ -843,13 +948,22 @@ export async function applyAction(
     case 'record_csat':
       // A rating given in the thread is recorded when it is sent, so a run
       // resuming on it finds the conversation already rated: nothing to do.
-      if (await isConversationRated(conversationId)) return label('csat already recorded')
+      // With a guard, only the check under the lock below may decide that.
+      if (!ctx.beforeWrite && (await isConversationRated(conversationId)))
+        return label('csat already recorded')
       // recordCsat requires the caller to BE the visitor (amendment 1); the
       // engine passes a visitor-scoped actor for this action specifically,
       // never its own service actor.
       try {
-        await conversationService.recordCsat(conversationId, action.rating, action.comment, actor)
+        await conversationService.recordCsat(conversationId, action.rating, action.comment, actor, {
+          beforeWrite: (current) => {
+            ctx.beforeWrite?.(current)
+            // The customer's own rating can arrive after the check above.
+            if (current.csatRating != null) throw new AlreadyRated()
+          },
+        })
       } catch (err) {
+        if (err instanceof AlreadyRated) return label('csat already recorded')
         // A rating is only taken once the conversation is closed; a run that
         // reaches this step on an open one moves on without it.
         if (
@@ -861,6 +975,8 @@ export async function applyAction(
         throw err
       }
       return label('csat recorded')
+    case 'notify_teammates':
+      return label((await notifyTeammates(action, ctx)) ? 'teammates notified' : null)
     case 'add_note': {
       // Authored by the assistant's service principal (see the module doc) —
       // the same identity send_block posts as — not ctx.actor's own
@@ -868,7 +984,7 @@ export async function applyAction(
       // principal to attribute the note to.
       const assistant = await ensureAssistantPrincipal()
       const author = { principalId: assistant.id, displayName: assistant.displayName }
-      if (ctx.onNoteInserted) {
+      if (ctx.onActionInserted) {
         // Workflow notes are plain text, without attachments or ticket metadata.
         await conversationService.addAgentNote(
           conversationId,
@@ -878,7 +994,7 @@ export async function applyAction(
           null,
           undefined,
           undefined,
-          ctx.onNoteInserted
+          ctx.onActionInserted
         )
       } else {
         await conversationService.addAgentNote(conversationId, action.body, author, actor)
@@ -886,11 +1002,12 @@ export async function applyAction(
       return label('note added')
     }
     case 'set_ticket_status': {
-      const linked = await getLinkedCustomerTicket(conversationId, LINKED_TICKET_LOOKUP_ACTOR)
-      if (!linked) {
+      const ticketId = await linkedTicketId(ctx)
+      if (!ticketId) {
+        if (ctx.onTarget) return label(null)
         throw new NotFoundError('NOT_FOUND', 'This conversation has no linked ticket')
       }
-      await ticketService.setTicketStatus(linked.id, action.statusId, ticketActionActor(actor))
+      await ticketService.setTicketStatus(ticketId, action.statusId, ticketActionActor(actor))
       return label('ticket status updated')
     }
     case 'notify_team':
@@ -919,12 +1036,12 @@ export async function applyAction(
             })
           ).ticketTypeId
         : ((await resolveCategoryDefaultType('customer'))?.id ?? null)
-      const ticket = await ticketService.createTicketCore(
+      await ticketService.createTicketCore(
         // Recheck the category under the same lock as the ticket insert.
         { type: 'customer', ticketTypeId, title, requesterPrincipalId },
-        linkActor
+        linkActor,
+        { workflowConversationId: conversationId, onConverted: ctx.onActionInserted }
       )
-      await linkTicketToConversation(ticket.id, conversationId, linkActor)
       return label('converted to ticket')
     }
   }

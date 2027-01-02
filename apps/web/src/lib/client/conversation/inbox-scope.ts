@@ -12,19 +12,23 @@ import type {
   TeamId,
   ConversationViewId,
 } from '@quackback/ids'
+import { isFieldSort, type InboxOrder } from '@/lib/shared/conversation/field-sort'
 import type { ConversationStatus, ConversationPriority } from '@/lib/shared/conversation/types'
 import { parseChannel, type Channel } from '@/lib/shared/channels'
 import type {
-  ConversationSort,
   ConversationViewListParams,
   ConversationViewFilters,
+  ConversationViewAttributeRule,
+  TicketViewRuleParams,
 } from '@/lib/shared/conversation/views'
 import {
+  ticketListScope,
   viewHasTicketRules,
   viewFiltersToInboxParams,
+  viewFiltersToListParams,
   explicitConversationSort,
 } from '@/lib/shared/conversation/views'
-import type { TicketType, TicketStage } from '@/lib/shared/db-types'
+import type { TicketType } from '@/lib/shared/db-types'
 import {
   facetToConversationStatus,
   isInboxTriageFacet,
@@ -182,10 +186,11 @@ export interface InboxSearch {
   ttype?: string
   /** Inbox ordering; omitted = the list's implicit default ('relevance' while
    *  `q` is set, 'recent' otherwise). */
-  sort?: ConversationSort
+  sort?: InboxOrder
   q?: string
   /** Conversation channel filter. Values come from the descriptor registry. */
   channel?: Channel
+  dates?: ConversationViewAttributeRule[]
   /** Company refinement (deep-linked from the conversation CompanyCard): restrict
    *  the list to conversations whose visitor belongs to this company. */
   company?: string
@@ -248,7 +253,7 @@ export function buildListParams(
   priorityFilter: ConversationPriority | 'all',
   search: string,
   companyId?: CompanyId,
-  sort?: ConversationSort,
+  sort?: InboxOrder,
   customParams?: ConversationViewListParams,
   aiBucket?: AiBucket,
   channel?: Channel
@@ -260,9 +265,17 @@ export function buildListParams(
   // The implicit default is dropped to keep query keys + params byte-stable.
   // Which sort IS implicit depends on whether a term is active (relevance ranks
   // a searched list), so a pinned 'recent' is an explicit choice there.
-  const sortParam = explicitConversationSort(sort, !!q)
+  const order = isFieldSort(sort)
+    ? { fieldSort: sort, sort: undefined }
+    : { sort: explicitConversationSort(sort, !!q) }
+  const attributes = {
+    ...(customParams?.attributeFilters && { attributeFilters: customParams.attributeFilters }),
+    ...(customParams?.ticketFieldFilters && {
+      ticketFieldFilters: customParams.ticketFieldFilters,
+    }),
+  }
   if (nav.kind === 'custom')
-    return { ...(customParams ?? {}), search: q, companyId: company, sort: sortParam }
+    return { ...(customParams ?? {}), search: q, companyId: company, ...order }
   if (nav.kind === 'team')
     return {
       teamId: nav.teamId,
@@ -270,7 +283,8 @@ export function buildListParams(
       priority,
       search: q,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   if (nav.kind === 'tag')
@@ -280,7 +294,8 @@ export function buildListParams(
       priority,
       search: q,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   if (nav.kind === 'segment')
@@ -290,22 +305,21 @@ export function buildListParams(
       priority,
       search: q,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   if (nav.view === 'mentions')
-    return { view: 'mentions' as const, search: q, companyId: company, sort: sortParam }
+    return { view: 'mentions' as const, search: q, companyId: company, ...order }
   // The Spam view is self-contained (like Mentions): the list owns its
   // spam-only scope, so status/priority chips don't apply within it.
-  if (nav.view === 'spam')
-    return { view: 'spam' as const, search: q, companyId: company, sort: sortParam }
+  if (nav.view === 'spam') return { view: 'spam' as const, search: q, companyId: company, ...order }
   // Test threads are listed whatever their status, so they can be cleared out.
-  if (nav.view === 'test')
-    return { view: 'test' as const, search: q, companyId: company, sort: sortParam }
+  if (nav.view === 'test') return { view: 'test' as const, search: q, companyId: company, ...order }
   // Created-by-me is a personal feed (like Mentions): self-contained, no
   // status/priority chips.
   if (nav.view === 'created_by_me')
-    return { view: 'created_by_me' as const, search: q, companyId: company, sort: sortParam }
+    return { view: 'created_by_me' as const, search: q, companyId: company, ...order }
   if (nav.view === 'quinn')
     return {
       view: 'quinn' as const,
@@ -314,7 +328,8 @@ export function buildListParams(
       priority,
       search: q,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   const assignee =
@@ -329,7 +344,8 @@ export function buildListParams(
     assignee,
     search: q,
     companyId: company,
-    sort: sortParam,
+    ...order,
+    ...attributes,
     ...(channel ? { channel } : {}),
   }
 }
@@ -367,13 +383,7 @@ export function facetToStatusFilter(facet: InboxTriageFacet): StatusFilter {
 }
 
 // ---------------------------------------------------------------------------
-// Unified list params (UNIFIED-INBOX-SPEC.md §3.1) — the subset of
-// InboxNavItem scopes the unified `listInboxItemsFn` endpoint actually
-// supports today: assignee queues (mine/unassigned/all), Mentions, a
-// per-team inbox, and the Tickets-section scopes. Tag/segment/custom/quinn/
-// saved stay on the legacy `buildListParams` + conversation-only endpoint
-// (see the inbox route report — the unified endpoint's filter has no
-// tagIds/segmentIds/assistantStatuses support yet).
+// Unified list params for the scopes selected by usesUnifiedInboxList.
 // ---------------------------------------------------------------------------
 
 /** The subset of `ConversationSort` the unified endpoint's `inboxSortSchema`
@@ -390,24 +400,14 @@ const INBOX_UNIFIED_SORTS = new Set([
   'relevance',
 ])
 
-export interface InboxListParams {
-  facet: InboxTriageFacet
+export interface InboxListParams extends Omit<TicketViewRuleParams, 'kinds'> {
   kinds?: Array<'conversation' | 'ticket'>
-  ticketType?: TicketType
   /** The Phase 4 registry-type filter (the tickets-branch type dropdown's
    *  URL param) — independent of `ticketType` (the category axis). */
   ticketTypeId?: string
-  /** A saved view's `ticket_stage` rule (unified inbox §2.8) — no URL/chip
-   *  equivalent, only ever set when a custom view carries the rule. */
-  ticketStage?: TicketStage
-  /** Convergence alias semantics: the conversation branch lists only pair
-   *  conversations (the Tickets-section customer-category scopes). */
-  linkedPairsOnly?: boolean
-  priority?: ConversationPriority
   search?: string
-  assignee?: string
-  teamId?: string
   companyId?: string
+  fieldSort?: string
   sort?: 'recent' | 'oldest' | 'created' | 'priority' | 'sla' | 'waiting' | 'relevance'
   channel?: Channel
   /** The Mentions view: threads (conversations and tickets) whose internal
@@ -456,7 +456,7 @@ export function buildInboxListParams(
   priorityFilter: ConversationPriority | 'all',
   search: string,
   companyId?: CompanyId,
-  sort?: ConversationSort,
+  sort?: InboxOrder,
   activeViewFilters?: ConversationViewFilters,
   /** The tickets-branch registry-type dropdown (Phase 4); only meaningful on
    *  the Tickets-section scopes, ignored elsewhere. */
@@ -468,26 +468,23 @@ export function buildInboxListParams(
   const company = companyId || undefined
   // Same implicit-default rule as `buildListParams`, then the endpoint's own
   // clamp for the conversation-only sorts its schema rejects.
-  const pinned = explicitConversationSort(sort, !!searchParam)
+  const pinned = isFieldSort(sort) ? undefined : explicitConversationSort(sort, !!searchParam)
   const sortParam: InboxListParams['sort'] =
     pinned && INBOX_UNIFIED_SORTS.has(pinned) ? (pinned as InboxListParams['sort']) : undefined
 
+  const order = isFieldSort(sort) ? { fieldSort: sort } : { sort: sortParam }
   if (nav.kind === 'custom' && activeViewFilters) {
     const view = viewFiltersToInboxParams(activeViewFilters)
     return {
-      facet: view.facet,
+      ...view,
       kinds: view.kinds.length > 0 ? view.kinds : undefined,
-      ticketType: view.ticketType,
-      ticketStage: view.ticketStage,
-      assignee: view.assignee,
-      teamId: view.teamId,
-      priority: view.priority,
       search: searchParam,
       companyId: company,
-      sort: sortParam,
+      ...order,
       ...(channel ? { channel } : {}),
     }
   }
+  const attributes = activeViewFilters ? viewFiltersToListParams(activeViewFilters) : {}
   if (nav.kind === 'team') {
     return {
       facet,
@@ -496,28 +493,21 @@ export function buildInboxListParams(
       priority,
       search: searchParam,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   }
   if (nav.kind === 'view' && isTicketInboxView(nav.view)) {
-    // CONVERGENCE PHASE 2 (alias semantics): the customer-category scopes list
-    // a linked pair as its ONE item — the conversation row (wearing the ticket
-    // chip) from the conversation branch, restricted to pair conversations —
-    // PLUS the ticket branch's still-standalone rows (its one-row-rule
-    // exclusion keeps the pair off a second row). Back-office/tracker never
-    // link to a conversation, so their scopes stay ticket-branch-only.
-    const customerCategory = nav.view === 'tickets_all' || nav.view === 'tickets_customer'
     return {
+      ...ticketListScope(nav.view === 'tickets_all' ? undefined : ticketTypeForView(nav.view)),
       facet,
-      kinds: customerCategory ? ['conversation', 'ticket'] : ['ticket'],
-      ticketType: nav.view === 'tickets_all' ? undefined : ticketTypeForView(nav.view),
       ticketTypeId: ticketTypeId || undefined,
-      linkedPairsOnly: customerCategory || undefined,
       priority,
       search: searchParam,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   }
@@ -529,7 +519,7 @@ export function buildInboxListParams(
       mentions: true,
       search: searchParam,
       companyId: company,
-      sort: sortParam,
+      ...order,
     }
   }
   if (nav.kind === 'view' && nav.view === 'all') {
@@ -539,7 +529,8 @@ export function buildInboxListParams(
       priority,
       search: searchParam,
       companyId: company,
-      sort: sortParam,
+      ...order,
+      ...attributes,
       ...(channel ? { channel } : {}),
     }
   }
@@ -557,7 +548,16 @@ export function buildInboxListParams(
     priority,
     search: searchParam,
     companyId: company,
-    sort: sortParam,
+    ...order,
+    ...attributes,
     ...(channel ? { channel } : {}),
   }
+}
+
+export function refreshAfterTicketUpdate(
+  nav: InboxNavItem,
+  sort: InboxOrder,
+  rules?: ConversationViewAttributeRule[]
+) {
+  return nav.kind === 'custom' || !!rules?.length || isFieldSort(sort)
 }

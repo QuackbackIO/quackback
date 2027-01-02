@@ -178,6 +178,10 @@
       "description": "Open a support ticket"
     },
     {
+      "name": "set_ticket_field",
+      "description": "Set or clear one field on a ticket"
+    },
+    {
       "name": "reply_to_ticket",
       "description": "Post a reply on a ticket thread (visible to the requester)"
     },

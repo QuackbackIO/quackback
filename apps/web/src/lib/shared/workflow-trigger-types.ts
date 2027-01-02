@@ -35,13 +35,12 @@ export const DISPATCHABLE_TRIGGER_TYPES = [
   'conversation.teammate_unresponsive',
   'sla.approaching_breach',
   'sla.breached',
-  // Ticket triggers (conversation-linked tickets only, support platform's
-  // ticket-triggers extension): a ticket event's own payload carries no
-  // conversationId, so these only ever dispatch when the ticket has a linked
-  // CUSTOMER conversation (ticket_conversations) — event-trigger.ts's
-  // dispatchWorkflowsForEvent resolves that join before mapping the event,
-  // and maps to no dispatch at all when there's no link.
+  // Ticket triggers: a ticket event's own payload carries no conversationId,
+  // so event-trigger.ts's dispatchWorkflowsForEvent looks up the ticket's
+  // linked CUSTOMER conversation (ticket_conversations) before mapping the
+  // event. With no link, background workflows run on the ticket itself.
   'ticket.created',
+  'ticket.updated',
   'ticket.status_changed',
 ] as const
 
@@ -58,7 +57,7 @@ export type DispatchableTriggerType = (typeof DISPATCHABLE_TRIGGER_TYPES)[number
  * with eventToWorkflowTrigger's switch (see the sync test in
  * event-trigger.test.ts).
  */
-export const NON_EVENT_TRIGGER_TYPES = ['page.visited'] as const
+export const NON_EVENT_TRIGGER_TYPES = ['page.visited', 'date.reached'] as const
 
 /**
  * The status subject: triggers keyed to a monitor or a status page incident,

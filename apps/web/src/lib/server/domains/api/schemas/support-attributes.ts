@@ -7,6 +7,7 @@ import {
   previewAttributeDetectionSchema,
   draftAttributeDescriptionsSchema,
   setSupportValue,
+  setTicketValueSchema,
 } from '../support-attributes-contract'
 import { z } from 'zod'
 import { TypeIdSchema as id } from '../openapi'
@@ -25,6 +26,12 @@ const definition = z.object({
   archivedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+})
+const archiveResult = definition.extend({
+  pausedWorkflowIds: z
+    .array(id)
+    .optional()
+    .describe('Workflows the archive paused, or still paused after a restore.'),
 })
 const values = z.object({ id, customAttributes: z.record(z.string(), z.unknown()) })
 
@@ -51,10 +58,19 @@ resource('/conversation-attributes/{supportAttributeId}', 'Conversation attribut
   },
 })
 resource('/conversation-attributes/{supportAttributeId}/archive', 'Conversation attributes', {
-  post: { summary: 'Archive a definition while reserving its key', data: definition },
+  post: {
+    summary: 'Archive a definition while reserving its key',
+    description:
+      'Saved values are kept. Live workflows that use the attribute are paused, and views that filter by it match nothing until it is restored.',
+    data: archiveResult,
+  },
 })
 resource('/conversation-attributes/{supportAttributeId}/restore', 'Conversation attributes', {
-  post: { summary: 'Restore an archived definition', data: definition },
+  post: {
+    summary: 'Restore an archived definition',
+    description: 'Workflows paused by the archive stay paused.',
+    data: archiveResult,
+  },
 })
 resource('/conversation-attributes/counts', 'Conversation attributes', {
   get: {
@@ -95,18 +111,26 @@ resource('/conversations/{conversationId}/attributes', 'Conversation attributes'
   patch: {
     summary: 'Set or clear a conversation attribute',
     description:
-      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.',
+      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list. Send dates as YYYY-MM-DD and date_time values as YYYY-MM-DDTHH:mm with Z or an offset such as +02:00; they are saved in UTC.',
     body: setSupportValue,
     data: values,
   },
 })
+const fieldValues = z.record(z.string(), z.unknown()).meta({
+  description:
+    'Bare ticket answers, including keys also used by workspace attributes. Select answers use current option names.',
+})
+
 resource('/tickets/{ticketId}/attributes', 'Conversation attributes', {
-  get: { summary: 'Read attribute values for a visible ticket', data: values },
+  get: {
+    summary: 'Read ticket attributes and field answers',
+    data: values.extend({ fieldValues }),
+  },
   patch: {
-    summary: 'Set or clear a ticket attribute',
+    summary: 'Set or clear a ticket attribute or field answer',
     description:
-      'Requires write:chat and both permissions. Send null to clear a value. For select fields, use stable option IDs from conversation-attributes list.',
-    body: setSupportValue,
-    data: values,
+      'Requires write:chat, ticket.view and ticket.set_status. Omit kind for workspace attributes and use stable option IDs. Send kind "field" for ticket type answers and use the current or an earlier option name. Send null to clear an optional field. Field edits also return fieldValues. Send workspace dates as YYYY-MM-DD and date_time values as YYYY-MM-DDTHH:mm with Z or an offset such as +02:00; they are saved in UTC.',
+    body: setTicketValueSchema,
+    data: values.extend({ fieldValues: fieldValues.optional() }),
   },
 })

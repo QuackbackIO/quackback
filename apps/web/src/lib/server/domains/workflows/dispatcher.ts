@@ -34,18 +34,24 @@ import {
   type AssignmentTurn,
 } from './workflow-assignment'
 import type { SlaApproachingBreachEvent } from '@/lib/server/events/types'
-import { dueWarnings } from './workflow-sla-warning'
+import { dueWarnings, recheckAfterSnooze } from './workflow-sla-warning'
 import type { DispatchProgress } from './workflow-dispatch-progress'
-import type { ConversationId, PrincipalId, WorkflowId } from '@quackback/ids'
+import type {
+  ConversationId,
+  ConversationMessageId,
+  PrincipalId,
+  TicketId,
+  WorkflowId,
+} from '@quackback/ids'
 import type { PrincipalType } from '@/lib/server/policy/types'
-import type { Workflow } from '@/lib/server/db'
+import { db, type Workflow } from '@/lib/server/db'
 import type { TicketStatusCategory } from '@/lib/shared/db-types'
 import { logger } from '@/lib/server/logger'
 import { isFeaturePaused } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import { listLiveWorkflowsForTrigger, getWorkflow } from './workflow.service'
-import { resolveConditionContext } from './condition.context'
+import { resolveConditionContext, resolveTicketConditionContext } from './condition.context'
 import { safeOnEmailRelease } from './email-routing'
-import { planWorkflow, runWorkflow } from './workflow.engine'
+import { planWorkflow, runWorkflow, type RunWorkflowOptions } from './workflow.engine'
 import {
   channelAllows,
   audienceAllows,
@@ -153,12 +159,12 @@ function anyWorkflowReferencesField(
 async function loadTargetedWorkflow(
   workflowId: WorkflowId,
   triggerType: string,
-  conversationId: ConversationId
+  subjectId: ConversationId | TicketId | null | undefined
 ): Promise<Workflow[]> {
   const workflow = await getWorkflow(workflowId)
   if (!workflow || workflow.status !== 'live' || workflow.triggerType !== triggerType) {
     log.debug(
-      { workflowId, conversationId, triggerType },
+      { workflowId, subjectId, triggerType },
       'targeted dispatch workflow no longer live/matching; skipping'
     )
     return []
@@ -168,7 +174,9 @@ async function loadTargetedWorkflow(
 
 export interface WorkflowTrigger {
   triggerType: string
-  conversationId: ConversationId
+  /** Null for a ticket with no conversation, which `ticketId` names. */
+  conversationId: ConversationId | null
+  ticketId?: TicketId
   /** The triggering actor's type, reported truthfully; 'service' (automated)
    *  is gated out below unless the trigger opts out via allowServiceActor. */
   actorType: PrincipalType
@@ -184,6 +192,7 @@ export interface WorkflowTrigger {
    * warnings outside the per-person limit.
    */
   subjectPrincipalId?: PrincipalId | null
+  visitorMessageId?: ConversationMessageId
   slaWarning?: SlaApproachingBreachEvent
   /** The triggering message (body + sender), if the trigger carried one. */
   message?: { body: string; senderType?: 'visitor' | 'agent' } | null
@@ -197,6 +206,8 @@ export interface WorkflowTrigger {
    * this, never against a raw event payload.
    */
   ticketStatusCategory?: TicketStatusCategory | null
+  ticketField?: string
+  ticketNewValue?: string | null
   /**
    * `page.visited` only (page-visit trigger): the visited URL's pathname,
    * carried from the beacon by track.service.ts's dispatchPageVisitWorkflows.
@@ -242,6 +253,7 @@ export interface DispatchWorkflowTriggerOpts {
    * qualifies.
    */
   targetWorkflowId?: WorkflowId
+  claimDate?: RunWorkflowOptions['claimDate']
   /** The original silence, even if the same customer has since gone quiet again. */
   silenceSinceAt?: string
   progress?: DispatchProgress
@@ -255,10 +267,17 @@ export async function dispatchWorkflowTrigger(
   // unless the trigger's mapping explicitly vouched for it (allowServiceActor).
   if (trigger.actorType === 'service' && !trigger.allowServiceActor) return
 
+  const { conversationId, ticketId } = trigger
+  const subjectId = conversationId ?? ticketId
   const candidates = opts?.targetWorkflowId
-    ? await loadTargetedWorkflow(opts.targetWorkflowId, trigger.triggerType, trigger.conversationId)
+    ? await loadTargetedWorkflow(opts.targetWorkflowId, trigger.triggerType, subjectId)
     : await listLiveWorkflowsForTrigger(trigger.triggerType)
-  const live = opts?.releasedEmail ? candidates.filter(safeOnEmailRelease) : candidates
+  const live = opts?.releasedEmail
+    ? candidates.filter(safeOnEmailRelease)
+    : conversationId
+      ? candidates
+      : // Nobody is there to talk to, so a customer-facing workflow never runs.
+        candidates.filter((wf) => wf.class === 'background')
   const progress = opts?.progress
   const remaining = progress?.pending(live) ?? live
   if (remaining.length === 0) return
@@ -272,9 +291,9 @@ export async function dispatchWorkflowTrigger(
     return
   }
 
-  const pending = trigger.slaWarning
+  const { pending, warning } = trigger.slaWarning
     ? await dueWarnings(trigger.slaWarning, remaining, progress)
-    : remaining
+    : { pending: remaining, warning: undefined }
   if (!pending.length) return
   const customerFacing = pending.filter((w) => w.class === 'customer_facing')
 
@@ -288,18 +307,28 @@ export async function dispatchWorkflowTrigger(
   const resolvePersonCompany = anyWorkflowReferencesField(pending, needsPersonOrCompanyJoin)
   const resolveTicket = anyWorkflowReferencesField(pending, needsTicketLookup)
   const [ctx, alreadyLocked] = await Promise.all([
-    resolveConditionContext(trigger.conversationId, {
-      message: trigger.message,
-      resolvePersonCompany,
-      resolveTicket,
-    }),
-    customerFacing.length === 0
+    conversationId
+      ? resolveConditionContext(conversationId, {
+          message: trigger.message,
+          resolvePersonCompany,
+          resolveTicket,
+        })
+      : ticketId
+        ? resolveTicketConditionContext(ticketId, { resolvePersonCompany })
+        : null,
+    customerFacing.length === 0 || !conversationId
       ? Promise.resolve(false)
       : opts?.activeCustomerFacingRunHint !== undefined
         ? Promise.resolve(opts.activeCustomerFacingRunHint)
-        : hasActiveCustomerFacingRun(trigger.conversationId),
+        : hasActiveCustomerFacingRun(conversationId),
   ])
   if (!ctx) return
+  if (trigger.triggerType === 'ticket.updated') ctx.ticketNewValue = trigger.ticketNewValue
+  // A snooze can also hide a rule by changing what its audience or branches
+  // read. Check the clock after those facts and before judging any rule.
+  if (warning && progress) {
+    if (await db.transaction((tx) => recheckAfterSnooze(tx, warning, progress))) return
+  }
 
   // Only a missing subject falls back to the customer. Preserve explicit null.
   const subject =
@@ -307,8 +336,12 @@ export async function dispatchWorkflowTrigger(
       ? trigger.subjectPrincipalId
       : ((ctx.conversation.visitorPrincipalId ?? null) as PrincipalId | null)
   const eligible = (wf: Workflow) =>
-    channelAllows(wf, ctx.conversation.channel) &&
+    // A ticket with no conversation came by no channel, so no list names it.
+    channelAllows(wf, ctx.conversation.channel ?? 'none') &&
     ticketStatusCategoryAllows(wf, trigger) &&
+    (trigger.triggerType !== 'ticket.updated' ||
+      wf.triggerSettings.ticketField === undefined ||
+      wf.triggerSettings.ticketField === trigger.ticketField) &&
     pagePathAllows(wf, trigger) &&
     audienceAllows(wf, ctx) &&
     sendWindowAllows(wf, ctx)
@@ -321,7 +354,7 @@ export async function dispatchWorkflowTrigger(
   const failed = (wf: Workflow, err: unknown) => {
     failures.set(wf, err)
     log.error(
-      { err, workflowId: wf.id, conversationId: trigger.conversationId },
+      { err, workflowId: wf.id, subjectId },
       'background workflow run failed; continuing other background workflows'
     )
   }
@@ -342,11 +375,16 @@ export async function dispatchWorkflowTrigger(
     progress.originalOwners ??= ownersAtStart(ctx)
   const start = (wf: Workflow, assignment?: AssignmentTurn) =>
     runWorkflow(wf, ctx, {
-      conversationId: trigger.conversationId,
+      conversationId,
+      ...(conversationId ? {} : { ticketId }),
       ...(trigger.triggerType === 'conversation.created' ? { fromConversationCreated: true } : {}),
       ...(trigger.triggerType === 'assistant.handed_off' ? { fromAssistantHandoff: true } : {}),
       subjectPrincipalId: subject,
-      ...(trigger.slaWarning ? { slaWarning: trigger.slaWarning } : {}),
+      ...(progress && trigger.visitorMessageId
+        ? { visitorMessageId: trigger.visitorMessageId }
+        : {}),
+      ...(opts?.claimDate ? { claimDate: opts.claimDate } : {}),
+      ...(warning ? { slaWarning: warning } : {}),
       ...(opts?.silenceSinceAt !== undefined ? { silenceSinceAt: opts.silenceSinceAt } : {}),
       progress,
       plan: background.get(wf),
@@ -366,6 +404,7 @@ export async function dispatchWorkflowTrigger(
       if (!eligible(wf)) continue
       if (!(await frequencyCapAllows(wf, subject))) continue
       const run = await start(wf)
+      if (progress?.recheckWarning) return
       if (run) break // locked + ran; the rest are excluded for this conversation
     }
   }
@@ -390,5 +429,6 @@ export async function dispatchWorkflowTrigger(
       }
     })
   )
-  if (progress && failures.size) throw failures.values().next().value
+  // A date start keeps its own receipt, so its sweep can also try again.
+  if ((progress || opts?.claimDate) && failures.size) throw failures.values().next().value
 }

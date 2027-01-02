@@ -9,6 +9,9 @@
  * or that the caller excluded via `filter.kinds` is skipped outright rather
  * than run as a guaranteed-empty query.
  *
+ * Field sorts share one frozen key, kind and id across both branches.
+ * See field-sort.ts for the handling of rows edited between pages.
+ *
  * CURSOR CONTRACT (a documented deviation from the spec's literal
  * `{ activityAt, kind, id }` triple): the opaque cursor instead carries EACH
  * branch's own native keyset cursor forward — `{ c: ConversationId | null, t:
@@ -35,7 +38,6 @@ import {
   tickets,
   ticketStatuses,
   ticketConversations,
-  type TicketType,
 } from '@/lib/server/db'
 import type {
   ConversationId,
@@ -46,7 +48,18 @@ import type {
   CompanyId,
 } from '@quackback/ids'
 import { isValidTypeId } from '@quackback/ids'
-import type { ConversationPriority, TicketStage } from '@/lib/shared/db-types'
+import type { ConversationPriority } from '@/lib/shared/db-types'
+import {
+  viewToday,
+  resolveTicketFieldCondition,
+  type ViewFilters,
+} from '@/lib/server/messages/view-filters'
+import {
+  compareFieldKeys,
+  fieldCursor,
+  resolveFieldOrder,
+  type FieldPage,
+} from '@/lib/server/messages/field-sort'
 import type { Channel } from '@/lib/shared/channels'
 import { PRIORITY_RANK } from '@/lib/shared/conversation/priority-meta'
 import { nextSlaDue } from '@/lib/shared/conversation/sla'
@@ -62,6 +75,7 @@ import { ticketFilter } from '@/lib/server/policy/tickets'
 import {
   hasLinkedCustomerTicketJoinedSql,
   linkedCustomerTicketJoins,
+  type PairedTicketRules,
 } from '@/lib/server/messages/pair-link'
 import { isTestPrincipalSql, notTestPrincipal } from '@/lib/server/test-data'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -87,22 +101,15 @@ export { resolveInboxSort, type InboxSort }
 // Filter + page contracts
 // ---------------------------------------------------------------------------
 
-export interface InboxListFilter {
+export interface InboxListFilter extends ViewFilters, PairedTicketRules {
   facet: InboxTriageFacet
   /** Restrict to one or both kinds. Omitted = both (subject to RBAC). */
   kinds?: Array<'conversation' | 'ticket'>
-  ticketType?: TicketType
   /** The Phase 4 registry-type filter (the tickets-branch type dropdown) —
    *  independent of `ticketType` (the category axis). */
   ticketTypeId?: TicketTypeId
-  /** A saved view's `ticket_stage` rule (unified inbox §2.8) — no chip sets
-   *  this directly. */
-  ticketStage?: TicketStage
-  /** CONVERGENCE PHASE 2 (alias semantics): the conversation branch lists only
-   *  PAIR conversations (an active customer-ticket link). Set by the
-   *  Tickets-section scopes ("Customer"/"All tickets") — a linked pair lists
-   *  there as its ONE item, the conversation row, alongside the ticket
-   *  branch's still-standalone rows. Unset everywhere else. */
+  /** Built-in and saved ticket lists show a customer pair once, as its
+   *  conversation row, alongside standalone tickets. */
   linkedPairsOnly?: boolean
   priority?: ConversationPriority
   search?: string
@@ -173,7 +180,7 @@ function encodeInboxCursor(state: InboxCursorState): string {
 // ---------------------------------------------------------------------------
 
 /** One branch's fetch result, as the pure merge needs it. */
-export interface InboxBranchFetch {
+export interface InboxBranchFetch extends Pick<FieldPage, 'fieldKeys' | 'movedIds'> {
   /** Rows already in the branch's own native sort order, length 0..limit+1. */
   items: InboxItemDTO[]
   /** Whether the branch itself has more rows beyond what it fetched. */
@@ -420,6 +427,7 @@ export async function loadLinkedCustomerTicketSummaries(
       title: tickets.title,
       statusName: ticketStatuses.name,
       statusCategory: ticketStatuses.category,
+      ticketTypeId: tickets.ticketTypeId,
     })
     .from(ticketConversations)
     .innerJoin(tickets, eq(tickets.id, ticketConversations.ticketId))
@@ -440,6 +448,7 @@ export async function loadLinkedCustomerTicketSummaries(
       title: row.title,
       statusName: row.statusName,
       statusCategory: row.statusCategory,
+      ticketTypeId: row.ticketTypeId,
     })
   }
   return map
@@ -448,7 +457,7 @@ export async function loadLinkedCustomerTicketSummaries(
 /** Whether the list runs in mention-time order: the Mentions view under its
  *  'recent' sort (both branches then order by the latest mention). */
 function mentionOrdered(filter: InboxListFilter, sort: InboxSort): boolean {
-  return !!filter.mentionedPrincipalId && sort === 'recent'
+  return !filter.fieldOrder && !!filter.mentionedPrincipalId && sort === 'recent'
 }
 
 /** The mention order's cursor for one branch: its id and mention time, both
@@ -478,10 +487,27 @@ async function fetchConversationBranch(
         ? filter.assignee
         : undefined
 
+  // A pair is already a customer ticket. Type alone in a ticket list must
+  // still show the conversation when the teammate cannot open its ticket.
+  const { ticketStage, ticketStatusCategory } = filter
+  const ticketType =
+    filter.linkedPairsOnly && filter.ticketType === 'customer' ? undefined : filter.ticketType
+  const pairedRules =
+    ticketType || ticketStage || ticketStatusCategory
+      ? { ticketType, ticketStage, ticketStatusCategory }
+      : undefined
   const page = await listConversationsForAgent(
     {
+      fieldOrder: filter.fieldOrder,
+      fieldCursor: filter.cursor,
       status: facetToConversationStatus(filter.facet),
       priority: filter.priority,
+      tagIds: filter.tagIds,
+      source: filter.source,
+      waitingOnly: filter.waitingOnly,
+      attributeFilters: filter.attributeFilters,
+      ticketFieldCondition: filter.ticketFieldCondition,
+      today: filter.today,
       assignedAgentPrincipalId,
       unassignedOnly: filter.assignee === 'unassigned',
       teamId: filter.teamId,
@@ -491,7 +517,7 @@ async function fetchConversationBranch(
       // Convergence alias semantics: the Tickets-section scopes list a linked
       // pair as its ONE item — this branch's conversation row (the ticket
       // branch's exclusion keeps the pair off a second row).
-      hasLinkedCustomerTicket: filter.linkedPairsOnly || undefined,
+      hasLinkedCustomerTicket: pairedRules ?? filter.linkedPairsOnly,
       mentionedPrincipalId: filter.mentionedPrincipalId,
       mentionOrder: mentionOrdered(filter, sort),
       afterMention: mentionOrdered(filter, sort)
@@ -516,6 +542,7 @@ async function fetchConversationBranch(
   const items: InboxItemDTO[] = page.conversations.map((conversation) => ({
     kind: 'conversation',
     conversation,
+    ...(page.sortFields && { sortField: page.sortFields[conversation.id] }),
     linkedTicket: linkedTickets.get(conversation.id) ?? null,
     searchSnippet: snippets?.get(conversation.id) ?? null,
   }))
@@ -524,6 +551,8 @@ async function fetchConversationBranch(
     hasMore: page.hasMore,
     cursor,
     cursorMentionedAt,
+    fieldKeys: page.fieldKeys,
+    movedIds: page.movedIds,
     mentionedAt: page.mentionedAtMicros,
   }
 }
@@ -540,13 +569,25 @@ async function fetchTicketBranch(
   const { ticketUnreadMapForAgent } =
     await import('@/lib/server/domains/tickets/ticket-unread.service')
 
+  const category = facetToTicketStatusCategory(filter.facet)
+  if (category && filter.ticketStatusCategory && category !== filter.ticketStatusCategory) {
+    return EMPTY_BRANCH(cursor)
+  }
   const page = await listTickets(
     {
+      fieldOrder: filter.fieldOrder,
+      fieldCursor: filter.cursor,
       type: filter.ticketType,
       ticketTypeId: filter.ticketTypeId,
-      statusCategory: facetToTicketStatusCategory(filter.facet),
+      statusCategory: filter.ticketStatusCategory ?? category,
       stage: filter.ticketStage,
       priority: filter.priority,
+      tagIds: filter.tagIds,
+      source: filter.source,
+      waitingOnly: filter.waitingOnly,
+      attributeFilters: filter.attributeFilters,
+      ticketFieldCondition: filter.ticketFieldCondition,
+      today: filter.today,
       assignee: filter.assignee,
       teamId: filter.teamId,
       companyId: filter.companyId,
@@ -573,6 +614,7 @@ async function fetchTicketBranch(
   const items: InboxItemDTO[] = page.tickets.map((ticket) => ({
     kind: 'ticket',
     ticket,
+    ...(page.sortFields && { sortField: page.sortFields[ticket.id] }),
     unreadCount: unreadMap.get(ticket.id) ?? 0,
   }))
   return {
@@ -580,6 +622,8 @@ async function fetchTicketBranch(
     hasMore: page.hasMore,
     cursor,
     cursorMentionedAt,
+    fieldKeys: page.fieldKeys,
+    movedIds: page.movedIds,
     mentionedAt: page.mentionedAtMicros,
   }
 }
@@ -640,14 +684,22 @@ export async function listInboxItems(
   filter: InboxListFilter
 ): Promise<InboxListPage> {
   const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
-  const sort = resolveInboxSort(filter.sort, filter.search)
-  const cursorState = decodeInboxCursor(filter.cursor)
+  const today = await viewToday(filter)
+  const fieldOrder = await resolveFieldOrder(filter.fieldSort, today)
+  const sort = fieldOrder ? 'recent' : resolveInboxSort(filter.sort, filter.search)
+  const cursorState = fieldOrder ? EMPTY_CURSOR : decodeInboxCursor(filter.cursor)
 
   const wantConversations = !filter.kinds || filter.kinds.includes('conversation')
   const wantTickets = !filter.kinds || filter.kinds.includes('ticket')
   const runConversationBranch = wantConversations && canViewConversations(actor)
   const runTicketBranch = wantTickets && canViewTickets(actor)
 
+  const ticketFieldCondition =
+    filter.ticketTypeId &&
+    filter.ticketFieldFilters?.some((f) => f.ticketTypeId !== filter.ticketTypeId)
+      ? sql`false`
+      : await resolveTicketFieldCondition(filter, today)
+  filter = { ...filter, today, ticketFieldCondition, fieldOrder }
   const [conversationBranch, ticketBranch] = await Promise.all([
     runConversationBranch
       ? fetchConversationBranch(actor, filter, sort, limit, cursorState.c, cursorState.cm)
@@ -657,6 +709,20 @@ export async function listInboxItems(
       : Promise.resolve(EMPTY_BRANCH(cursorState.t, cursorState.tm)),
   ])
 
+  if (fieldOrder) {
+    const keys = { ...conversationBranch.fieldKeys, ...ticketBranch.fieldKeys }
+    // Stable sort preserves SQL id order and puts conversations first on ties.
+    const rows = [...conversationBranch.items, ...ticketBranch.items].sort((a, b) =>
+      compareFieldKeys(keys[itemId(a)], keys[itemId(b)], fieldOrder)
+    )
+    const items = rows.slice(0, limit)
+    const more = rows.length > limit || conversationBranch.hasMore || ticketBranch.hasMore
+    const moved = [...(conversationBranch.movedIds ?? []), ...(ticketBranch.movedIds ?? [])]
+    return {
+      items,
+      cursor: more ? fieldCursor(fieldOrder, items.map(itemId), keys, moved) : null,
+    }
+  }
   return mergeInboxBranches({
     conversation: conversationBranch,
     ticket: ticketBranch,

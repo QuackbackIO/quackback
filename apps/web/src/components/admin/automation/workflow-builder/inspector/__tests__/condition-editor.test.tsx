@@ -22,6 +22,14 @@ import type { GraphCondition } from '../../../workflow-graph'
 
 const ATTRIBUTES = [
   {
+    id: 'attr_due',
+    key: 'due',
+    label: 'Due date',
+    fieldType: 'date',
+    archivedAt: null,
+    options: null,
+  },
+  {
     id: 'attr_plan',
     key: 'plan',
     label: 'Plan',
@@ -87,7 +95,7 @@ vi.mock('@/lib/client/queries/inbox', () => ({
 }))
 vi.mock('@/lib/client/queries/conversation-attributes', () => ({
   conversationAttributeQueries: {
-    live: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => ATTRIBUTES }),
+    registry: () => ({ queryKey: ['test', 'attributes'], queryFn: async () => ATTRIBUTES }),
   },
 }))
 
@@ -131,8 +139,10 @@ function StatefulEditor({ initial }: { initial: GraphCondition }) {
   return <ConditionEditor subject="Continue when" condition={condition} onChange={setCondition} />
 }
 
-function renderEditor(condition: GraphCondition = {}) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderEditor(
+  condition: GraphCondition = {},
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+) {
   return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
@@ -192,6 +202,55 @@ describe('ConditionEditor — conversation attribute fields', () => {
     expect(within(valueSelect).getByText('Pro')).toBeInTheDocument()
   })
 
+  it('waits for a deliberate choice when selecting the first handoff reason', async () => {
+    renderEditor()
+    fireEvent.click(await screen.findByText('Add rule'))
+    await within(fieldSelect()).findByText('Escalation reason')
+    fireEvent.change(fieldSelect(), {
+      target: { value: 'conversation.attr.assistant_escalation_reason' },
+    })
+    const choice = document.querySelectorAll('select')[2] as HTMLSelectElement
+    expect(choice.value).toBe(within(choice).getByText('None').getAttribute('value'))
+    fireEvent.change(choice, { target: { value: 'system_error' } })
+    expect(choice.value).toBe('system_error')
+    expect(within(choice).getByText('AI agent hit an error')).toHaveAttribute('value', choice.value)
+  })
+
+  it('keeps the last known handoff choices if refreshing the registry fails', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnMount: false } },
+    })
+    const queryKey = ['test', 'attributes']
+    queryClient.setQueryData(queryKey, ATTRIBUTES)
+    await expect(
+      queryClient.fetchQuery({
+        queryKey,
+        queryFn: async () => {
+          throw new Error('Offline')
+        },
+      })
+    ).rejects.toThrow('Offline')
+
+    renderEditor(
+      { field: 'conversation.attr.assistant_escalation_reason', op: 'eq', value: 'system_error' },
+      queryClient
+    )
+    expect(queryClient.getQueryState(queryKey)?.status).toBe('error')
+    expect(screen.getByText('Escalation reason')).toBeInTheDocument()
+    expect(document.querySelectorAll('select')[2]).toHaveValue('system_error')
+  })
+
+  it('keeps an older handoff comparison editable before the dropdown exists', async () => {
+    renderEditor({
+      field: 'conversation.attr.assistant_escalation_reason',
+      op: 'contains',
+      value: 'old note',
+    })
+    await within(fieldSelect()).findByText('Escalation reason')
+    expect(operatorSelect().value).toBe('contains')
+    expect(screen.getByPlaceholderText('Value')).toHaveValue('old note')
+  })
+
   it('degrades an unresolved attribute key to a labeled row with a raw value input', async () => {
     renderEditor({ field: 'conversation.attr.retired_key', op: 'eq', value: 'anything' })
 
@@ -243,7 +302,7 @@ describe('ConditionEditor — ticket.type field', () => {
     expect(within(fieldSelect()).getByText('Ticket type')).toBeInTheDocument()
   })
 
-  it('offers a live ticket-type picker for the value, customer-category types only', async () => {
+  it('offers a live ticket-type picker for the value, with internal types', async () => {
     renderEditor({ field: 'ticket.type', op: 'eq', value: 'ticket_type_bug' })
 
     const opLabels = within(operatorSelect())
@@ -254,13 +313,22 @@ describe('ConditionEditor — ticket.type field', () => {
     const valueSelect = document.querySelectorAll('select')[2] as HTMLSelectElement
     await within(valueSelect).findByText('🐞 Bug')
     expect(valueSelect.value).toBe('ticket_type_bug')
-    // A back-office type can never be the ticket paired with a conversation,
-    // so it is not offered.
-    expect(within(valueSelect).queryByText('Internal task')).not.toBeInTheDocument()
+    // A workflow also runs on a back-office ticket with no conversation.
+    expect(within(valueSelect).getByText('Internal task')).toBeInTheDocument()
   })
 
   it('hides the value input for is_empty ("no ticket type")', async () => {
     renderEditor({ field: 'ticket.type', op: 'is_empty' })
     expect(document.querySelectorAll('select, input')).toHaveLength(2)
   })
+})
+
+it('edits a date condition without converting the offset to a fixed day', async () => {
+  renderEditor({ field: 'conversation.attr.due', op: 'after', value: -4 })
+  await within(fieldSelect()).findByText('Due date')
+  expect(screen.getByRole('spinbutton')).toHaveValue(4)
+  expect(document.querySelectorAll('select')[2].value).toBe('past')
+  fireEvent.change(operatorSelect(), { target: { value: 'on' } })
+  fireEvent.change(document.querySelectorAll('select')[2], { target: { value: 'fixed' } })
+  expect(document.querySelector('input[type="date"]')).toBeInTheDocument()
 })

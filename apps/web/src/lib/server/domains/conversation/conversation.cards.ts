@@ -8,6 +8,7 @@
  * post — never broadcast to the visitor.
  */
 import { and, db, conversations, conversationMessages, eq } from '@/lib/server/db'
+import { messageCreatedAt } from '@/lib/server/messages/message-time'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import type {
   ConversationId,
@@ -22,7 +23,7 @@ import type { Actor } from '@/lib/server/policy/types'
 import { canActAsAgent } from '@/lib/server/policy/conversation'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { toMessageDTO, resolveAuthor, enrichMessageForAgent } from './conversation.query'
-import { publishAgentConversationEvent } from '@/lib/server/realtime/conversation-channels'
+import { publishInternalMessage } from './conversation.pair'
 import type { ConversationAuthorInput, SendAgentMessageResult } from './conversation.types'
 
 export interface CardAgentCtx {
@@ -98,8 +99,7 @@ export async function shareTicket(
 /**
  * Agent-only nudge: suggest the SUPPORT TEAM track a RESOLVED conversation as a
  * feedback post. Persisted as an INTERNAL note (isInternal=true) carrying the
- * suggestion under metadata.postSuggestion, and broadcast on the inbox channel
- * ONLY (publishAgentConversationEvent) — so it NEVER reaches the visitor and never bumps
+ * suggestion under metadata.postSuggestion. Only teammates see it, and it never bumps
  * the visitor-facing last-message preview. Rejected unless the conversation is
  * resolved (closed); a team member confirms the suggestion with one click.
  */
@@ -119,7 +119,7 @@ export async function suggestPost(
       .select()
       .from(conversations)
       .where(and(eq(conversations.id, input.conversationId), conversationFilter(ctx.agentActor)))
-      .limit(1)
+      .for('no key update')
     if (!existing) {
       throw new NotFoundError('CONVERSATION_NOT_FOUND', 'Conversation not found')
     }
@@ -134,6 +134,7 @@ export async function suggestPost(
     const [inserted] = await tx
       .insert(conversationMessages)
       .values({
+        createdAt: messageCreatedAt,
         conversationId: input.conversationId,
         principalId: ctx.agent.principalId,
         senderType: 'agent',
@@ -156,15 +157,10 @@ export async function suggestPost(
   // Build the agent DTO through the shared enrichment so the agent-only field set
   // lives in exactly one place. The suggestion is threaded in-memory (it's the
   // same payload we just persisted — no re-read); a fresh note has no
-  // reactions/flags. Inbox channel ONLY — the visitor's conversation channel
-  // never receives it.
+  // reactions/flags.
   const base = toMessageDTO(message, await resolveAuthor(ctx.agent))
   const messageDTO = await enrichMessageForAgent(base, ctx.agent.principalId, postSuggestion)
-  publishAgentConversationEvent({
-    kind: 'message',
-    conversationId: input.conversationId,
-    message: messageDTO,
-  })
+  await publishInternalMessage(input.conversationId, messageDTO)
 
   return { messageId: message.id }
 }
