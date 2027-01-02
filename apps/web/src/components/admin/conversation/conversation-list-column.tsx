@@ -40,6 +40,7 @@ import {
 } from '@/components/admin/conversation/conversation-list-toolbar'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
+import { MOMENT_WITH_ZONE, useLocalDateFormatter } from '@/components/ui/local-date'
 
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -655,6 +656,7 @@ function assigneeColumn(c: ConversationDTO, intl: IntlShape) {
 
 function SortedValue({ field }: { field: SortField }) {
   const intl = useOptionalIntl()
+  const formatDate = useLocalDateFormatter()
   const value =
     field.type === 'date'
       ? intl.formatDate(String(field.value) + 'T00:00:00Z', {
@@ -662,14 +664,21 @@ function SortedValue({ field }: { field: SortField }) {
           month: 'short',
           day: 'numeric',
         })
-      : ticketAnswerLabel(intl, field.value)
+      : field.type === 'date_time'
+        ? formatDate(String(field.value), {
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          })
+        : ticketAnswerLabel(intl, field.value)
   return (
     <span
       className={cn(
         'max-w-28 truncate text-xs',
         field.overdue ? 'text-destructive' : 'text-muted-foreground'
       )}
-      title={value}
+      title={field.type === 'date_time' ? formatDate(String(field.value), MOMENT_WITH_ZONE) : value}
     >
       <span className="sr-only">{field.label} </span>
       {value}

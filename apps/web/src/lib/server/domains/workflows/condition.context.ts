@@ -42,10 +42,13 @@ import {
   ticketConversations,
 } from '@/lib/server/db'
 import type { ConversationId, PrincipalId, TicketId } from '@quackback/ids'
+import type { SQLWrapper } from 'drizzle-orm'
 import { listTagsForConversation } from '@/lib/server/domains/conversation/conversation-tag.service'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import { attributeKeys, sharedValues } from '@/lib/server/domains/tickets/pair-attributes'
+import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
+import { savedMoment } from '@/lib/shared/moment'
 import { workspaceDay } from '@/lib/shared/office-hours'
 import { isWithinOfficeHours } from '@/lib/shared/office-hours'
 import { parseUserAttributes } from '@/lib/server/domains/users/user.attributes'
@@ -171,6 +174,31 @@ async function resolveTicketContext(
   return row ? { typeId: row.ticketTypeId } : null
 }
 
+const dateFields = (values: SQLWrapper) =>
+  sql<Record<string, string>>`(
+    SELECT coalesce(jsonb_object_agg(key, field_type), '{}') FROM ${conversationAttributeDefinitions}
+    WHERE field_type IN ('date', 'date_time') AND ${values} ? key
+  )`
+
+/** The date attributes on this row, and the day each moment falls on. */
+function dateDays(
+  fields: Record<string, string>,
+  values: Record<string, unknown> | null,
+  zone: string
+) {
+  const momentDays: Record<string, string> = {}
+  for (const [key, type] of Object.entries(fields)) {
+    if (type !== 'date_time') continue
+    const moment = savedMoment(readAttributeValue(values?.[key])?.v)
+    if (moment) momentDays[key] = workspaceDay(zone, new Date(moment))
+  }
+  return {
+    // A date and time field with a value that is no moment has no day.
+    dateAttributeKeys: Object.keys(fields).filter((k) => fields[k] === 'date' || momentDays[k]),
+    momentDays,
+  }
+}
+
 /**
  * The snapshot of a ticket that has no conversation. Its own facts fill the
  * fields a conversation shares with a ticket; the rest are missing, so every
@@ -187,10 +215,7 @@ export async function resolveTicketConditionContext(
       requesterPrincipalId: tickets.requesterPrincipalId,
       ticketTypeId: tickets.ticketTypeId,
       customAttributes: tickets.customAttributes,
-      dateAttributeKeys: sql<string[]>`ARRAY(
-        SELECT key FROM ${conversationAttributeDefinitions}
-        WHERE field_type = 'date' AND ${tickets.customAttributes} ? key
-      )`,
+      dateFields: dateFields(tickets.customAttributes),
       assignedTeamId: tickets.assigneeTeamId,
       assignedAgentPrincipalId: tickets.assigneePrincipalId,
     })
@@ -227,7 +252,7 @@ export async function resolveTicketConditionContext(
     ticket: { typeId: ticket.ticketTypeId },
     officeHours: isWithinOfficeHours(schedule, at),
     today: workspaceDay(schedule.timezone, at),
-    dateAttributeKeys: ticket.dateAttributeKeys,
+    ...dateDays(ticket.dateFields, ticket.customAttributes, schedule.timezone),
     csatRating: null,
     blockAnswer: null,
     assistantOutcome: null,
@@ -289,10 +314,7 @@ export async function resolveConditionContext(
       csatRating: conversations.csatRating,
       visitorPrincipalId: conversations.visitorPrincipalId,
       customAttributes: conversations.customAttributes,
-      dateAttributeKeys: sql<string[]>`ARRAY(
-        SELECT key FROM ${conversationAttributeDefinitions}
-        WHERE field_type = 'date' AND ${conversations.customAttributes} ? key
-      )`,
+      dateFields: dateFields(conversations.customAttributes),
       assignedTeamId: conversations.assignedTeamId,
       assignedAgentPrincipalId: conversations.assignedAgentPrincipalId,
       spamReason: conversations.spamReason,
@@ -349,7 +371,7 @@ export async function resolveConditionContext(
     ticket,
     officeHours,
     today: workspaceDay(officeHoursSchedule.timezone, at),
-    dateAttributeKeys: conv.dateAttributeKeys,
+    ...dateDays(conv.dateFields, conv.customAttributes, officeHoursSchedule.timezone),
     csatRating: conv.csatRating ?? null,
     blockAnswer: opts.blockAnswer ?? null,
     assistantOutcome: opts.assistantOutcome ?? null,

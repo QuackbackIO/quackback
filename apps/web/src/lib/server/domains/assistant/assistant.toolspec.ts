@@ -880,7 +880,7 @@ export const setAttributeTool = toolDefinition({
     value: z
       .union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string())])
       .describe(
-        'The value to store. Use an array of option ids for a multi_select attribute, null to clear the attribute, otherwise the single value.'
+        'The value to store. Use an array of option ids for a multi_select attribute, null to clear the attribute, otherwise the single value. A date_time value needs its UTC offset, like 2026-03-14T15:00+01:00.'
       ),
   }),
   outputSchema: withGateEnvelope(setAttributeOutputSchema),

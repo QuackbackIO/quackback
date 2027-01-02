@@ -24,14 +24,15 @@ import { notTestPrincipal, notTestTicket } from '@/lib/server/test-data'
 import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { attributeDay, dateTarget, MAX_DATE_OFFSET } from '@/lib/shared/conversation/date-rules'
 import { ValidationError } from '@/lib/shared/errors'
-import { workspaceDay, zonedWallClockToUtc } from '@/lib/shared/office-hours'
+import { savedMoment } from '@/lib/shared/moment'
+import { shiftDays, workspaceDay, zonedWallClockToUtc } from '@/lib/shared/office-hours'
 import { fieldTicketType } from '@/lib/shared/workflows/fields'
 import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
 import { pendingPairValue } from '../tickets/pair-attributes'
 import { triggerSettingsSchema } from './workflow.schemas'
 
 // A reminder may run late, after an outage or in a long queue, but only on its
-// own day: from 09:00 to midnight.
+// own day: from 09:00 to midnight. A date and time gets as long.
 export const DATE_GRACE_MS = 15 * 60 * 60_000
 // Even a move from the earliest "before" to the latest "after" cannot reuse a receipt.
 const RECEIPT_SECONDS = (2 * MAX_DATE_OFFSET + 3) * 86400
@@ -46,25 +47,31 @@ export function dateRule(settings: Workflow['triggerSettings']) {
 }
 type Rule = NonNullable<ReturnType<typeof dateRule>>
 
-async function activeDate(tx: Transaction, { typeId, key }: Rule) {
+type DateType = 'date' | 'date_time'
+const dateType = (type: string): DateType | undefined =>
+  type === 'date' || type === 'date_time' ? type : undefined
+
+/** The date a stored value holds: a day, or one moment. */
+const readDate = (type: DateType, value: unknown) =>
+  type === 'date' ? attributeDay(value) : savedMoment(value)
+
+/** The field's type while it can start a workflow. */
+export async function activeDate(tx: Transaction, { typeId, key }: Rule) {
   if (typeId) {
     const [type] = await tx
       .select()
       .from(ticketTypes)
       .where(eq(ticketTypes.id, typeId))
       .for('share')
-    return (
-      type &&
-      !type.deletedAt &&
-      type.fields.some((f) => f.key === key && f.type === 'date' && !f.archivedAt)
-    )
+    const field = !type?.deletedAt && type?.fields.find((f) => f.key === key && !f.archivedAt)
+    return field ? dateType(field.type) : undefined
   }
   const [def] = await tx
     .select()
     .from(conversationAttributeDefinitions)
     .where(eq(conversationAttributeDefinitions.key, key))
     .for('share')
-  return def && !def.archivedAt && def.fieldType === 'date'
+  return def && !def.archivedAt ? dateType(def.fieldType) : undefined
 }
 
 // When this server first looked at dates on tickets with no conversation. An
@@ -96,10 +103,18 @@ export function nine(day: string, zone: string) {
   return zonedWallClockToUtc(year, month, date, 9, 0, zone).getTime()
 }
 
+/** When a reminder for this day or moment is due. A day starts at 09:00. */
+export function dueAt(date: string, offset: number, zone: string) {
+  return date.includes('T')
+    ? Date.parse(shiftDays(date, offset, zone))
+    : nine(dateTarget('on', offset, date)!, zone)
+}
+
 interface Reminder {
   /** Null for a ticket with no conversation. */
   conversationId: ConversationId | null
   ticketId?: TicketId
+  /** The field's day, or its moment on a date and time field. */
   day: string
   zone: string
   revision: number
@@ -107,8 +122,14 @@ interface Reminder {
 
 // Form answers are bare strings. Only a change to this answer counts
 // as setting it inside the window. Ticket updates also include replies.
-async function answeredDate(tx: Transaction, ticket: Ticket, key: string, day: string) {
-  if (attributeDay(ticket.customAttributes[key]) !== day) return
+async function answeredDate(
+  tx: Transaction,
+  ticket: Ticket,
+  key: string,
+  day: string,
+  type: DateType
+) {
+  if (readDate(type, ticket.customAttributes[key]) !== day) return
   const [edit] = await tx
     .select({
       at: ticketActivity.createdAt,
@@ -131,9 +152,15 @@ async function answeredDate(tx: Transaction, ticket: Ticket, key: string, day: s
   }
 }
 
-function sharedDate(value: unknown, day: string, createdAt: Date, ticketId?: TicketId) {
+function sharedDate(
+  value: unknown,
+  day: string,
+  type: DateType,
+  createdAt: Date,
+  ticketId?: TicketId
+) {
   const read = readAttributeValue(value)
-  if (!read || attributeDay(read.v) !== day) return
+  if (!read || readDate(type, read.v) !== day) return
   return {
     ticketId,
     at: read.at ? Date.parse(read.at) : createdAt.getTime(),
@@ -151,9 +178,13 @@ async function currentTicketDate(tx: Transaction, id: TicketId, day: string, rul
   if (!row) return
   const { ticket, category } = row
   if (ticket.resolvedAt || category === 'closed') return 'closed'
-  if (!(await activeDate(tx, rule))) return
-  if (!rule.typeId) return sharedDate(ticket.customAttributes[rule.key], day, ticket.createdAt, id)
-  return ticket.ticketTypeId === rule.typeId ? answeredDate(tx, ticket, rule.key, day) : undefined
+  const type = await activeDate(tx, rule)
+  if (!type) return
+  if (!rule.typeId)
+    return sharedDate(ticket.customAttributes[rule.key], day, type, ticket.createdAt, id)
+  return ticket.ticketTypeId === rule.typeId
+    ? answeredDate(tx, ticket, rule.key, day, type)
+    : undefined
 }
 
 async function currentDate(tx: Transaction, reminder: Reminder, rule: Rule) {
@@ -186,15 +217,16 @@ async function currentDate(tx: Transaction, reminder: Reminder, rule: Rule) {
   const ticket = pair?.ticket
   if (ticket && (!pair.real || ticket.deletedAt || ticket.type !== 'customer')) return
   if (ticket?.resolvedAt || pair?.category === 'closed') return 'closed'
-  if (!(await activeDate(tx, rule))) return
+  const type = await activeDate(tx, rule)
+  if (!type) return
   const { key, typeId } = rule
   if (typeId) {
     if (!ticket || ticket.id !== ticketId || ticket.ticketTypeId !== typeId) return
-    return answeredDate(tx, ticket, key, reminder.day)
+    return answeredDate(tx, ticket, key, reminder.day, type)
   }
   const pending = ticket && (await pendingPairValue(tx, conversationId, key))
   const value = pending ?? chat.customAttributes[key]
-  return sharedDate(value, reminder.day, chat.createdAt, ticket?.id)
+  return sharedDate(value, reminder.day, type, chat.createdAt, ticket?.id)
 }
 
 // Called inside the start transaction, after locking the workflow and
@@ -215,9 +247,10 @@ export async function claimDate(tx: Transaction, workflow: Workflow, reminder: R
     return false
   const now = new Date()
   const since = conversationId ? null : await kvGet<number>(TICKETS_SINCE, { executor: tx })
-  const target = nine(dateTarget('on', rule.offset, day)!, zone)
+  const target = dueAt(day, rule.offset, zone)
+  const today = day.includes('T') ? now.toISOString() : workspaceDay(zone, now)
   const lateWrite = current.at > target
-  if (lateWrite && (rule.offset >= 0 || day < workspaceDay(zone, now))) return false
+  if (lateWrite && (rule.offset >= 0 || day < today)) return false
   const due = lateWrite ? current.at : target
   if (since !== null && due < since) return false
   if (due < revision || due > now.getTime() || due < now.getTime() - DATE_GRACE_MS) return false

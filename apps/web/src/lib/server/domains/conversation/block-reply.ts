@@ -18,6 +18,7 @@ import type {
   WorkflowBlockPayload,
 } from '@/lib/server/db'
 import { writtenDay } from '@/lib/shared/conversation/date-rules'
+import { writtenMoment } from '@/lib/shared/moment'
 import { CSAT_FACES } from '@/lib/server/db'
 
 /** The client-supplied structured answer, validated by sendMessageSchema's
@@ -86,6 +87,13 @@ function collectAnswer(
   if (block.fieldType === 'date') {
     const day = writtenDay(content)
     return day ? { content: day, value: day } : null
+  }
+  if (block.fieldType === 'date_time') {
+    const moment = writtenMoment(content)
+    // Email and notifications show this text to people in any time zone.
+    return moment
+      ? { content: `${moment.slice(0, 10)} ${moment.slice(11, 16)} UTC`, value: moment }
+      : null
   }
   return { content, value: content }
 }

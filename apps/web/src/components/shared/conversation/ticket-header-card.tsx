@@ -23,6 +23,8 @@ import { readAttributeValue } from '@/lib/shared/conversation/attribute-values'
 import { StageChip, StageTracker } from '@/components/shared/ticket-stage'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { cn } from '@/lib/shared/utils'
+import { MOMENT_WITH_ZONE } from '@/components/ui/local-date'
+import { savedMoment } from '@/lib/shared/moment'
 import { formatCalendarDate } from '@/lib/shared/utils/date'
 import { ticketIntakeFormQuery } from '@/lib/client/queries/visitor-ticket-form'
 import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
@@ -56,6 +58,8 @@ export function formatIntakeValue(
       formatCalendarDate(v, { year: 'numeric', month: 'short', day: 'numeric' }, intl.locale) ?? v
     )
   }
+  if (field.type === 'date_time' && savedMoment(v))
+    return intl.formatDate(String(v), MOMENT_WITH_ZONE)
   return ticketOptionName(field, String(v))
 }
 

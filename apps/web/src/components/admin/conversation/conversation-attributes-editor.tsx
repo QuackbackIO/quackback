@@ -32,6 +32,9 @@ import { useSetTicketFieldValue } from '@/lib/client/mutations/inbox'
 import { ticketOptionName, type TicketFormField } from '@/lib/shared/tickets'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
+import { MOMENT_WITH_ZONE, useHydrated, useLocalDateFormatter } from '@/components/ui/local-date'
+import { localMinutes, localMoment, savedMoment } from '@/lib/shared/moment'
+import { cn } from '@/lib/shared/utils'
 import { Switch } from '@/components/ui/switch'
 import {
   Select,
@@ -72,11 +75,13 @@ function InlineValueInput({
   type,
   label,
   value,
+  title,
   onCommit,
 }: {
-  type: 'text' | 'long_text' | 'number' | 'date'
+  type: 'text' | 'long_text' | 'number' | 'date' | 'datetime-local'
   label: string
   value: string
+  title?: string
   onCommit: (next: string) => void
 }) {
   const [draft, setDraft] = useState(value)
@@ -95,9 +100,13 @@ function InlineValueInput({
       setDraft(value)
       return
     }
-    if (draft === value) return
-    settled.current = draft
-    onCommit(draft)
+    // The clocks skip some times. Show the one that is saved instead.
+    const next = type === 'datetime-local' ? localMinutes(localMoment(draft)) : draft
+    if (draft && !next) return setDraft(value)
+    setDraft(next)
+    if (next === value) return
+    settled.current = next
+    onCommit(next)
   }
   if (type === 'long_text') {
     return (
@@ -117,6 +126,8 @@ function InlineValueInput({
     <Input
       aria-label={label}
       type={type}
+      title={title}
+      max={type === 'datetime-local' ? '9999-12-31T23:59' : undefined}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -124,7 +135,7 @@ function InlineValueInput({
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         if (e.key === 'Escape') setDraft(value)
       }}
-      className="h-7 w-36 text-end text-sm"
+      className={cn('h-7 text-end', type === 'datetime-local' ? 'w-44 text-xs' : 'w-36 text-sm')}
     />
   )
 }
@@ -142,6 +153,8 @@ function AttributeEditor({
   onSet: (value: string | number | boolean | string[] | null) => void
 }) {
   const intl = useOptionalIntl()
+  const formatDate = useLocalDateFormatter()
+  const hydrated = useHydrated()
   const value = readAttributeValue(raw)?.v
   switch (definition.fieldType) {
     case 'text':
@@ -172,6 +185,17 @@ function AttributeEditor({
           label={definition.label}
           value={attributeDay(value) ?? ''}
           onCommit={(next) => onSet(next === '' ? null : next)}
+        />
+      )
+    case 'date_time':
+      return (
+        <InlineValueInput
+          type="datetime-local"
+          label={definition.label}
+          // The server cannot know the viewer's clock.
+          value={hydrated ? localMinutes(value) : ''}
+          title={formatDate(savedMoment(value), MOMENT_WITH_ZONE) || undefined}
+          onCommit={(next) => onSet(localMoment(next))}
         />
       )
     case 'select': {

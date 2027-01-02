@@ -21,6 +21,8 @@ import {
 } from '../../workflow-graph'
 import { buildStepNodeData } from '../step-content'
 import { ActionEditor } from '../inspector/action-editor'
+// Loaded on demand by the editor. Load it here, so a busy machine cannot time out.
+import '@/components/ui/date-time-input'
 import { initialSample, runSample, sampleContext } from '../sample'
 
 const typeId = createId('ticket_type')
@@ -49,6 +51,7 @@ vi.mock('../entities', () => ({
         form: { type: 'select', options: ['New'], optionAliases: { Old: 'New' } },
       },
       { ...due, id: field, name: 'Request / Day' },
+      { ...due, id: 'workspace.call', name: 'Call', fieldType: 'date_time' },
       { ...due, id: 'workspace.notes', name: 'Notes', fieldType: 'text' },
     ],
   }),
@@ -60,7 +63,7 @@ function Editor({ initial }: { initial: GraphAction }) {
   const [action, change] = useState(initial)
   return (
     <IntlProvider locale="en">
-      <ActionEditor action={action} onChange={change} />
+      <ActionEditor action={action} onChange={change} officeTimezone="Asia/Tokyo" />
       <output>{JSON.stringify(action)}</output>
     </IntlProvider>
   )
@@ -271,4 +274,26 @@ it('edits a notification and validates the message and audience', async () => {
   expect(actionSummary(englishIntl, edited, { members: new Map([[person, 'Alex']]) })).toContain(
     'Alex'
   )
+})
+
+it('sets a date and time days from now at 09:00 in the office hours zone', async () => {
+  const user = userEvent.setup()
+  render(
+    <Editor
+      initial={{ type: 'set_field', field: 'workspace.call', value: { kind: 'fixed', value: '' } }}
+    />
+  )
+  await vi.waitFor(() =>
+    expect(document.querySelector('input[type="datetime-local"]')).not.toBeNull()
+  )
+  fireEvent.change(document.querySelector('input[type="datetime-local"]')!, {
+    target: { value: '2026-01-02T15:00' },
+  })
+  expect(screen.getByRole('status')).toHaveTextContent(new Date('2026-01-02T15:00').toISOString())
+  expect(screen.queryByText(/09:00/)).toBeNull()
+  await user.click(screen.getByRole('combobox', { name: 'Value' }))
+  // A day has no time to copy.
+  expect(screen.queryByRole('option', { name: 'Copy from field' })).toBeNull()
+  await user.click(await screen.findByRole('option', { name: 'days from now' }))
+  expect(screen.getByText('09:00 · Asia/Tokyo')).toBeInTheDocument()
 })

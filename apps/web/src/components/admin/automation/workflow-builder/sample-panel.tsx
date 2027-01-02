@@ -30,7 +30,7 @@ import {
 } from '../workflow-graph'
 import { routingMessages as R } from './routing-messages'
 import { editorMessages as M } from './editor-messages'
-import { useEntityLabels } from './entities'
+import { useEntityLabels, useWorkflowEntities } from './entities'
 import { WORKFLOW_SKIPS } from '../workflow-messages'
 import { CARD_MESSAGES, missingAssignment } from './step-content'
 import { describeSplit } from './paths'
@@ -277,6 +277,7 @@ export function SamplePanel({
   const intl = useIntl()
   const t = intl.formatMessage
   const labels = useEntityLabels()
+  const { attributes } = useWorkflowEntities()
   const [sample, setSample] = useState(() =>
     initialSample(tree, b.triggerSettings, target, b.triggerType, b.recipients, b.officeTimezone)
   )
@@ -300,7 +301,9 @@ export function SamplePanel({
           ...sample,
           'conversation.inbound_address': address?.address ?? '',
         },
-        b.officeTimezone
+        b.officeTimezone,
+        new Date(),
+        attributes.filter((a) => a.fieldType === 'date_time').map((a) => a.key)
       ),
       b.stepIssues,
       target,

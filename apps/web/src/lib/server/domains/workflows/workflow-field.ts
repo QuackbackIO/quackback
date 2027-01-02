@@ -32,7 +32,9 @@ import {
 } from '../tickets/pair-attributes'
 import { setTicketFieldValue } from '../tickets/ticket-field.service'
 import { publishTicketUpdated } from '../tickets/ticket-intake.service'
+import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
 import type { SubjectContext, WorkflowAction } from './action.executor'
+import { nine } from './workflow-date'
 import { setFieldSchema } from './workflow.schemas'
 
 type Action = Extract<WorkflowAction, { type: 'set_field' }>
@@ -132,8 +134,13 @@ export async function setWorkflowField(action: Action, ctx: SubjectContext) {
         answer = null
         break
       case 'days':
-        if (target.fieldType !== 'date') invalid()
+        if (target.fieldType !== 'date' && target.fieldType !== 'date_time') invalid()
         answer = dateTarget('on', value.days, today) ?? invalid()
+        // The same hour as a reminder on a date.
+        if (target.fieldType === 'date_time') {
+          const { timezone } = await getOfficeHoursSchedule(tx)
+          answer = new Date(nine(answer as string, timezone)).toISOString()
+        }
         break
       case 'fixed':
         answer = value.value

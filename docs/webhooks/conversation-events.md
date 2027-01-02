@@ -80,7 +80,8 @@ access. Customers and the widget never receive this event.
 
 Each edit produces one entry under `workspace.<key>` or `ticket_type.<key>`.
 Ignore unfamiliar entries so other ticket properties can be added later.
-Dates are calendar days (`YYYY-MM-DD`). Options carry their name at the time of
+Dates are calendar days (`YYYY-MM-DD`). A `date_time` is one moment in UTC
+(`2026-01-02T15:00:00.000Z`). Options carry their name at the time of
 the edit and an ID when available. Multiple choices are an array. Clearing sets
 `to` to `null`. The source of an edit is `teammate`, `api`, `customer`, `ai` or
 `workflow`. The principal ID can be null. Workflow actions include `workflowId`.

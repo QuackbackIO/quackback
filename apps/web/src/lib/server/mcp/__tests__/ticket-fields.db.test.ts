@@ -252,3 +252,34 @@ it('create_ticket saves fieldValues with the ticket or refuses both', async () =
   expect((await create({ severity: 'Low' })).isError).toBe(false)
   expect((await saved())[0]!.customAttributes).toEqual({ severity: 'Low' })
 })
+
+it('reads, sets and creates a date and time', async () => {
+  const fields = [
+    {
+      key: 'call',
+      label: 'Call',
+      type: 'date_time' as const,
+      required: false,
+      visibleToCustomer: false,
+      order: 0,
+    },
+  ]
+  await testDb.update(ticketTypes).set({ fields }).where(eq(ticketTypes.id, typeId))
+  const set = (value: unknown) =>
+    call('set_ticket_field', { ticketId, kind: 'field', key: 'call', value })
+  const refused = await set('2027-02-01T09:00')
+  expect(refused.isError).toBe(true)
+  expect(refused.text).toMatch(/time zone/)
+  expect((await set('2027-02-01T09:00+01:00')).isError).toBe(false)
+  const { body } = await call('get_ticket', { ticketId })
+  expect(body.ticket.fields).toContainEqual(
+    expect.objectContaining({ key: 'call', type: 'date_time', value: '2027-02-01T08:00:00.000Z' })
+  )
+  await call('create_ticket', {
+    title: 'Timed',
+    ticketTypeId: typeId,
+    fieldValues: { call: '2027-02-01T09:00Z' },
+  })
+  const [row] = await testDb.select().from(tickets).where(eq(tickets.title, 'Timed'))
+  expect(row!.customAttributes).toEqual({ call: '2027-02-01T09:00:00.000Z' })
+})

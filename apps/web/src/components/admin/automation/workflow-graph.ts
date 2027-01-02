@@ -315,7 +315,13 @@ export const LET_ASSISTANT_ESCALATED_KEY = 'escalated'
 /** Attribute field types collect_data supports (a subset of the full
  *  registry — mirrors workflow.schemas.ts's collect_data.fieldType enum;
  *  multi_select/checkbox have no collect_data equivalent in the v1 runtime). */
-export const COLLECT_FIELD_TYPES: readonly CollectFieldType[] = ['text', 'number', 'select', 'date']
+export const COLLECT_FIELD_TYPES: readonly CollectFieldType[] = [
+  'text',
+  'number',
+  'select',
+  'date',
+  'date_time',
+]
 
 /**
  * Mirrors condition.evaluator's ATTRIBUTE_FIELD_PREFIX. The type-only import
@@ -729,7 +735,8 @@ export const ALL_OPERATORS = Object.keys(OPERATOR_LABELS) as ConditionOperator[]
 // ---------------------------------------------------------------------------
 
 /** Mirrors conversation_attribute_definitions.field_type. */
-export type AttributeFieldType = 'text' | 'number' | 'select' | 'multi_select' | 'checkbox' | 'date'
+export type AttributeFieldType =
+  'text' | 'number' | 'select' | 'multi_select' | 'checkbox' | 'date' | 'date_time'
 
 export interface AttributeFieldDef {
   key: string
@@ -752,6 +759,7 @@ export const ATTRIBUTE_OPERATORS_BY_TYPE: Record<AttributeFieldType, readonly Co
     multi_select: ['includes_any', 'excludes_all', 'is_set', 'is_empty'],
     checkbox: ['eq'],
     date: ['is_set', 'is_empty', ...DATE_OPERATORS],
+    date_time: ['is_set', 'is_empty', ...DATE_OPERATORS],
   }
 
 const ATTRIBUTE_VALUE_KIND: Record<AttributeFieldType, ConditionValueKind> = {
@@ -761,6 +769,7 @@ const ATTRIBUTE_VALUE_KIND: Record<AttributeFieldType, ConditionValueKind> = {
   multi_select: 'list',
   checkbox: 'boolean',
   date: 'text',
+  date_time: 'text',
 }
 
 /** True for `conversation.attr.<key>` (with a non-empty key). */
@@ -1318,10 +1327,19 @@ export const DATE_TIMING = {
   before: { id: 'admin.automation.graph.trigger.before', defaultMessage: 'Before' },
   on: { id: 'admin.automation.graph.trigger.onDay', defaultMessage: 'On the day' },
   after: { id: 'admin.automation.graph.trigger.after', defaultMessage: 'After' },
+  at: { id: 'admin.automation.graph.trigger.atTime', defaultMessage: 'At the time' },
 }
 
 export function dateTiming(offset: number) {
   return offset < 0 ? 'before' : offset > 0 ? 'after' : 'on'
+}
+
+/** Whether a field holds one moment, so that a reminder needs no hour of its own. */
+export function isTimedField(
+  fields: readonly { id: string; fieldType: string }[],
+  id: unknown
+): boolean {
+  return fields.some((f) => f.id === id && f.fieldType === 'date_time')
 }
 
 /** A stored trigger type's label in the page language; an unknown one shows as stored. */
@@ -1329,7 +1347,8 @@ export function triggerText(
   intl: IntlShape,
   triggerType: string,
   settings?: Record<string, unknown>,
-  fields?: ReadonlyMap<string, string>
+  fields?: ReadonlyMap<string, string>,
+  timed = false
 ): string {
   const message = (AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
     triggerType
@@ -1337,7 +1356,7 @@ export function triggerText(
   const label = message ? intl.formatMessage(message) : triggerType
   if (settings && triggerType === 'date.reached' && typeof settings.dateField === 'string') {
     const offset = typeof settings.dateDays === 'number' ? settings.dateDays : 0
-    const timing = intl.formatMessage(DATE_TIMING[dateTiming(offset)])
+    const timing = intl.formatMessage(DATE_TIMING[timed && !offset ? 'at' : dateTiming(offset)])
     const parts = [label, fields?.get(settings.dateField), timing]
     if (offset)
       parts.push(

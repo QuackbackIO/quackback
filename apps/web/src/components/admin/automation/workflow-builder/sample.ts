@@ -22,6 +22,7 @@ import {
   type TreeStep,
   type WorkflowTree,
 } from '../workflow-graph'
+import { writtenMoment } from '@/lib/shared/moment'
 import { fieldTicketTypes } from '@/lib/shared/workflows/fields'
 import { ticketSkip, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
 import { missingAssignment } from './step-content'
@@ -186,7 +187,8 @@ export function sampleContext(
   triggerType: string,
   values: Example,
   timezone = 'UTC',
-  at = new Date()
+  at = new Date(),
+  moments: readonly string[] = []
 ): ConditionContext {
   const attrs = (prefix: string) =>
     Object.fromEntries(
@@ -231,6 +233,13 @@ export function sampleContext(
       ticketNewValue: values['ticket.new_value'] || null,
     }),
     today: workspaceDay(timezone, at),
+    // As in a live run, a value that is no moment has no day.
+    momentDays: Object.fromEntries(
+      moments.map((key) => {
+        const moment = writtenMoment(values[`conversation.attr.${key}`])
+        return [key, moment ? workspaceDay(timezone, new Date(moment)) : '']
+      })
+    ),
     officeHours: values.office_hours !== 'false',
     csatRating: values['csat.rating'] ? Number(values['csat.rating']) : null,
     message: carriesMessage

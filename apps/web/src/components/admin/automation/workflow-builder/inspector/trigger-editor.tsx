@@ -33,6 +33,7 @@ import { ACTION_EDITOR_MESSAGES as A, TRIGGER_EDITOR_MESSAGES as T } from './mes
 import {
   DATE_TIMING,
   dateTiming,
+  isTimedField,
   DEFAULT_BREACH_LEAD_MINUTES,
   DEFAULT_INACTIVITY_MINUTES,
   CONDITION_OPTION_MESSAGES,
@@ -91,6 +92,7 @@ export function TriggerEditor({
   const { ticketFields } = useWorkflowEntities()
   const [emptyDays, setEmptyDays] = useState(false)
   const offset = typeof triggerSettings.dateDays === 'number' ? triggerSettings.dateDays : 0
+  const timed = isTimedField(ticketFields, triggerSettings.dateField)
   const setOffset = (dateDays: number) => {
     setEmptyDays(false)
     onChangeTriggerSettings({ ...triggerSettings, dateDays })
@@ -326,7 +328,9 @@ export function TriggerEditor({
           <>
             <Field label={t(A.field)}>
               <EntitySelect
-                items={ticketFields.filter((field) => field.fieldType === 'date')}
+                items={ticketFields.filter(
+                  (field) => field.fieldType === 'date' || field.fieldType === 'date_time'
+                )}
                 value={
                   typeof triggerSettings.dateField === 'string' ? triggerSettings.dateField : ''
                 }
@@ -372,14 +376,17 @@ export function TriggerEditor({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="before">{t(DATE_TIMING.before)}</SelectItem>
-                    <SelectItem value="on">{t(DATE_TIMING.on)}</SelectItem>
+                    <SelectItem value="on">{t(timed ? DATE_TIMING.at : DATE_TIMING.on)}</SelectItem>
                     <SelectItem value="after">{t(DATE_TIMING.after)}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <span className="text-xs text-muted-foreground">
-                09:00 · {officeTimezone ?? DEFAULT_OFFICE_HOURS_SCHEDULE.timezone}
-              </span>
+              {(!timed || offset !== 0) && (
+                <span className="text-xs text-muted-foreground">
+                  {!timed && '09:00 · '}
+                  {officeTimezone ?? DEFAULT_OFFICE_HOURS_SCHEDULE.timezone}
+                </span>
+              )}
             </Field>
           </>
         )}

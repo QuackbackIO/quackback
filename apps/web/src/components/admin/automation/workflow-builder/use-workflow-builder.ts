@@ -11,7 +11,7 @@ import { toastError } from '@/lib/client/error-notice'
 import { isRevisionConflict } from '@/lib/client/autosave'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { useUpdateWorkflow, useSetWorkflowStatus } from '@/lib/client/mutations/workflows'
-import { useEntityLabels } from './entities'
+import { useEntityLabels, useWorkflowEntities } from './entities'
 import type { BuilderSelection } from './types'
 import { BUILDER_TOAST_MESSAGES as TOAST } from './builder-messages'
 import {
@@ -35,6 +35,7 @@ import {
   sanitizeInactivityMinutes,
   sanitizeSendWindow,
   treeToGraph,
+  isTimedField,
   triggerText,
   updateStepById,
   type ActionType,
@@ -157,6 +158,7 @@ function sameGraph(a: GraphDraft, b: GraphDraft) {
 export function useWorkflowBuilder(workflow: WorkflowDTO) {
   const intl = useIntl()
   const labels = useEntityLabels()
+  const { ticketFields } = useWorkflowEntities()
   const updateMutation = useUpdateWorkflow()
   const statusMutation = useSetWorkflowStatus()
   const [initial] = useState(() => loadDraft(workflow))
@@ -266,7 +268,13 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
     clearSelection()
   }
 
-  const triggerLabelText = triggerText(intl, triggerType, triggerSettings, labels.ticketFields)
+  const triggerLabelText = triggerText(
+    intl,
+    triggerType,
+    triggerSettings,
+    labels.ticketFields,
+    isTimedField(ticketFields, triggerSettings.dateField)
+  )
   const audience = triggerSettings.audience as GraphCondition | undefined
   const needsMail = useMemo(
     () => referencesRecipient(audience) || (!!tree && needsRecipients(tree.steps)),

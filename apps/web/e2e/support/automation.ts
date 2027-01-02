@@ -461,7 +461,7 @@ export function attrChain(
 export async function createAttributeDefinition(opts: {
   key: string
   label: string
-  fieldType: 'text' | 'number' | 'select' | 'date'
+  fieldType: 'text' | 'number' | 'select' | 'date' | 'date_time'
   options?: Array<{ id: string; label: string }>
 }): Promise<string> {
   const sql = supportDb()

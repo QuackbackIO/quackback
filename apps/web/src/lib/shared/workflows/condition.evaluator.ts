@@ -106,6 +106,8 @@ export interface ConditionContext {
   officeHours?: boolean | null
   today?: string
   dateAttributeKeys?: string[]
+  /** The office hours day of each date and time attribute, by key. */
+  momentDays?: Record<string, string>
   /** The conversation's last CSAT rating (1-5), or null. */
   csatRating?: number | null
   /** The customer's structured reply, threaded in ONLY when resuming a run
@@ -429,7 +431,7 @@ export function evaluateCondition(cond: WorkflowCondition, ctx: ConditionContext
       if (!cond.field.startsWith(ATTRIBUTE_FIELD_PREFIX)) return false
       const key = cond.field.slice(ATTRIBUTE_FIELD_PREFIX.length)
       if (ctx.dateAttributeKeys && !ctx.dateAttributeKeys.includes(key)) return false
-      const day = attributeDay(resolveField(cond.field, ctx))
+      const day = ctx.momentDays?.[key] ?? attributeDay(resolveField(cond.field, ctx))
       const target = dateTarget(cond.op, cond.value, ctx.today)
       if (!day || !target) return false
       switch (cond.op) {

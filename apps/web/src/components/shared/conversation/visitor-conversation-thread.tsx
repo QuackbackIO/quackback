@@ -94,7 +94,8 @@ import type { BlockReplyMetadata } from '@/lib/shared/db-types'
 import { useVisitorSurfaceRpc } from '@/lib/client/visitor-surface-rpc'
 import { getWidgetCapabilitiesFn } from '@/lib/server/functions/widget-capabilities'
 import { TicketHeaderCard } from './ticket-header-card'
-import { useLocalDateFormatter } from '@/components/ui/local-date'
+import { MOMENT_WITH_ZONE, useLocalDateFormatter } from '@/components/ui/local-date'
+import { savedMoment } from '@/lib/shared/moment'
 import type { RequesterTicketDTO } from '@/lib/server/domains/tickets'
 
 /** A message's time of day, e.g. "3:04 PM". */
@@ -1347,7 +1348,12 @@ export function VisitorConversationThread({
             side={isVisitor ? 'self' : 'peer'}
             authorName={isVisitor ? undefined : (m.author?.displayName ?? teamName ?? undefined)}
             isAssistant={m.isAssistant}
-            content={m.content}
+            content={
+              // An answer with a time reads on the visitor's own clock.
+              m.blockReply?.kind === 'collect' && savedMoment(m.blockReply.value)
+                ? formatDate(savedMoment(m.blockReply.value), MOMENT_WITH_ZONE)
+                : m.content
+            }
             contentJson={m.contentJson}
             viaEmail={m.viaEmail}
             attachments={m.attachments}

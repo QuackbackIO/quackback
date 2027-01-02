@@ -17,6 +17,12 @@ import {
   formatLabel,
   ticketAnswerLabel,
 } from '@/components/admin/conversation/inbox-labels'
+import {
+  MOMENT_WITH_ZONE,
+  useLocalDateFormatter,
+  type LocalDateFormatter,
+} from '@/components/ui/local-date'
+import { savedMoment } from '@/lib/shared/moment'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { ViaApiBadge } from '@/components/admin/conversation/via-api-badge'
@@ -58,9 +64,15 @@ interface RowContent {
 }
 
 /** Human-readable label + detail lines for one activity row. */
-function rowContent(intl: IntlShape, item: TicketActivityItem): RowContent | null {
+function rowContent(
+  intl: IntlShape,
+  formatDate: LocalDateFormatter,
+  item: TicketActivityItem
+): RowContent | null {
   const actor = actorLabel(intl, item.actorName)
   const m = item.metadata
+  const answer = (value: unknown) =>
+    formatDate(savedMoment(value), MOMENT_WITH_ZONE) || ticketAnswerLabel(intl, value)
 
   switch (item.type) {
     case 'ticket.created':
@@ -148,7 +160,7 @@ function rowContent(intl: IntlShape, item: TicketActivityItem): RowContent | nul
       return {
         icon: ArrowsRightLeftIcon,
         label: `${actor} · ${str(m.label) ?? str(m.key)}`,
-        details: [fromTo(intl, ticketAnswerLabel(intl, m.from), ticketAnswerLabel(intl, m.to))],
+        details: [fromTo(intl, answer(m.from), answer(m.to))],
       }
     case 'priority.changed':
       return {
@@ -211,6 +223,7 @@ export function TicketActivityTimeline({
   enabled?: boolean
 }) {
   const intl = useIntl()
+  const formatDate = useLocalDateFormatter()
   const { data, isLoading } = useQuery({
     ...activityQueries.forTicket(ticketId),
     enabled,
@@ -247,7 +260,7 @@ export function TicketActivityTimeline({
   return (
     <div className="space-y-2.5">
       {activities.map((activity) => {
-        const content = rowContent(intl, activity)
+        const content = rowContent(intl, formatDate, activity)
         if (!content) return null
         const Icon = content.icon
         return (

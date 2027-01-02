@@ -314,7 +314,7 @@ export type BlockSendSpec =
       kind: 'collect'
       body: TiptapContent
       attributeKey: string
-      fieldType: 'text' | 'number' | 'select' | 'date'
+      fieldType: 'text' | 'number' | 'select' | 'date' | 'date_time'
       options?: WorkflowBlockAttributeOption[]
       required: boolean
     }

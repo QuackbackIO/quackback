@@ -81,6 +81,19 @@ describe('validateTicketIntakeValues', () => {
     expect(validateTicketIntakeValues(form, { when: '2028-02-29' }).ok).toBe(true)
   })
 
+  it('saves a date and time in UTC and refuses one with no zone', () => {
+    const form = [field({ key: 'call', type: 'date_time', required: true })]
+    expect(validateTicketIntakeValues(form, { call: '2026-07-18T10:30+02:00' })).toEqual({
+      ok: true,
+      values: { call: '2026-07-18T08:30:00.000Z' },
+    })
+    for (const call of ['2026-07-18T10:30', '2026-07-18', '2026-02-31T10:30Z', 5, true, '', null])
+      expect(validateTicketIntakeValues(form, { call })).toMatchObject({
+        ok: false,
+        errors: [{ key: 'call' }],
+      })
+  })
+
   it('rejects trailing junk after an ISO date prefix', () => {
     const form = [field({ key: 'when', type: 'date' })]
     expect(validateTicketIntakeValues(form, { when: '2026-07-18junk' }).ok).toBe(false)

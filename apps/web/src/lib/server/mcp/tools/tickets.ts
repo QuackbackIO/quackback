@@ -342,7 +342,7 @@ Example: set_ticket_field({ ticketId: "ticket_01abc...", kind: "field", key: "se
       kind: z.enum(['field', 'attribute']).describe("The field's kind in ticket.fields"),
       key: z.string().min(1).max(64).describe("The field's key"),
       value: attributeValueSchema.describe(
-        'New value: an option id for a select, a list of them for a multi_select, YYYY-MM-DD for a date, null to clear'
+        'New value: an option id for a select, a list of them for a multi_select, YYYY-MM-DD for a date, YYYY-MM-DDTHH:mm with Z or an offset such as +02:00 for a date_time, null to clear'
       ),
     },
     annotations: WRITE,

@@ -1,5 +1,6 @@
 import { isValidTypeId, toUuid, type TicketTypeId } from '@quackback/ids'
 import type { SQL } from 'drizzle-orm'
+import type { ViewDay } from './view-filters'
 import {
   and,
   conversationAttributeDefinitions,
@@ -14,6 +15,7 @@ import {
 import { getOfficeHoursSchedule } from '@/lib/server/domains/settings/settings.office-hours'
 import { ATTRIBUTE_SOURCES } from '@/lib/shared/conversation/attribute-values'
 import { ATTRIBUTE_DAY_PATTERN } from '@/lib/shared/conversation/date-rules'
+import { MOMENT_PATTERN } from '@/lib/shared/moment'
 import { workspaceDay } from '@/lib/shared/office-hours'
 import { parseFieldSort, type SortField } from '@/lib/shared/conversation/field-sort'
 import { ticketOptionName } from '@/lib/shared/tickets'
@@ -28,7 +30,7 @@ export interface FieldOrder {
   ticketTypeId?: TicketTypeId
   labels: string[]
   ranks: Record<string, number>
-  today?: string
+  now?: string
 }
 
 export interface FieldPage {
@@ -39,14 +41,19 @@ export interface FieldPage {
 
 export async function resolveFieldOrder(
   sort?: string,
-  today?: string
+  today?: ViewDay
 ): Promise<FieldOrder | undefined> {
   const parsed = parseFieldSort(sort)
   if (!sort || !parsed) return
   const { key, direction } = parsed
   const base = { sort, key, descending: direction === 'desc' }
-  const day = async () =>
-    today ?? workspaceDay((await getOfficeHoursSchedule()).timezone, new Date())
+  // What a value must be before to be overdue: this day, or this moment.
+  const now = async (type: SortField['type']) =>
+    type === 'date'
+      ? (today?.day ?? workspaceDay((await getOfficeHoursSchedule()).timezone, new Date()))
+      : type === 'date_time'
+        ? new Date().toISOString()
+        : undefined
   if (parsed.ticketTypeId) {
     const ticketTypeId = parsed.ticketTypeId as TicketTypeId
     const [type] = await db
@@ -69,7 +76,7 @@ export async function resolveFieldOrder(
       type: field.type,
       labels,
       ranks,
-      today: field.type === 'date' ? await day() : undefined,
+      now: await now(field.type),
     }
   }
   const [def] = await db
@@ -89,7 +96,7 @@ export async function resolveFieldOrder(
     type: def.fieldType,
     labels: options.map((o) => o.label),
     ranks: Object.fromEntries(options.map((o, i) => [o.id, i])),
-    today: def.fieldType === 'date' ? await day() : undefined,
+    now: await now(def.fieldType),
   }
 }
 
@@ -118,6 +125,8 @@ function fieldKey(order: FieldOrder, value: SQL) {
   switch (order.type) {
     case 'date':
       return sql`substring(${text} from ${ATTRIBUTE_DAY_PATTERN.source})`
+    case 'date_time':
+      return sql`substring(${text} from ${MOMENT_PATTERN})`
     case 'number':
       return sql`case when jsonb_typeof(${value})='number' then ${text}::numeric end`.mapWith(
         Number
@@ -276,7 +285,7 @@ export function fieldPage<T extends { fieldKey?: unknown; fieldText?: unknown }>
       label,
       type,
       value,
-      ...(order.today && { overdue: String(value) < order.today }),
+      ...(order.now && { overdue: String(value) < order.now }),
     }
   }
   return { sortFields, fieldKeys }

@@ -200,6 +200,19 @@ describe.skipIf(!fixture.available)('setConversationAttribute (real DB, rolled b
     }
   )
 
+  it('stores a moment in UTC and refuses a time with no zone', async () => {
+    await createConversationAttribute({ key: 'call', label: 'Call', fieldType: 'date_time' })
+    const conversationId = await seedConversation()
+    const set = (value: string) =>
+      setConversationAttribute({ conversationId }, 'call', value, 'teammate')
+    await set('2024-02-29T23:45:00-08:00')
+    await expect(set('2024-02-29T23:45')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    await expect(set('2024-02-29')).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    expect((await conversationAttributes(conversationId)).call).toMatchObject({
+      v: '2024-03-01T07:45:00.000Z',
+    })
+  })
+
   it('validates values against the definition type', async () => {
     await createConversationAttribute({ key: 'seats', label: 'Seats', fieldType: 'number' })
     await createConversationAttribute({ key: 'vip', label: 'VIP', fieldType: 'checkbox' })

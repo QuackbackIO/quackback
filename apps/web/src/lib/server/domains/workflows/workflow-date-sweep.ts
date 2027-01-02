@@ -15,14 +15,17 @@ import { kvGet, kvSet } from '@/lib/server/kv/pg-kv'
 import { logger } from '@/lib/server/logger'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { attributeDay, dateTarget } from '@/lib/shared/conversation/date-rules'
-import { workspaceDay } from '@/lib/shared/office-hours'
+import { savedMoment } from '@/lib/shared/moment'
+import { shiftDays, workspaceDay } from '@/lib/shared/office-hours'
 import { getOfficeHoursSchedule } from '../settings/settings.office-hours'
 import { dispatchWorkflowTrigger } from './dispatcher'
 import {
+  activeDate,
   approvalKey,
   claimDate,
   DATE_GRACE_MS,
   dateRule,
+  dueAt,
   nine,
   startTicketDates,
 } from './workflow-date'
@@ -30,6 +33,7 @@ import {
 const WORKFLOWS = 4
 const PAGE = 50_000
 const BATCH = 100
+const CLOCK_CHANGE_MS = 2 * 60 * 60_000
 const CURSOR = 'workflow:date:cursor'
 const log = logger.child({ component: 'workflow-date' })
 
@@ -59,10 +63,13 @@ async function scan(
   if (!rule || (await kvGet(approvalKey(workflow.id))) !== workflow.triggerSettings.dateField)
     return
   const { key, typeId, offset } = rule
+  const type = await db.transaction((tx) => activeDate(tx, rule))
+  if (!type) return
+  const timed = type === 'date_time'
   const today = workspaceDay(zone, now)
   const at = nine(today, zone)
   const morning = at <= now.getTime() && at >= now.getTime() - DATE_GRACE_MS
-  if (!morning && offset >= 0) return
+  if (!timed && !morning && offset >= 0) return
   const scheduled = dateTarget('on', -offset, today)!
   const first = offset < 0 ? today : scheduled
   const last = offset < 0 && at > now.getTime() ? dateTarget('on', -1, scheduled)! : scheduled
@@ -73,8 +80,14 @@ async function scan(
   const recent = typeId
     ? sql`updated_at >= ${since}::timestamptz`
     : sql`coalesce(custom_attributes->${key}::text->>'at' >= ${since},created_at >= ${since}::timestamptz)`
-  const matches =
-    offset >= 0
+  // The clocks may change between a moment and its reminder. Read a little
+  // wide here, and let the exact time decide below.
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const from = iso(Date.parse(shiftDays(since, -offset, zone)) - CLOCK_CHANGE_MS)
+  const until = iso(Date.parse(shiftDays(iso(now.getTime()), -offset, zone)) + CLOCK_CHANGE_MS)
+  const matches = timed
+    ? sql`(day between ${from} and ${until} or (recent and day between ${iso(now.getTime())} and ${until}))`
+    : offset >= 0
       ? sql`day = ${scheduled}`
       : sql`(day between ${first} and ${last} and (recent or (${morning} and day = ${scheduled})))`
   const due = onTickets
@@ -84,11 +97,12 @@ async function scan(
     : matches
   const cursor = CURSOR + ':' + workflow.id + (onTickets ? ':tickets' : '')
   const after = await kvGet<string>(cursor)
+  const width = timed ? 24 : 10
   const day = typeId
-    ? sql`case when ticket_type_id=${toUuid(typeId)}::uuid and deleted_at is null then left(custom_attributes->>${key},10) end`
+    ? sql`case when ticket_type_id=${toUuid(typeId)}::uuid and deleted_at is null then left(custom_attributes->>${key},${width}) end`
     : onTickets
-      ? sql`case when deleted_at is null then left(custom_attributes->${key}::text->>'v',10) end`
-      : sql`left(coalesce(custom_attributes->${key}::text->>'v',custom_attributes->>${key}),10)`
+      ? sql`case when deleted_at is null then left(custom_attributes->${key}::text->>'v',${width}) end`
+      : sql`left(coalesce(custom_attributes->${key}::text->>'v',custom_attributes->>${key}),${width})`
   // Limit before filtering JSON, even when no dates match. The last row
   // carries the resume position for a sparse page.
   const result = await db.execute(sql`
@@ -102,7 +116,12 @@ async function scan(
   const rows = getExecuteRows<Candidate>(result)
   const page = rows.slice(0, BATCH)
   for (const row of page) {
-    if (!row.day || !attributeDay(row.day) || row.day < first || row.day > last) continue
+    if (!row.day) continue
+    if (timed) {
+      if (!savedMoment(row.day)) continue
+      const due = dueAt(row.day, offset, zone)
+      if (due > now.getTime() || (offset >= 0 && due < now.getTime() - DATE_GRACE_MS)) continue
+    } else if (!attributeDay(row.day) || row.day < first || row.day > last) continue
     const ticketId = typeId || onTickets ? fromUuid('ticket', row.id) : undefined
     const conversationId = ticketId
       ? ((

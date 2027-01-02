@@ -5,6 +5,7 @@
  * editor and the workflow canvas so both author the same JSON the domain
  * writer validates. Emits null for "no value" (the writer treats it as unset).
  */
+import { lazy, Suspense } from 'react'
 import { attributeDay } from '@/lib/shared/conversation/date-rules'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
@@ -25,6 +26,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/shared/utils'
+
+const DateTimeInput = lazy(() => import('@/components/ui/date-time-input'))
 
 const NONE = '__none__'
 
@@ -90,6 +93,17 @@ export function AttributeValueInput({
           onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
           className={cn('h-8 text-sm', className)}
         />
+      )
+    case 'date_time':
+      return (
+        <Suspense fallback={<div className={cn('h-8', className)} />}>
+          <DateTimeInput
+            aria-label={label}
+            value={value}
+            onChange={(moment) => onChange(moment || null)}
+            className={cn('h-8', className)}
+          />
+        </Suspense>
       )
     case 'select': {
       const options = definition.options ?? []

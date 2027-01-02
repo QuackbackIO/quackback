@@ -66,6 +66,10 @@ const WORDS = defineMessages({
     defaultMessage: 'Checkbox',
   },
   typeDate: { id: 'admin.settings.dataFields.scalar.typeDate', defaultMessage: 'Date' },
+  typeDateTime: {
+    id: 'admin.settings.dataFields.conversation.typeDateTime',
+    defaultMessage: 'Date and time',
+  },
   sourceAgent: {
     id: 'admin.settings.dataFields.conversation.sourceAgent',
     defaultMessage: 'Agent',
@@ -96,6 +100,7 @@ const FIELD_TYPES = [
   { value: 'multi_select', label: WORDS.typeMultiSelect },
   { value: 'checkbox', label: WORDS.typeCheckbox },
   { value: 'date', label: WORDS.typeDate },
+  { value: 'date_time', label: WORDS.typeDateTime },
 ] as const
 
 type FieldType = (typeof FIELD_TYPES)[number]['value']
