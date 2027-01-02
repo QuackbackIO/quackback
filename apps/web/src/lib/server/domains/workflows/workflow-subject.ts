@@ -39,7 +39,11 @@ export const STATUS_PUBLISH_ACTION_TYPES: readonly string[] = [
 const STATUS_STEP_TYPES: readonly string[] = ['trigger', 'action']
 
 interface GraphLike {
-  nodes: readonly { id: string; type: string; action?: { type: string } }[]
+  nodes: readonly {
+    id: string
+    type: string
+    action?: { type: string; field?: string; value?: unknown }
+  }[]
 }
 
 export interface SubjectRulesInput {
@@ -76,8 +80,24 @@ export function subjectPermissionIssue(
   input: Pick<SubjectRulesInput, 'triggerType' | 'graph'>,
   held: ReadonlySet<PermissionKey> | readonly PermissionKey[]
 ): string | null {
-  if (workflowSubject(input.triggerType) !== 'status') return null
   const has = (key: PermissionKey) => holds(held, key)
+  if (workflowSubject(input.triggerType) !== 'status') {
+    for (const { action } of input.graph.nodes) {
+      if (action?.type !== 'set_field') continue
+      const write = action.field?.startsWith('ticket_type.')
+        ? PERMISSIONS.TICKET_SET_STATUS
+        : PERMISSIONS.CONVERSATION_SET_ATTRIBUTES
+      if (!has(write)) return `Setting this field requires the '${write}' permission.`
+      const value = action.value as { kind: string; field?: string }
+      if (value?.kind !== 'copy') continue
+      // A workflow reads sources across the workspace, including other teams.
+      const read = value.field?.startsWith('ticket_type.')
+        ? PERMISSIONS.TICKET_VIEW_ALL
+        : PERMISSIONS.CONVERSATION_VIEW_ALL
+      if (!has(read)) return `Copying this field requires the '${read}' permission.`
+    }
+    return null
+  }
   if (actionTypes(input.graph).some((t) => STATUS_PUBLISH_ACTION_TYPES.includes(t))) {
     return has(PERMISSIONS.STATUS_PAGE_PUBLISH)
       ? null

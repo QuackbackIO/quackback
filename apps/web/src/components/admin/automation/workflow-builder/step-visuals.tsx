@@ -54,6 +54,7 @@ export const ACTION_ICONS: Record<ActionType, typeof BoltIcon> = {
   close: CheckCircleIcon,
   reopen: ArrowUturnLeftIcon,
   apply_sla: ShieldCheckIcon,
+  set_field: AdjustmentsHorizontalIcon,
   set_attribute: AdjustmentsHorizontalIcon,
   add_note: DocumentTextIcon,
   set_ticket_status: TicketIcon,

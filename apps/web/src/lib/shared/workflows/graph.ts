@@ -268,7 +268,13 @@ export function walkWorkflow(
         break
       case 'action':
         actions.push(
-          node.action.type === 'send_webhook' ? { ...node.action, nodeId: node.id } : node.action
+          // Pin the office-hours day in the saved plan. A new walk after a wait
+          // uses that day's context, while a retry keeps the original day.
+          node.action.type === 'set_field' && node.action.value.kind === 'days'
+            ? { ...node.action, today: ctx.today }
+            : node.action.type === 'send_webhook'
+              ? { ...node.action, nodeId: node.id }
+              : node.action
         )
         nextId = successorId(graph, node.id)
         break

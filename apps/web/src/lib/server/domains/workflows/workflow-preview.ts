@@ -29,10 +29,11 @@
 import type { ConversationId, WorkflowId } from '@quackback/ids'
 import type { WorkflowStatus } from '@/lib/server/db'
 import { NotFoundError } from '@/lib/shared/errors'
+import { resolveCategoryDefaultType } from '../tickets/ticket-type.service'
 import { getWorkflow } from './workflow.service'
 import { resolveConditionContext } from './condition.context'
 import { missingAssignmentIds } from './workflow-assignment'
-import { needsTicket, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
+import { ticketSkip, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
 import { audienceAllows } from './dispatcher.guards'
 import {
   evaluateCondition,
@@ -86,6 +87,8 @@ export interface WorkflowPreviewTraceEntry {
 }
 
 const skipSummaries: Record<WorkflowSkipReason, string> = {
+  'ticket_skipped:wrong_type': 'Different ticket type',
+  'field_skipped:empty': 'Source field is empty',
   'ticket_skipped:no_ticket': 'Skipped: this conversation has no ticket',
   'assignment_skipped:missing_agent': 'Skipped: this teammate is no longer here',
   'assignment_skipped:missing_team': 'Skipped: this team no longer exists',
@@ -133,11 +136,11 @@ const MAX_PREVIEW_STEPS = 500
  *  fresh walk (preview never resumes), same visited-set + step cap
  *  contract graph.ts's walkWorkflow uses to keep a malformed/cyclic graph
  *  from looping forever. */
-function traceWalk(
+async function traceWalk(
   graph: WorkflowGraph,
   ctx: ConditionContext
-): Pick<WorkflowPreviewResult, 'trace' | 'finalStatus'> {
-  let hasTicket = !!ctx.ticket
+): Promise<Pick<WorkflowPreviewResult, 'trace' | 'finalStatus'>> {
+  let ticket = ctx.ticket
   const trace: WorkflowPreviewTraceEntry[] = []
   const visited = new Set<string>()
   let node: WorkflowNode | undefined = graph.nodes.find((n) => n.type === 'trigger')
@@ -191,9 +194,12 @@ function traceWalk(
 
     const next = successorId(graph, node.id)
     const action = node.type === 'action' ? node.action : null
-    const skip =
-      action && !hasTicket && needsTicket(action) ? 'ticket_skipped:no_ticket' : undefined
-    if (action?.type === 'convert_to_ticket') hasTicket = true
+    const skip = action ? ticketSkip(action, ticket) : undefined
+    if (action?.type === 'convert_to_ticket') {
+      ticket ??= {
+        typeId: action.ticketTypeId || (await resolveCategoryDefaultType('customer'))?.id || null,
+      }
+    }
     trace.push({
       nodeId: node.id,
       kind: node.type,
@@ -242,7 +248,7 @@ export async function previewWorkflow(input: {
   const audienceMatched = audienceAllows(workflow, ctx)
 
   const graph = readGraph(workflow.graph)
-  const { trace, finalStatus } = traceWalk(graph, ctx)
+  const { trace, finalStatus } = await traceWalk(graph, ctx)
   const rows = new Map(trace.map((row) => [row.nodeId, row]))
   const path = graph.nodes.filter((node) => rows.has(node.id))
   const missing = new Set(await missingAssignmentIds(path))

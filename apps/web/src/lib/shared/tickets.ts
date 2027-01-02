@@ -117,6 +117,13 @@ export interface TicketFormField {
   optionAliases?: Record<string, string>
 }
 
+export function ticketDefinition(field: TicketFormField) {
+  return {
+    fieldType: field.type === 'long_text' ? 'text' : field.type,
+    options: field.options?.map((label) => ({ id: label, label })) ?? null,
+  } as const
+}
+
 export function ticketOptionName(field: TicketFormField, name: string): string {
   const aliases = field.optionAliases
   if (

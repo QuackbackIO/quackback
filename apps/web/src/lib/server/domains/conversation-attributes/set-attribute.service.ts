@@ -50,6 +50,7 @@ import { dispatchConversationAttributeChanged } from '@/lib/server/events/dispat
 export type SetAttributeTarget = { conversationId: ConversationId } | { ticketId: TicketId }
 
 interface AttributeAction {
+  tx?: Transaction
   principalId: string | null
   workflowId?: string
   cause?: Partial<EventContext>
@@ -429,6 +430,7 @@ async function writeConversationAttribute(
     return classification ? write(classification.tx) : db.transaction(write)
   }
 
+  if (src === 'workflow' && action?.tx) return save(action.tx)
   const result = await db.transaction(save)
   // Workflow writes must never trigger themselves. AI edits keep their
   // existing post-write dispatch and actor lookup.

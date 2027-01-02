@@ -20,6 +20,7 @@
 import { z } from 'zod'
 import {
   DATE_OPERATORS,
+  MAX_DATE_OFFSET,
   isDateOperator,
   validDateTarget,
 } from '@/lib/shared/conversation/date-rules'
@@ -132,6 +133,38 @@ const snoozeActionSchema = z.union([
     .strict(),
 ])
 
+// Keep the new branch lazy. The inbox also imports workflow server functions.
+export const setFieldSchema = z.lazy(() => {
+  const field = z
+    .string()
+    .max(256)
+    .regex(
+      /^(?:workspace\.[^\0]{1,100}|ticket_type\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\.[a-z0-9_]{1,64})$/
+    )
+  const text = z
+    .string()
+    .min(1)
+    .max(4000)
+    .regex(/^(?=[^\0]*$)\s*\S/)
+  return z.strictObject({
+    type: z.literal('set_field'),
+    field,
+    value: z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('fixed'),
+        value: z.union([text, z.number(), z.boolean(), z.array(text.max(100)).min(1).max(100)]),
+      }),
+      z.strictObject({
+        kind: z.literal('days'),
+        days: z.number().int().min(0).max(MAX_DATE_OFFSET),
+      }),
+      z.strictObject({ kind: z.literal('copy'), field }),
+      z.strictObject({ kind: z.literal('clear') }),
+    ]),
+  })
+})
+export type SetFieldAction = z.infer<typeof setFieldSchema>
+
 export const actionSchema = z.union([
   z.object({ type: z.literal('assign_agent'), principalId: z.string().min(1) }),
   z.object({ type: z.literal('assign_team'), teamId: z.string().min(1) }),
@@ -161,6 +194,7 @@ export const actionSchema = z.union([
     // its original behavior.
     target: z.enum(['conversation', 'ticket']).optional(),
   }),
+  setFieldSchema,
   z.object({ type: z.literal('set_attribute'), key: z.string().min(1), value: z.unknown() }),
   // EVENTING-V2 WO-10: outbound webhook delivery is awaited through safeFetch
   // (the SSRF chokepoint); the URL is validated here.

@@ -8,6 +8,11 @@ import {
   seedTicket,
 } from '@/lib/server/__tests__/scope-seed'
 import {
+  conversationAttributeDefinitions,
+  events,
+  tickets,
+  ticketTypes,
+  ticketActivity,
   conversations,
   conversationMessages,
   eq,
@@ -30,8 +35,9 @@ import { DispatchProgress } from '../workflow-dispatch-progress'
 import { runWorkflowWait } from '../workflow-wait-queue'
 import { recoverJobRun } from '../workflow-recovery'
 import { runWorkflow, recoverConversationRun } from '../workflow.engine'
-import { PERMISSIONS } from '@/lib/shared/permissions'
-import { getWorkflowAction } from '../workflow-management'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
+import { createConversationAttribute } from '../../conversation-attributes/conversation-attribute.service'
+import { getWorkflowAction, setWorkflowStatusAction } from '../workflow-management'
 import { previewWorkflow } from '../workflow-preview'
 import { claimedDispatch } from './dispatch-fixture'
 import type { WorkflowAction } from '../action.executor'
@@ -57,7 +63,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   }),
 }))
 vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({
-  getOfficeHoursSchedule: async () => ({ enabled: false, timezone: 'UTC', intervals: [] }),
+  getOfficeHoursSchedule: async () => ({ enabled: false, timezone: zone, intervals: [] }),
 }))
 vi.mock('@/lib/server/domains/settings/settings.assistant', () => ({
   getAssistantRuntimeConfig: async () => ({
@@ -65,10 +71,12 @@ vi.mock('@/lib/server/domains/settings/settings.assistant', () => ({
   }),
 }))
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
+  publishTicketEvent: vi.fn(),
   publishConversationMessage: vi.fn(),
   publishConversationUpdate: vi.fn(),
 }))
 
+let zone = 'UTC'
 let loseCommit: string | null = null
 let afterRotationFailure: (() => Promise<void>) | undefined
 let lost = false
@@ -83,6 +91,7 @@ const fixture = await createDbTestFixture({
 })
 beforeEach(fixture.begin)
 afterEach(async () => {
+  zone = 'UTC'
   loseCommit = null
   lost = false
   afterRotationFailure = undefined
@@ -519,4 +528,305 @@ it('does not claim priority for a removed owner still on the conversation', asyn
     'assignment_skipped:missing_team',
     'completed',
   ])
+})
+
+const typeId = createId('ticket_type')
+const form = (key: string) => `ticket_type.${typeId}.${key}`
+type SetField = Extract<WorkflowAction, { type: 'set_field' }>
+const set = (field: string, value: SetField['value']): SetField => ({
+  type: 'set_field',
+  field,
+  value,
+})
+const copy = (field: string) => ({ kind: 'copy', field }) as const
+const days = { kind: 'days', days: 1 } as const
+
+async function fields(...actions: WorkflowAction[]) {
+  const rule = await setup(...actions)
+  const conversationId = rule.conversation.id
+  const base = { required: false, visibleToCustomer: false, order: 0 }
+  await testDb.insert(ticketTypes).values({
+    id: typeId,
+    name: 'Request',
+    slug: typeId,
+    category: 'customer',
+    fields: [
+      { ...base, key: 'day', label: 'Day', type: 'date' },
+      { ...base, key: 'public', label: 'Public', type: 'text', visibleToCustomer: true },
+      { ...base, key: 'details', label: 'Details', type: 'long_text' },
+      {
+        ...base,
+        key: 'choice',
+        label: 'Choice',
+        type: 'select',
+        options: ['one', 'two'],
+        optionAliases: { old: 'two' },
+      },
+      { ...base, key: 'flag', label: 'Flag', type: 'checkbox' },
+      { ...base, key: 'count', label: 'Count', type: 'number' },
+    ],
+  })
+  await testDb.insert(conversationAttributeDefinitions).values([
+    { key: 'due', label: 'Due', fieldType: 'date' },
+    { key: 'title', label: 'Title', fieldType: 'text' },
+    { key: 'empty', label: 'Empty', fieldType: 'text' },
+    { key: 'past', label: 'Past', fieldType: 'text', archivedAt: new Date() },
+    { key: 'total', label: 'Total', fieldType: 'number' },
+    { key: 'active', label: 'Active', fieldType: 'checkbox' },
+    {
+      key: 'area',
+      label: 'Area',
+      fieldType: 'select',
+      options: [
+        { id: 'two', label: 'Second' },
+        { id: 'other', label: 'Other' },
+      ],
+    },
+  ])
+  await testDb
+    .update(conversations)
+    .set({
+      customAttributes: {
+        title: { v: 'Internal', src: 'teammate' },
+        due: '2024-01-01',
+        area: 'other',
+        active: false,
+      },
+    })
+    .where(eq(conversations.id, conversationId))
+  const { id } = await seedTicket({ requester: rule.conversation.visitorPrincipalId! })
+  await testDb
+    .update(tickets)
+    .set({
+      ticketTypeId: typeId,
+      customAttributes: { day: '2025-01-01', details: 'Kept', choice: 'old', count: 0 },
+    })
+    .where(eq(tickets.id, id))
+  await testDb
+    .insert(ticketConversations)
+    .values({ conversationId, ticketId: id, ticketType: 'customer' })
+  return {
+    ...rule,
+    conversationId,
+    updates: async () =>
+      (await testDb.select().from(events).where(eq(events.entityId, id))).filter(
+        (e) => e.type === 'ticket.updated'
+      ),
+    activity: () => testDb.select().from(ticketActivity).where(eq(ticketActivity.ticketId, id)),
+    ticket: async () =>
+      (await testDb.select().from(tickets).where(eq(tickets.id, id)))[0].customAttributes,
+  }
+}
+
+it.each(['workspace', 'ticket'])('sets, copies and clears a %s field in order', async (target) => {
+  const workspace = target === 'workspace'
+  const field = workspace ? 'workspace.due' : form('day')
+  const rule = await fields(
+    set(field, { kind: 'fixed', value: '2026-01-15' }),
+    set(field, days),
+    set(field, copy(workspace ? form('day') : 'workspace.due')),
+    set(field, { kind: 'clear' }),
+    set(field, { kind: 'clear' })
+  )
+  rule.ctx.today = '2026-12-31'
+  expect((await rule.start())?.state).toBe('done')
+  const events = await rule.updates()
+  const key = workspace ? 'workspace.due' : 'ticket_type.day'
+  expect(events.map((event) => event.payload)).toMatchObject(
+    ['2026-01-15', '2027-01-01', workspace ? '2025-01-01' : '2024-01-01', null].map((to) => ({
+      changedBy: { source: 'workflow', workflowId: rule.workflow.id },
+      changes: { [key]: { to } },
+    }))
+  )
+  const activity = await rule.activity()
+  expect(activity).toHaveLength(workspace ? 0 : 4)
+  for (const entry of activity)
+    expect(entry.metadata).toMatchObject({ workflowId: rule.workflow.id })
+  expect(workspace ? (await rule.chat()).customAttributes : await rule.ticket()).not.toHaveProperty(
+    workspace ? 'due' : 'day'
+  )
+})
+
+it('copies current answers including renamed options, false and zero, and skips an empty source', async () => {
+  const rule = await fields(
+    set('workspace.total', copy(form('count'))),
+    set(form('flag'), copy('workspace.active')),
+    set('workspace.area', copy(form('choice'))),
+    set(form('details'), copy('workspace.title')),
+    set(form('details'), copy('workspace.empty')),
+    set('workspace.title', copy('workspace.empty'))
+  )
+  expect((await rule.start())?.state).toBe('done')
+  expect((await rule.chat()).customAttributes).toMatchObject({
+    total: { v: 0, src: 'workflow' },
+    area: { v: 'two' },
+    title: { v: 'Internal' },
+  })
+  expect(await rule.ticket()).toMatchObject({ flag: false, details: 'Internal' })
+  expect(await rule.updates()).toHaveLength(4)
+  expect(await rule.history()).toContain('field_skipped:empty')
+})
+
+it.each([
+  set(form('public'), copy('workspace.title')),
+  set(form('public'), copy(form('details'))),
+  set(form('details'), copy('workspace.due')),
+  set(form('choice'), copy('workspace.area')),
+  set('workspace.title', days),
+  set('workspace.past', { kind: 'clear' }),
+  set(form('gone'), { kind: 'clear' }),
+  set(form('choice'), { kind: 'fixed', value: 'gone' }),
+  set('workspace.area', { kind: 'fixed', value: 'gone' }),
+])('applies the action failure policy for an invalid field write %#', async (action) => {
+  const rule = await fields(
+    set('workspace.title', { kind: 'fixed', value: 'First' }),
+    action,
+    close
+  )
+  expect((await rule.start())?.state).toBe('interrupted')
+  expect(await rule.history()).toContain('action_failed:set_field')
+  expect(await rule.updates()).toHaveLength(1)
+  expect((await rule.chat()).customAttributes).toMatchObject({ title: { v: 'First' } })
+})
+
+it('records missing and mismatched ticket types for targets and sources without stopping', async () => {
+  const wrong = `ticket_type.${createId('ticket_type')}.day`
+  const actions = [
+    set(wrong, days),
+    set('workspace.due', copy(wrong)),
+    set(form('day'), copy(wrong)),
+    close,
+  ]
+  const missing = await setup(...actions)
+  const mismatch = await fields(...actions)
+  for (const [rule, reason] of [
+    [missing, 'ticket_skipped:no_ticket'],
+    [mismatch, 'ticket_skipped:wrong_type'],
+  ] as const) {
+    expect((await rule.preview()).trace.slice(1, 4).map((step) => step.skipReason)).toEqual([
+      reason,
+      reason,
+      reason,
+    ])
+    expect((await rule.start())?.state).toBe('done')
+    expect(await rule.history()).toEqual(['started', reason, reason, reason, 'completed'])
+    expect((await rule.chat()).status).toBe('closed')
+  }
+  expect(await mismatch.updates()).toHaveLength(0)
+})
+
+it.each([
+  ['America/New_York', '2026-03-08T04:45:00Z', '2026-03-08'],
+  ['America/New_York', '2026-11-01T04:15:00Z', '2026-11-02'],
+  ['Europe/London', '2026-03-29T23:05:00Z', '2026-03-31'],
+])('pins the calendar day in %s at %s before a crash', async (timezone, instant, expected) => {
+  zone = timezone
+  const rule = await fields(set(form('day'), days))
+  const ctx = (await resolveConditionContext(rule.conversationId, { at: new Date(instant) }))!
+  vi.spyOn(checkpoints, 'beginAction').mockRejectedValueOnce(new Error('Worker stopped'))
+  await expect(
+    runWorkflow(rule.workflow, ctx, {
+      conversationId: rule.conversationId,
+      progress: await (await claimedDispatch())(),
+    })
+  ).rejects.toThrow('Worker stopped')
+  vi.restoreAllMocks()
+  const [run] = await testDb
+    .select()
+    .from(workflowRuns)
+    .where(eq(workflowRuns.workflowId, rule.workflow.id))
+  expect((await recoverConversationRun(run, rule.workflow))?.state).toBe('done')
+  expect(await rule.ticket()).toMatchObject({ day: expected })
+  expect(await rule.updates()).toHaveLength(1)
+})
+
+it('commits both field writes with the timer checkpoint even after a lost acknowledgement', async () => {
+  const rule = await fields(set(form('day'), days), set('workspace.due', days), note)
+  const [run] = await testDb
+    .insert(workflowRuns)
+    .values({
+      workflowId: rule.workflow.id,
+      conversationId: rule.conversationId,
+      state: 'waiting',
+      graph: rule.workflow.graph,
+      cursor: {
+        waitKind: 'timer',
+        resumeNodeId: '0',
+        waitSeq: 1,
+        waitSeconds: 60,
+        waitStartedAt: '2020-01-01T00:00:00Z',
+      },
+    })
+    .returning()
+  const job = await claim('workflow-wait', { runId: run.id, waitSeq: 1 })
+  loseCommit = 'field.changed'
+  crashBeforeNote()
+  await expect(runWorkflowWait(job)).rejects.toThrow('Worker stopped')
+  expect(loseCommit).toBeNull()
+  const before = await rule.ticket()
+  expect(before).toMatchObject({ day: expect.any(String) })
+  expect(before).not.toMatchObject({ day: '2025-01-01' })
+  const values = (await rule.chat()).customAttributes
+  expect(values).toMatchObject({ due: { src: 'workflow', v: before.day } })
+  vi.restoreAllMocks()
+  await runWorkflowWait(job)
+  expect((await rule.chat()).customAttributes).toEqual(values)
+  expect(await rule.ticket()).toEqual(before)
+  expect(await rule.updates()).toHaveLength(2)
+  expect(await rule.activity()).toHaveLength(1)
+  expect(await notes(rule.conversationId)).toEqual([note.body])
+})
+
+it('checks both sides of a copy before publishing', async () => {
+  const rule = await fields(set(form('day'), copy('workspace.due')))
+  const publish = (permissions: PermissionKey[]) =>
+    setWorkflowStatusAction(
+      {
+        principal: { id: rule.conversation.assignedAgentPrincipalId! },
+        permissions: [PERMISSIONS.WORKFLOW_MANAGE, ...permissions],
+      },
+      { id: rule.workflow.id, status: 'live' }
+    )
+  await expect(publish([PERMISSIONS.CONVERSATION_VIEW_ALL])).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  })
+  await expect(publish([PERMISSIONS.TICKET_SET_STATUS])).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  })
+  await expect(
+    publish([PERMISSIONS.TICKET_SET_STATUS, PERMISSIONS.CONVERSATION_VIEW_ALL])
+  ).resolves.toMatchObject({ status: 'live' })
+})
+
+it('does not write a field or event if interrupted after the initial manual claim check', async () => {
+  const rule = await fields(set(form('day'), { kind: 'clear' }))
+  const begin = checkpoints.beginAction
+  vi.spyOn(checkpoints, 'beginAction').mockImplementationOnce(async (run, action, tx) => {
+    const owned = await begin(run, action, tx)
+    await checkpoints.settleRunning(run, { state: 'interrupted', endedAt: new Date() })
+    return owned
+  })
+  const run = await runWorkflow(rule.workflow, rule.ctx, {
+    conversationId: rule.conversationId,
+    manual: true,
+  })
+  expect(run?.state).toBe('interrupted')
+  expect(await rule.ticket()).toMatchObject({ day: '2025-01-01' })
+  expect(await rule.updates()).toEqual([])
+  expect(await rule.activity()).toEqual([])
+  expect(await rule.history()).toEqual(['started'])
+})
+
+it('rejects disjoint registry selects even before the source has an answer', async () => {
+  const rule = await setup(set('workspace.second', copy('workspace.first')))
+  for (const key of ['first', 'second']) {
+    await createConversationAttribute({
+      key,
+      label: key,
+      fieldType: 'select',
+      options: [{ label: 'Same' }],
+    })
+  }
+  expect((await rule.start())?.state).toBe('interrupted')
+  expect(await rule.history()).toContain('action_failed:set_field')
 })

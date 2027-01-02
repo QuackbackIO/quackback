@@ -22,7 +22,8 @@ import {
   type TreeStep,
   type WorkflowTree,
 } from '../workflow-graph'
-import { needsTicket, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
+import { fieldTicketTypes } from '@/lib/shared/workflows/fields'
+import { ticketSkip, type WorkflowSkipReason } from '@/lib/shared/workflows/skips'
 import { missingAssignment } from './step-content'
 import type { TriggerSettingsDraft } from './use-workflow-builder'
 
@@ -79,6 +80,12 @@ export function initialSample(
   }
   const scan = (steps: TreeStep[]) => {
     for (const step of steps) {
+      if (
+        step.kind === 'action' &&
+        step.action.type === 'set_field' &&
+        fieldTicketTypes(step.action).length
+      )
+        sample['ticket.type'] ??= ''
       if (step.kind === 'condition') include(step.condition)
       if (step.kind === 'branch') step.paths.forEach((p) => include(p.condition))
       stepPaths(step)?.forEach((path) => scan(path.steps))
@@ -268,19 +275,17 @@ export function runSample(
   const filter = failedFilter(settings, ctx)
   if (filter) return { trace: [], status: 'filtered', filter }
   const trace: SampleResult['trace'] = []
-  let hasTicket = !!ctx.ticket
+  let ticket = ctx.ticket
   // Client graph ids are plain strings. The walker never opens database entities.
   const result = walkWorkflow(treeToGraph(tree) as WorkflowGraph, ctx, undefined, trace)
   for (const [index, visit] of trace.entries()) {
     const step = findStepById(tree, visit.nodeId)?.step
     if (!issues.has(visit.nodeId)) {
       if (step?.kind === 'action') {
-        const skip =
-          !hasTicket && needsTicket(step.action)
-            ? 'ticket_skipped:no_ticket'
-            : missingAssignment(step.action, labels)
+        const skip = ticketSkip(step.action, ticket) ?? missingAssignment(step.action, labels)
         if (skip) visit.skipReason = skip
-        if (step.action.type === 'convert_to_ticket') hasTicket = true
+        if (step.action.type === 'convert_to_ticket')
+          ticket ??= { typeId: step.action.ticketTypeId || labels.defaultTicketTypeId || null }
       }
       continue
     }

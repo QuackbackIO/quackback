@@ -11,6 +11,7 @@ import {
 } from '@/lib/shared/conversation/views'
 import {
   coerceTicketTypeId,
+  ticketDefinition,
   ticketOptionName,
   type TicketFormField,
   type TicketTypeDTO,
@@ -81,13 +82,6 @@ export function findTicketField(
 ) {
   if (rule.field === 'ticket_field')
     return types.find((t) => t.id === rule.ticketTypeId)?.fields.find((f) => f.key === rule.key)
-}
-
-function ticketDefinition(field: TicketFormField): Definition {
-  return {
-    fieldType: field.type === 'long_text' ? 'text' : field.type,
-    options: field.options?.map((label) => ({ id: label, label })) ?? null,
-  }
 }
 
 export function defaultTicketRule(

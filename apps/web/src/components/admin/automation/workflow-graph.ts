@@ -13,6 +13,7 @@
 import { NEEDS_SETUP_PREFIX } from '@/lib/shared/workflows/template-references'
 import { workflowMessages as M } from './workflow-messages'
 import {
+  setFieldSchema,
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
   MAX_WAIT_SECONDS,
@@ -991,6 +992,7 @@ export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
   // union and this file's other `close` cases for the pattern this follows).
   reopen: { id: 'admin.automation.graph.action.reopen', defaultMessage: 'Reopen conversation' },
   apply_sla: { id: 'admin.automation.graph.action.applySla', defaultMessage: 'Apply SLA policy' },
+  set_field: { id: 'admin.automation.graph.action.setField', defaultMessage: 'Set field' },
   set_attribute: {
     id: 'admin.automation.graph.action.setAttribute',
     defaultMessage: 'Set attribute',
@@ -1040,7 +1042,9 @@ export const ACTION_TYPES = Object.keys(ACTION_LABELS) as ActionType[]
 /** The actions a workflow on `triggerType` can hold: its subject's, and Post and
  *  Snooze only on "Monitor went down" (lib/shared/workflow-trigger-types.ts). */
 export function actionTypesForTrigger(triggerType: string): ActionType[] {
-  return ACTION_TYPES.filter((type) => actionFitsTrigger(triggerType, type))
+  return ACTION_TYPES.filter(
+    (type) => type !== 'set_attribute' && actionFitsTrigger(triggerType, type)
+  )
 }
 
 /** Labels for the ticket status CATEGORY axis — shared by
@@ -1548,6 +1552,8 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type }
     case 'apply_sla':
       return { type, policyId: '' }
+    case 'set_field':
+      return { type, field: '', value: { kind: 'fixed', value: '' } }
     case 'set_attribute':
       return { type, key: '', value: '' }
     case 'add_note':
@@ -1936,6 +1942,8 @@ function validateAction(v: unknown, where: string): string | null {
       return null
     case 'apply_sla':
       return nonEmptyString(v.policyId) ? null : `${where}: enter an SLA policy id`
+    case 'set_field':
+      return setFieldSchema.safeParse(v).success ? null : `${where}: choose a field and value`
     case 'set_attribute':
       return nonEmptyString(v.key) ? null : `${where}: enter an attribute key`
     case 'add_note':
@@ -2970,12 +2978,14 @@ export interface EntityLabels {
    *  registry since the three attribute stores are keyed independently. */
   personAttributes?: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
   companyAttributes?: ReadonlyMap<string, PersonCompanyAttributeFieldDef>
+  ticketFields?: ReadonlyMap<string, string>
   /** Ticket status id -> display name, for set_ticket_status step summaries —
    *  same role as `tags`/`slaPolicies` above. */
   ticketStatuses?: ReadonlyMap<string, string>
   /** Ticket-type id -> display name, for convert_to_ticket step summaries
    *  (convergence Phase 4). */
   ticketTypes?: ReadonlyMap<string, string>
+  defaultTicketTypeId?: string
   /** Formats an absolute instant (a legacy snooze's wake time). The builder
    *  passes `useLocalDateFormatter()`'s, so the server and the hydrating
    *  browser render the same text; without one, the first-render format. */
@@ -3131,6 +3141,12 @@ export function actionSummary(
           name: named(action.policyId, labels.slaPolicies, '…'),
         }
       )
+    case 'set_field':
+      return action.field
+        ? t(ACTION_SUMMARY.setAttribute, {
+            key: labels.ticketFields?.get(action.field) ?? action.field,
+          })
+        : t(ACTION_MESSAGES.set_field)
     case 'set_attribute':
       return action.key
         ? t(ACTION_SUMMARY.setAttribute, { key: action.key })
@@ -3646,6 +3662,10 @@ const INTERRUPT_RELEVANT_KINDS = new Set<TreeStep['kind']>(['reply_buttons', 're
  *  rules: an empty message body, zero buttons, a missing attribute pick. */
 /** What a step still needs, worded for the canvas and the inspector. */
 export const STEP_ISSUE_MESSAGES = {
+  chooseFieldValue: {
+    id: 'admin.automation.graph.issue.chooseFieldValue',
+    defaultMessage: 'Choose a field and value',
+  },
   writeMessage: {
     id: 'admin.automation.graph.issue.writeMessage',
     defaultMessage: 'Write the message',
@@ -3773,6 +3793,8 @@ export function actionIssue(action: GraphAction): MessageDescriptor | null {
       return isSetRef(action.tagId) ? null : STEP_ISSUE_MESSAGES.chooseTagToRemove
     case 'apply_sla':
       return isSetRef(action.policyId) ? null : STEP_ISSUE_MESSAGES.chooseSla
+    case 'set_field':
+      return setFieldSchema.safeParse(action).success ? null : STEP_ISSUE_MESSAGES.chooseFieldValue
     case 'set_attribute':
       return action.key ? null : STEP_ISSUE_MESSAGES.chooseAttribute
     case 'snooze':

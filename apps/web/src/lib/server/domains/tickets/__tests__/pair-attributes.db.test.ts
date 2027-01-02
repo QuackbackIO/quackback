@@ -1189,3 +1189,57 @@ it('does not bring a deleted ticket back to open inboxes', async () => {
   await setConversationAttribute({ ticketId }, 'tier', 'late', 'teammate', member).catch(() => {})
   expect(publishTicketEvent).not.toHaveBeenCalled()
 })
+
+it('keeps the cause and stops a Set field ticket update from triggering itself', async () => {
+  const { ticketId, conversationId, link } = await seed({}, {})
+  await link()
+  const field = `ticket_type.${typeId}.form`
+  const wf = await createWorkflow({
+    name: 'Set a field',
+    class: 'background',
+    triggerType: 'ticket.updated',
+    triggerSettings: { ticketField: field },
+    graph: {
+      nodes: [
+        { id: 'start', type: 'trigger' },
+        {
+          id: 'write',
+          type: 'action',
+          action: { type: 'set_field', field, value: { kind: 'fixed', value: 'changed' } },
+        },
+      ],
+      edges: [{ from: 'start', to: 'write' }],
+    },
+  })
+  await testDb.update(workflows).set({ status: 'live' }).where(eq(workflows.id, wf.id))
+  await setTicketFieldValue(ticketId, 'form', 'first', admin)
+  const parent = await dispatchUpdate(ticketId, 0)
+  const child = await dispatchUpdate(ticketId, 1)
+  expect(child.context).toMatchObject({ depth: 1, causationId: parent.eventId })
+  expect(child.payload).toMatchObject({ changedBy: { source: 'workflow', workflowId: wf.id } })
+  expect(await updates(ticketId)).toHaveLength(2)
+  expect(
+    await testDb.select().from(workflowRuns).where(eq(workflowRuns.conversationId, conversationId))
+  ).toMatchObject([{ workflowId: wf.id, state: 'done' }])
+})
+
+it('copies the winning workspace answer while the pair backfill is pending', async () => {
+  const { conversationId, ticketId, link } = await seed({ tier: recent }, { tier: old })
+  await link()
+  await applyAction(
+    {
+      type: 'set_field',
+      field: 'workspace.equal',
+      value: { kind: 'copy', field: 'workspace.tier' },
+    },
+    {
+      conversationId,
+      workflowId: createId('workflow'),
+      actor: { ...admin, principalType: 'service' },
+    }
+  )
+  expect((await chatRow(conversationId))?.customAttributes).toMatchObject({
+    equal: { v: recent.v, src: 'workflow' },
+  })
+  expect(await updates(ticketId)).toHaveLength(1)
+})

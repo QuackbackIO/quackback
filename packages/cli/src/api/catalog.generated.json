@@ -14661,7 +14661,7 @@
   },
   "POST /workflows": {
     "summary": "Create a draft workflow",
-    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default. The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value.",
+    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default. The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value. The set_field action uses field workspace.<key> or ticket_type.<typeId>.<key>. Use value.kind fixed with value.value, days with value.days (0 to 3650 from today), copy with value.field, or clear. Copies require matching types and option IDs. Empty sources and missing or mismatched tickets are skipped. Internal fields cannot be copied to customer-visible fields.",
     "parameters": [],
     "body": {
       "type": "object",
@@ -15168,6 +15168,123 @@
                               "type",
                               "policyId"
                             ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "set_field"
+                              },
+                              "field": {
+                                "type": "string",
+                                "maxLength": 256,
+                                "pattern": "^(?:workspace\\.[^\\0]{1,100}|ticket_type\\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\\.[a-z0-9_]{1,64})$"
+                              },
+                              "value": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "fixed"
+                                      },
+                                      "value": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 4000,
+                                            "pattern": "^(?=[^\\0]*$)\\s*\\S"
+                                          },
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "minItems": 1,
+                                            "maxItems": 100,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 100,
+                                              "pattern": "^(?=[^\\0]*$)\\s*\\S"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "days"
+                                      },
+                                      "days": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 3650
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "days"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "copy"
+                                      },
+                                      "field": {
+                                        "type": "string",
+                                        "maxLength": 256,
+                                        "pattern": "^(?:workspace\\.[^\\0]{1,100}|ticket_type\\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\\.[a-z0-9_]{1,64})$"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "field"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "clear"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "field",
+                              "value"
+                            ],
+                            "additionalProperties": false
                           },
                           {
                             "type": "object",
@@ -16478,7 +16595,7 @@
   },
   "PATCH /workflows/{workflowId}": {
     "summary": "Edit a workflow and record a version",
-    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default. The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value.",
+    "description": "On conversation.attr.<key> dates, before, after and on take YYYY-MM-DD or an offset from today in whole days (-3650 to 3650). Use in_next_days with 1 to 3650 days including today. Today uses the workspace office hours time zone or UTC by default. The ticket.updated trigger requires a linked conversation. Set triggerSettings.ticketField to workspace.<key> or ticket_type.<typeId>.<key> to watch one field. Use ticket.new_value in conditions to match the new display value. The set_field action uses field workspace.<key> or ticket_type.<typeId>.<key>. Use value.kind fixed with value.value, days with value.days (0 to 3650 from today), copy with value.field, or clear. Copies require matching types and option IDs. Empty sources and missing or mismatched tickets are skipped. Internal fields cannot be copied to customer-visible fields.",
     "parameters": [
       {
         "name": "workflowId",
@@ -17020,6 +17137,123 @@
                               "type",
                               "policyId"
                             ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "set_field"
+                              },
+                              "field": {
+                                "type": "string",
+                                "maxLength": 256,
+                                "pattern": "^(?:workspace\\.[^\\0]{1,100}|ticket_type\\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\\.[a-z0-9_]{1,64})$"
+                              },
+                              "value": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "fixed"
+                                      },
+                                      "value": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 4000,
+                                            "pattern": "^(?=[^\\0]*$)\\s*\\S"
+                                          },
+                                          {
+                                            "type": "number"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "minItems": 1,
+                                            "maxItems": 100,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 100,
+                                              "pattern": "^(?=[^\\0]*$)\\s*\\S"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "days"
+                                      },
+                                      "days": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 3650
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "days"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "copy"
+                                      },
+                                      "field": {
+                                        "type": "string",
+                                        "maxLength": 256,
+                                        "pattern": "^(?:workspace\\.[^\\0]{1,100}|ticket_type\\.ticket_type_[0-7][0-9a-hjkmnp-tv-z]{25}\\.[a-z0-9_]{1,64})$"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "field"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string",
+                                        "const": "clear"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "field",
+                              "value"
+                            ],
+                            "additionalProperties": false
                           },
                           {
                             "type": "object",
@@ -18535,7 +18769,7 @@
   },
   "POST /workflows/{workflowId}/run": {
     "summary": "Run a live workflow on a conversation, ignoring trigger filters",
-    "description": "This can send messages and webhooks. Like the inbox action it skips trigger targeting, audience and frequency limits. Preview first.",
+    "description": "This can send messages and webhooks. Like the inbox action it skips trigger targeting, audience and frequency limits. Preview first. Workflows with Set field require a personal key, write access to each target and workspace-wide read access to each copy source. Ticket fields also require access to the linked ticket.",
     "parameters": [
       {
         "name": "workflowId",

@@ -164,7 +164,10 @@ function checkRevision(
  */
 export async function updateWorkflow(
   id: WorkflowId,
-  patch: Partial<Omit<WorkflowInput, 'createdBy'>> & { revision?: WorkflowRevision },
+  patch: Partial<Omit<WorkflowInput, 'createdBy'>> & {
+    revision?: WorkflowRevision
+    checkSubject?: (row: Workflow) => Promise<void>
+  },
   versionAuthor?: PrincipalId | null
 ): Promise<Workflow> {
   // Whether this patch COULD touch a version-worthy field is knowable from
@@ -195,6 +198,7 @@ export async function updateWorkflow(
       .where(editableRevision(id, patch.revision))
       .returning()
     checkRevision(row, patch.revision)
+    await patch.checkSubject?.(row)
     if (row.status === 'live' && (patch.graph || patch.triggerSettings || patch.triggerType)) {
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(row, tx)
@@ -219,7 +223,8 @@ export async function updateWorkflow(
 export async function setWorkflowStatus(
   id: WorkflowId,
   status: WorkflowStatus,
-  revision?: WorkflowRevision
+  revision?: WorkflowRevision,
+  checkSubject?: (row: Workflow) => Promise<void>
 ): Promise<Workflow & { resumeWarning?: TemplateIssue }> {
   const { row, resumed } = await db.transaction(async (tx) => {
     const [previous] =
@@ -237,6 +242,7 @@ export async function setWorkflowStatus(
       .returning()
     checkRevision(updated, revision)
     if (status === 'live') {
+      await checkSubject?.(updated)
       const { assertEmailRoutingReady } = await import('./email-routing')
       await assertEmailRoutingReady(updated, tx)
       if (previous?.status === 'paused') {
